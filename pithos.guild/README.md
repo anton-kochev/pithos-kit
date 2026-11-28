@@ -249,6 +249,8 @@ Conventional Commit support also moved from Atlas to Guild. Guild 0.3.0 and late
 
 ## Confirmed commits
 
+Guild alone declares `/commit`, `create_commit`, and the `conventional-commit` skill in its package metadata, and ships the skill file. This ownership does not reserve internal helper filenames such as `src/commit.ts` across packages.
+
 ```text
 /commit [instructions]
 /commit --help
