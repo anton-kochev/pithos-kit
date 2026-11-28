@@ -90,7 +90,7 @@ Tasks · □ 1 · ▣ 1 · ■ 2
 ⠋ Translating prompt into English…
 ```
 
-Steady rows stay in place while work runs. Atlas puts Pithos progress indicators at the bottom and sorts each group by status key, so spinner updates don’t shuffle rows. Other extensions can use a `progress:<id>` status key to join the bottom group; unrecognized keys stay with the steady rows.
+Progress indicators can appear and disappear without moving steady rows. The runtime footer groups statuses by key, not by display text, and sorts each group by key. Atlas recognizes existing Pithos progress keys; other extensions can put a status in the bottom group by calling `ctx.ui.setStatus` with a `progress:<id>` key. Unrecognized keys stay with the steady rows.
 
 The runtime footer omits cumulative input/output/cache counts, cache-hit rate, estimated cost or subscription marker, context-window percentage, and the auto-compaction marker. The underlying accounting remains available through Pi's `/session`, RPC, and session data.
 
