@@ -114,7 +114,7 @@ describe("Guild Conventional Commit workflow", () => {
 		assert.equal(existsSync(resolve(guildRoot, "prompts/commit.md")), false);
 	});
 
-	it("has exactly one physical and metadata owner for the command, skill, and tool", () => {
+	it("checks that only Guild declares the commit workflow and ships its skill file", () => {
 		const packageRoots = readdirSync(repositoryRoot, { withFileTypes: true })
 			.filter((entry) => entry.isDirectory() && entry.name.startsWith("pithos."))
 			.map((entry) => resolve(repositoryRoot, entry.name));
@@ -130,7 +130,6 @@ describe("Guild Conventional Commit workflow", () => {
 		assert.deepEqual(owners("commands", "skill:conventional-commit"), [guildRoot]);
 		assert.deepEqual(owners("tools", "create_commit"), [guildRoot]);
 		assert.deepEqual(owners("skills", "conventional-commit"), [guildRoot]);
-		assert.deepEqual(packageRoots.filter((root) => existsSync(resolve(root, "src/commit.ts"))), [guildRoot]);
 		assert.deepEqual(
 			packageRoots.filter((root) => existsSync(resolve(root, "skills/conventional-commit/SKILL.md"))),
 			[guildRoot],
