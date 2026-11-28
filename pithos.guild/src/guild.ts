@@ -794,7 +794,10 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 			const ctx = backgroundUi();
 			if (!ctx || !backgroundRunIds.has(metadata.runId)) return;
 			const turns = summary.usage.turns;
-			if (typeof turns === "number" && Number.isFinite(turns) && turns >= 0) activeRuns.update(metadata.runId, {turns});
+			activeRuns.update(metadata.runId, {
+				turns: typeof turns === "number" && Number.isFinite(turns) && turns >= 0 ? turns : undefined,
+				contextUsage: summary.contextUsage,
+			});
 			refreshVisibility(ctx);
 		};
 
@@ -984,7 +987,7 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 								if (!publishing()) return;
 								latest = partial;
 								if (publishing() && visibility === "dashboard") {
-									activeRuns.update(runId, { phase, turns: partial.usage.turns });
+									activeRuns.update(runId, { phase, turns: partial.usage.turns, contextUsage: partial.contextUsage });
 									refreshVisibility(ctx);
 								}
 								if (!publishing()) return;

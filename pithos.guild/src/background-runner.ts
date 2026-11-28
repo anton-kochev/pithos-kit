@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { ASK_TOOL, BACKGROUND_CAPABILITY, buildTask, childTools, LIMITS, QUESTION_LIMITS, QuestionExchange, validateQuestionText, validateQuestionOutcome, renderReport, SUBMIT_TOOL } from "./protocol.ts";
 import { ResultStream } from "./result-stream.ts";
 import { loadGuildSkillCores } from "./resources.ts";
-import { applyJsonEvent, createEmptyGuildRoleRunResult, getPiInvocation, snapshotRunResult, writeGuildRoleSystemPrompts, type GuildRoleRunResult, type RunGuildRoleOptions } from "./runner.ts";
+import { createChildEventReducer, createEmptyGuildRoleRunResult, getPiInvocation, snapshotRunResult, writeGuildRoleSystemPrompts, type GuildRoleRunResult, type RunGuildRoleOptions } from "./runner.ts";
 
 export interface BackgroundControl { sendUpdate(text: string): Promise<"queued" | "handled"> }
 export interface RunBackgroundGuildRoleOptions extends RunGuildRoleOptions {
@@ -215,6 +215,7 @@ async function transport(options: RunBackgroundGuildRoleOptions, result: GuildRo
   };
   const handshake = later(() => fail("Guild handshake timeout"), limits.handshake);
   later(() => fail("Guild run timeout"), limits.run);
+  const reduceEvent = createChildEventReducer(result);
   const event = (value: any) => {
    if (value?.type === "response") {
     const command = pending.get(value.id);
@@ -281,7 +282,7 @@ async function transport(options: RunBackgroundGuildRoleOptions, result: GuildRo
     question = undefined;
    }
    stream.event(value);
-   applyJsonEvent(result, value);
+   reduceEvent(value);
    if (stream.failure) {stop(); return;}
    if (value.type === "message_end" && value.message?.customType === "guild-protocol-ready") {ready = true; cancelTimer(handshake); publishReady();}
    if (value.type === "tool_execution_end" && value.toolName === SUBMIT_TOOL && value.isError === false) {

@@ -54,6 +54,17 @@ test("accepts clear_queue bookkeeping after settlement but rejects malformed que
  assert.match(invalid.errorMessage!, /queue update/i);
 });
 
+test("RPC progress carries the child's context reading while a question is pending", async () => {
+ let latest: unknown, whileWaiting: unknown;
+ const result = await runBackgroundGuildRoleForTest({...options, task: "question-context",
+  onUpdate(update) {latest = update.contextUsage;},
+  async onQuestion(question) {whileWaiting = latest; return `Answer for ${question.split(" ").at(-1)}`;},
+ }, seam);
+ assert.equal(result.status, "completed", result.errorMessage);
+ assert.deepEqual(whileWaiting, {tokens: 48000, contextWindow: 200000});
+ assert.equal(result.contextUsage, undefined);
+});
+
 test("three deferred questions resume their original processes with out-of-order replies", {timeout: 8000}, async () => {
  const replies: Array<() => void> = [];
  const pids = new Set<string>();

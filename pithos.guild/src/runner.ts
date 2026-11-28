@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildTask, childTools, LIMITS, renderReport, type GuildPractice, type GuildReport } from "./protocol.ts";
 import { ResultStream } from "./result-stream.ts";
+import { GUILD_CONTEXT_WINDOW_ENTRY, isPositiveTokenCount, makeContextUsage, reportedContextTokens, type GuildContextUsage } from "./context-usage.ts";
 import { loadGuildSkillCores, type GuildSkillCore, type GuildSkillReceipt } from "./resources.ts";
 import {
 	type GuildProfile,
@@ -40,6 +41,8 @@ interface GuildRunState {
 	activity: string;
 	activityTool?: string;
 	usage: RunUsage;
+	/** Latest dashboard reading, not part of provider accounting. */
+	contextUsage?: GuildContextUsage;
 	/** Summed child provider usage for Pi totals; null once any finalized turn lacks a complete breakdown. */
 	providerUsage?: Usage | null;
 }
@@ -205,7 +208,25 @@ function toolActivity(toolName: string): string {
 	}
 }
 
-export function applyJsonEvent(result: GuildRoleRunResult, event: any): void {
+export function createChildEventReducer(result: GuildRoleRunResult) {
+	let windowForReply: number | undefined;
+	return (event: any) => {
+		if (event?.type === "entry_appended" && event.entry?.type === "custom" && event.entry.customType === GUILD_CONTEXT_WINDOW_ENTRY) {
+			windowForReply = isPositiveTokenCount(event.entry.data) ? event.entry.data : undefined;
+			return;
+		}
+		if (event?.type === "compaction_end" && event.result && !event.aborted) {
+			result.contextUsage = undefined;
+			windowForReply = undefined;
+			return;
+		}
+		applyJsonEvent(result, event, windowForReply);
+		// Pi emits the child hook's entry before message_end. Never reuse its limit on another reply.
+		if (event?.type === "message_end") windowForReply = undefined;
+	};
+}
+
+export function applyJsonEvent(result: GuildRoleRunResult, event: any, windowForReply?: number): void {
 	if (event?.type === "tool_execution_start") {
 		result.activityTool = typeof event.toolName === "string" ? event.toolName : undefined;
 		result.activity = toolActivity(result.activityTool ?? "");
@@ -239,6 +260,7 @@ export function applyJsonEvent(result: GuildRoleRunResult, event: any): void {
 		if (text) result.output = truncateUtf8(text, LIMITS.result);
 
 		const usage = event.message.usage;
+		result.contextUsage = makeContextUsage(reportedContextTokens(event.message), windowForReply);
 		result.providerUsage = result.providerUsage === null ? null : addProviderUsage(result.providerUsage, usage);
 		if (usage) {
 			const observed: Partial<RunUsage> = {...usage, cost: usage.cost?.total, contextTokens: usage.totalTokens};
@@ -426,9 +448,11 @@ async function runGuildChild(
 			killTimer.unref?.();
 		};
 		const abort = () => { wasAborted = true; stop(); };
+		const reduceEvent = createChildEventReducer(result);
 		const event = (value: unknown) => {
-			applyJsonEvent(result, value);
-			emitUpdate();
+			const previousContext = result.contextUsage;
+			reduceEvent(value);
+			emitUpdate(result.contextUsage !== previousContext);
 			if (options.onEvent) {
 				try {
 					// The protocol and usage reducers retain references; never expose those objects.

@@ -15,7 +15,7 @@ pi install npm:@pithos-kit/atlas
 Pin an exact version:
 
 ```bash
-pi install npm:@pithos-kit/atlas@0.10.0
+pi install npm:@pithos-kit/atlas@0.11.0
 ```
 
 For local development:
@@ -29,7 +29,7 @@ pi install -l ./pithos.atlas
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/atlas": "npm:0.10.0"
+    "@pithos-kit/atlas": "npm:0.11.0"
 ```
 
 The separate Pithos base image can preinstall Atlas so it remains available to diagnose a project configuration that would otherwise prevent project packages from loading.
@@ -86,7 +86,11 @@ On every TUI `session_start`, Atlas installs a custom fallback footer at runtime
 ```text
 /workspace/project (main) • session-name                 (openai-codex) gpt-5.6-sol • high
 Codex · 5h 68% · week 74%
+Tasks · □ 1 · ▣ 1 · ■ 2
+⠋ Translating prompt into English…
 ```
+
+Steady rows stay in place while work runs. Atlas puts Pithos progress indicators at the bottom and sorts each group by status key, so spinner updates don’t shuffle rows. Other extensions can use a `progress:<id>` status key to join the bottom group; unrecognized keys stay with the steady rows.
 
 The runtime footer omits cumulative input/output/cache counts, cache-hit rate, estimated cost or subscription marker, context-window percentage, and the auto-compaction marker. The underlying accounting remains available through Pi's `/session`, RPC, and session data.
 
@@ -130,7 +134,7 @@ On Windows, the launcher recognizes npm's global-prefix `node_modules` and proje
 For example, an image or container entrypoint can expose the persistent launcher transparently as `pi` while leaving the recreated Pi installation later on `PATH`:
 
 ```bash
-npm install --global --prefix /persistent/atlas --legacy-peer-deps @pithos-kit/atlas@0.10.0
+npm install --global --prefix /persistent/atlas --legacy-peer-deps @pithos-kit/atlas@0.11.0
 mkdir -p /persistent/pi-wrapper
 ln -sfn /persistent/atlas/bin/pithos-atlas-pi /persistent/pi-wrapper/pi
 export PATH="/persistent/pi-wrapper:/opt/pi-npm/bin:$PATH"

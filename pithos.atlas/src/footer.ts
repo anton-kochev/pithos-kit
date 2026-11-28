@@ -24,6 +24,22 @@ type FooterUI = ExtensionContext["ui"];
 
 const ATLAS_FOOTER_OWNER = Symbol.for("@pithos-kit/atlas.footer-owner");
 
+// Pi passes only a key and display text. These existing keys are used for running work.
+const PROGRESS_STATUS_KEYS = new Set([
+	"atlas-doctor",
+	"clio",
+	"echo",
+	"guild-dashboard",
+	"pithos.translate",
+	"pithos.translate.input",
+	"squiggle",
+	"web-search",
+]);
+
+function statusGroup(key: string): number {
+	return key.startsWith("progress:") || PROGRESS_STATUS_KEYS.has(key) ? 1 : 0;
+}
+
 interface AtlasFooterOwnership {
 	active: boolean;
 	observedSelection: boolean;
@@ -83,7 +99,7 @@ export function createAtlasFooter(
 			}
 
 			const statusLines = [...footerData.getExtensionStatuses()]
-				.sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+				.sort(([leftKey], [rightKey]) => statusGroup(leftKey) - statusGroup(rightKey) || leftKey.localeCompare(rightKey))
 				.map(([, status]) => status.replace(/[\r\n\t]+/gu, " ").replace(/ {2,}/gu, " ").trim())
 				.map((status) => truncateToWidth(status, width, theme.fg("dim", "...")));
 			return [primaryLine, ...statusLines];

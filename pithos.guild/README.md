@@ -37,7 +37,7 @@ The supported Pithos launcher can select the stock runtime instead when `~/.pi/a
 Install the current release:
 
 ```bash
-pi install npm:@pithos-kit/guild@0.14.1
+pi install npm:@pithos-kit/guild@0.15.0
 ```
 
 For local development from this repository:
@@ -58,7 +58,7 @@ pi -e ./pithos.guild
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/guild": "npm:0.14.1"
+    "@pithos-kit/guild": "npm:0.15.0"
 ```
 
 ## Roles and profiles
@@ -358,11 +358,13 @@ On the blocking path, accepted handovers are serialized, across all roles and bo
 Guild · 1 occupied · 1 queued · 0 waiting · 0 stopping
  • reviewer/general • queued #2 • 0s • 0 turns
    Task: Review the validation changes.
- • coder/typescript • running #3 • 7m 55s • 25 turns
+ • coder/typescript • running #3 • 7m 55s • 25 turns • Ctx: 24%
    Task: Implement input validation.
 ```
 
-Numbers are display-only admission labels within the current Guild owner generation, shared by background and agent-invoked blocking dashboard rows. They are not parsed from UUIDs and are never accepted as control IDs; a fresh owner after navigation starts a new numbering lifetime. Legacy/blocking IDs receive the same labels. Full internal IDs remain available in raw details and through status/tool results.
+`Ctx` updates after each assistant reply. It shows the share of the child’s configured context window (`Ctx: 24%`), or just the latest token count (`Ctx: 48k`) if the child doesn’t report a window. It stays hidden when there’s no count, including after successful compaction until the next reading. It’s a per-reply snapshot, not a sum across turns.
+
+The `#` numbers are display-only admission labels within the current Guild owner generation, shared by background and agent-invoked blocking dashboard rows. They are not parsed from UUIDs and are never accepted as control IDs; a fresh owner after navigation starts a new numbering lifetime. Legacy/blocking IDs receive the same labels. Full internal IDs remain available in raw details and through status/tool results.
 
 Task sentences may expose sensitive task content to anyone viewing the terminal. The transcript store retains only bounded display metadata, not an alternate instruction set.
 

@@ -641,12 +641,13 @@ describe("guild extension", () => {
       run: async (options) => {
         const visible = [...widgetUpdates].reverse().find(Array.isArray)?.join("\n") ?? "";
         assert.match(visible, /coder\/typescript.*running/);
-        assert.doesNotMatch(visible, /openai-codex|read, grep/);
+        assert.doesNotMatch(visible, /openai-codex|read, grep|Ctx:/);
         assert.equal(options.task, "Implement validation");
         options.onUpdate?.(resultFor(options, {
           output: "Working",
           activity: "Running verification",
           activityTool: "bash",
+          contextUsage: {tokens: 48000, contextWindow: 200000},
         }));
         return resultFor(options);
       },
@@ -680,7 +681,7 @@ describe("guild extension", () => {
       ctx,
     );
 
-    assert.ok(widgetUpdates.some(lines => /running #1/.test(lines?.join("\n") ?? "")), "running dashboard must include the friendly label");
+    assert.ok(widgetUpdates.some(lines => /running #1.*Ctx: 24%/.test(lines?.join("\n") ?? "")), "the live row must include the child reading");
     assert.ok(updates.length >= 3);
     assert.deepEqual(updates.slice(0, 2).map(({ details }) => details.phase), ["queued", "running"]);
     assert.equal(updates[0].details.status, "queued");
@@ -3981,6 +3982,8 @@ it("background dashboard observes three occupied and eight queued runs until cle
  const store = new LiveTranscriptStore(); const gate = deferred<void>();
  registerGuild(pi.api as never, {run: successfulRunner, createTranscriptStore: () => store,
   createExecutionRuntime: options => createGuildBackgroundRuntime({...options, runner: async request => {
+   const contextUsage = request.task === "Task 0" ? {tokens: 48000, contextWindow: 200000} : request.task === "Task 1" ? {tokens: 48000} : undefined;
+   request.onUpdate?.(resultFor(request, {contextUsage}));
    await gate.promise; return backgroundResult(request);
   }}),
  });
@@ -3994,7 +3997,10 @@ it("background dashboard observes three occupied and eight queued runs until cle
   await new Promise(resolve => setImmediate(resolve));
   assert.match(lines().join("\n"), /3 occupied · 8 queued/);
   for (const [index, id] of ids.entries()) { assert.equal(store.get(id)?.taskSummary, `Objective ${index}.`); assert.ok(!lines().some((line: string) => line.includes(id))); }
-  assert.match(lines().join("\n"), /running #1/); assert.match(lines().join("\n"), /queued #4/);
+  assert.match(lines().join("\n"), /running #1.*Ctx: 24%/);
+  assert.match(lines().join("\n"), /running #2.*Ctx: 48k/);
+  assert.doesNotMatch(lines().join("\n"), /(?:running #3|queued #\d+).*Ctx:/);
+  assert.match(lines().join("\n"), /queued #4/);
   assert.equal(pi.messages.length, 0);
   gate.resolve();
   for (const id of ids) await pi.tools.get("guild_wait").execute("wait", {runId: id}, undefined, undefined, ctx);

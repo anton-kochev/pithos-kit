@@ -4,6 +4,7 @@ import { createBashToolDefinition, type ExtensionAPI, type ExtensionContext } fr
 import { Type } from "typebox";
 import { QuestionExchange, ASK_TOOL, BACKGROUND_CAPABILITY, QUESTION_LIMITS, questionSchema, validateQuestion, validateQuestionText, type QuestionOutcome, backgroundCapability, type BackgroundOptions, validateTask, LIMITS, childTools, hasIdentityMismatch, PROTOCOL, resultSchema, SUBMIT_TOOL, validateResult, type GuildTask } from "./protocol.ts";
 import { GIT_READ_TOOL, registerGitReadTool } from "./git-read.ts";
+import { GUILD_CONTEXT_WINDOW_ENTRY, isPositiveTokenCount, reportedContextTokens } from "./context-usage.ts";
 
 export function registerChildProtocol(pi: ExtensionAPI, task: GuildTask, backgroundOptions?: BackgroundOptions): void {
  const capability = backgroundCapability(backgroundOptions);
@@ -55,6 +56,14 @@ export function registerChildProtocol(pi: ExtensionAPI, task: GuildTask, backgro
  });
  pi.on("message_end", (event, ctx) => {
   if (event.message.role !== "assistant") return;
+  if (reportedContextTokens(event.message) !== undefined) {
+   try {
+    // This hook precedes the wire message_end. Only the window comes from Pi's
+    // projection: the finalized reply already carries its own fresh token count.
+    const window = ctx.getContextUsage()?.contextWindow;
+    if (isPositiveTokenCount(window)) pi.appendEntry(GUILD_CONTEXT_WINDOW_ENTRY, window);
+   } catch { /* A dashboard reading must not interrupt the child protocol. */ }
+  }
   const calls = event.message.content.filter(part => part.type === "toolCall");
   try { questions?.batch(calls); } catch (error) { fail(String(error), ctx); }
   soleCall = calls.length === 1 && calls[0].name === SUBMIT_TOOL ? calls[0].id : undefined;

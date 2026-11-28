@@ -182,6 +182,38 @@ describe("Atlas runtime footer", () => {
 		for (const line of footer.render(8)) assert.ok(visibleWidth(line) <= 8);
 	});
 
+	it("keeps running work below steady rows as indicators appear, update, and clear", () => {
+		const codex = "Codex · week 10% (resets in 6d)";
+		const tasks = "Tasks · □ 0 · ▣ 1 · ■ 0";
+		const statuses = new Map([
+			["pithos.translate.input", "Checking prompt"],
+			["telos", tasks],
+			["context-bar-codex-usage", codex],
+			["z-notes", "Notes ready"],
+		]);
+		const footer = createAtlasFooter(
+			{ requestRender() {} }, plainTheme,
+			{ getExtensionStatuses: () => statuses, getGitBranch: () => null, onBranchChange: () => () => {} },
+			() => ({ cwd: "/repo", thinkingLevel: "off" }),
+		);
+		const rows = () => footer.render(80).slice(1);
+		const steady = [codex, tasks, "Notes ready"];
+		assert.deepEqual(rows(), [...steady, "Checking prompt"]);
+
+		statuses.set("pithos.translate", "Translating reply");
+		statuses.set("clio", "Documenting commit");
+		statuses.set("pithos.translate.input", "Translating prompt");
+		assert.deepEqual(rows(), [...steady, "Documenting commit", "Translating reply", "Translating prompt"]);
+
+		statuses.delete("pithos.translate.input");
+		statuses.delete("pithos.translate");
+		statuses.delete("clio");
+		assert.deepEqual(rows(), steady);
+
+		statuses.set("progress:indexer", "Indexing files");
+		assert.deepEqual(rows(), [...steady, "Indexing files"]);
+	});
+
 	it("rerenders on Git branch changes and reads current session context on every render", () => {
 		let branch = "main";
 		let notifyBranchChange = () => {};

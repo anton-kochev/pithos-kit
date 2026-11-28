@@ -14,12 +14,14 @@ import {
 import {
   applyJsonEvent,
   createEmptyGuildRoleRunResult,
+  createChildEventReducer,
   getRunFailure,
   runGuildRole,
   runGuildRoleWithPackageRootForTest,
   truncateUtf8,
 } from "../src/runner";
 import { createGuildTraceRecorder } from "../src/trace-recorder.ts";
+import type { GuildContextUsage } from "../src/context-usage.ts";
 
 interface CapturedCanonicalRun {
   args: string[];
@@ -88,6 +90,7 @@ process.stdout.write(JSON.stringify({
   type: "message_update",
   assistantMessageEvent: { type: "text_delta", delta: "Streamed" },
 }) + "\\n");
+if (text === "Context snapshot") emit({type: "entry_appended", entry: {type: "custom", customType: "guild-context-window", data: 32000}});
 process.stdout.write(JSON.stringify({
   type: "message_end",
   message: {
@@ -132,6 +135,15 @@ afterEach(() => {
 });
 
 describe("canonical role/profile child invocation", () => {
+  it("publishes the paired context snapshot even when JSON events arrive in one burst", async () => {
+    const readings: Array<GuildContextUsage | undefined> = [];
+    const {result} = await captureCanonicalRun({role: "reviewer", profile: "general", task: "Context snapshot",
+      cwd: process.cwd(), projectTrusted: false, onUpdate: update => readings.push(update.contextUsage)});
+    assert.equal(result.status, "completed", result.errorMessage);
+    assert.ok(readings.some(value => value?.tokens === 5 && value.contextWindow === 32000));
+    assert.equal(readings.at(-1), undefined, "the last reply did not report usage");
+  });
+
   it("projects only requested practices into the host envelope and retains blocked reports", async () => {
     const practices = [{id: "tdd" as const, policy: "required" as const}];
     const {capture, result} = await captureCanonicalRun({role: "coder", profile: "typescript", task: " Preserve ", practices, cwd: process.cwd(), projectTrusted: false});
@@ -553,6 +565,64 @@ describe("canonical role/profile run results and JSON events", () => {
     assert.equal("member" in result, false);
     assert.equal("memberSource" in result, false);
     assert.equal("source" in result, false);
+  });
+
+  it("pairs the child's window with just that reply, independently of aggregate accounting", () => {
+    const result = createEmptyGuildRoleRunResult("explorer", "general", "Inspect");
+    const consume = createChildEventReducer(result);
+    const reply = (totalTokens?: number) => consume({type: "message_end", message: {role: "assistant", usage: {totalTokens}}});
+    const window = (data: unknown) => consume({type: "entry_appended", entry: {type: "custom", customType: "guild-context-window", data}});
+    window(200000);
+    assert.equal(result.contextUsage, undefined);
+    reply(48000);
+    assert.deepEqual(result.contextUsage, {tokens: 48000, contextWindow: 200000});
+    reply(25000); // No window report for this reply.
+    assert.deepEqual(result.contextUsage, {tokens: 25000});
+    reply();
+    assert.equal(result.contextUsage, undefined);
+    assert.equal(result.usage.contextTokens, 25000, "historical accounting is unchanged");
+    for (const invalid of [0, -1, Infinity, "200000"]) {
+      window(invalid); reply(100);
+      assert.deepEqual(result.contextUsage, {tokens: 100});
+    }
+  });
+
+  it("uses a complete token breakdown but not Pi’s all-zero placeholder or a partial breakdown", () => {
+    const result = createEmptyGuildRoleRunResult("explorer", "general", "Inspect");
+    const consume = createChildEventReducer(result);
+    const reply = (usage: Record<string, number>) => consume({type: "message_end", message: {role: "assistant", usage}});
+    const counts = {input: 20000, output: 2000, cacheRead: 20000, cacheWrite: 6000};
+    reply({...counts, totalTokens: 0});
+    assert.deepEqual(result.contextUsage, {tokens: 48000});
+    reply(counts);
+    assert.deepEqual(result.contextUsage, {tokens: 48000});
+    reply({input: 1, output: 0});
+    assert.equal(result.contextUsage, undefined);
+    reply({totalTokens: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0});
+    assert.equal(result.contextUsage, undefined);
+  });
+
+  it("does not treat an aborted or errored reply as a fresh context measurement", () => {
+    for (const stopReason of ["aborted", "error"]) {
+      const result = createEmptyGuildRoleRunResult("explorer", "general", "Inspect");
+      createChildEventReducer(result)({type: "message_end", message: {role: "assistant", stopReason, usage: {totalTokens: 150}}});
+      assert.equal(result.contextUsage, undefined);
+      assert.equal(result.usage.contextTokens, 150, "the provider may still bill the attempt");
+    }
+  });
+
+  it("clears a pre-compaction reading only after successful compaction", () => {
+    const result = createEmptyGuildRoleRunResult("explorer", "general", "Inspect");
+    const consume = createChildEventReducer(result);
+    const reply = (totalTokens: number) => consume({type: "message_end", message: {role: "assistant", usage: {totalTokens}}});
+    reply(99000);
+    consume({type: "compaction_end", aborted: true});
+    assert.deepEqual(result.contextUsage, {tokens: 99000});
+    consume({type: "compaction_end", aborted: false, result: {tokensBefore: 99000}});
+    assert.equal(result.contextUsage, undefined);
+    assert.equal(result.usage.contextTokens, 99000);
+    reply(12000);
+    assert.deepEqual(result.contextUsage, {tokens: 12000});
   });
 
   it("reports truthful live activity from child tool events", () => {

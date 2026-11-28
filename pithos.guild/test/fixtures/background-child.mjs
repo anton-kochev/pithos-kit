@@ -51,7 +51,9 @@ process.stdin.on('data', chunk => {
    if (text === 'provider-error') {emit({type: 'message_end', message: {role: 'assistant', stopReason: 'error', errorMessage: 'Scripted provider failed', content: []}}); continue;}
    if (text.startsWith('question')) {
     const question = `Question from ${process.pid}`;
-    emit({type: 'message_end', message: {role: 'assistant', content: [{type: 'toolCall', name: 'guild_ask_parent', id: 'ask', arguments: {question}}]}});
+    if (text === 'question-context') emit({type: 'entry_appended', entry: {type: 'custom', customType: 'guild-context-window', data: 200000}});
+    emit({type: 'message_end', message: {role: 'assistant', content: [{type: 'toolCall', name: 'guild_ask_parent', id: 'ask', arguments: {question}}],
+     ...(text === 'question-context' ? {usage: {totalTokens: 48000}} : {})}});
     emit({type: 'tool_execution_start', toolName: 'guild_ask_parent', toolCallId: 'ask', args: {question}});
     const ui = {type: 'extension_ui_request', id: 'ui', method: text === 'question-method' ? 'confirm' : 'input', timeout: 300000, title: JSON.stringify({protocol: 'guild-background/1', runId: text === 'question-identity' ? 'wrong' : task.runId, taskId: task.taskId, toolCallId: 'ask', question})};
     emit(ui);

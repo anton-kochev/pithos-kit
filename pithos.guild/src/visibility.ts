@@ -1,5 +1,6 @@
 import { stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import type { GuildProfile, GuildRole } from "./agents";
+import { isTokenCount, isPositiveTokenCount, type GuildContextUsage } from "./context-usage.ts";
 
 export type GuildRunPhase = "queued" | "running" | "waiting" | "stopping";
 
@@ -31,6 +32,18 @@ interface TrackedGuildRun extends ActiveGuildRunState {
 	identity: string;
 	label: number;
 	phase: GuildRunPhase;
+	contextUsage?: GuildContextUsage;
+}
+
+const compactTokens = new Intl.NumberFormat("en-US", { notation: "compact" });
+
+function contextSuffix(usage?: GuildContextUsage): string {
+	if (!usage || !isTokenCount(usage.tokens)) return "";
+	const { tokens, contextWindow } = usage;
+	const value = isPositiveTokenCount(contextWindow)
+		? `${Math.round((tokens / contextWindow) * 100)}%`
+		: compactTokens.format(tokens).replace("K", "k");
+	return ` • Ctx: ${value}`;
 }
 
 export function taskPreview(task: string | undefined): string | undefined {
@@ -76,13 +89,15 @@ export class GuildRunTracker {
 		});
 	}
 
-	update(id: string, patch: { phase?: GuildRunPhase; turns?: number }): void {
+	update(id: string, patch: { phase?: GuildRunPhase; turns?: number; contextUsage?: GuildContextUsage }): void {
 		const current = this.runs.get(id);
 		if (!current) return;
 		this.runs.set(id, {
 			...current,
 			phase: patch.phase ?? current.phase,
 			turns: patch.turns ?? current.turns,
+			// Explicit undefined means the child’s usage is no longer known.
+			contextUsage: Object.hasOwn(patch, "contextUsage") ? patch.contextUsage : current.contextUsage,
 		});
 	}
 
@@ -102,7 +117,7 @@ export class GuildRunTracker {
 		const lines = [`Guild · ${runs.length - queued} occupied · ${queued} queued · ${count("waiting")} waiting · ${count("stopping")} stopping`];
 		for (const run of this.runs.values()) {
 			const turns = ` • ${run.turns ?? 0} turn${run.turns === 1 ? "" : "s"}`;
-			lines.push(`• ${taskPreview(run.identity) ?? "Guild"} • ${run.phase} #${run.label} • ${elapsedTime(run.startedAt, now)}${turns}`);
+			lines.push(`• ${taskPreview(run.identity) ?? "Guild"} • ${run.phase} #${run.label} • ${elapsedTime(run.startedAt, now)}${turns}${contextSuffix(run.contextUsage)}`);
 		}
 		return lines;
 	}

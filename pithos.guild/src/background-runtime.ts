@@ -10,6 +10,7 @@ import { buildTask, type GuildInput } from "./protocol.ts";
 import { discoverPlan, revalidatePlan, type CoordinationBus, type PlanReadiness } from "./plan-coordination.ts";
 import { planBoundaryFor } from "./safety.ts";
 import type { GuildParsedEvent, RunUsage } from "./runner.ts";
+import { makeContextUsage, type GuildContextUsage } from "./context-usage.ts";
 
 export interface BackgroundRunMetadata {
  readonly owner: GuildOwner;
@@ -27,6 +28,7 @@ export interface BackgroundRunMetadata {
 }
 export interface BackgroundRunSummary {
  readonly usage: Readonly<Partial<RunUsage>>;
+ readonly contextUsage?: GuildContextUsage;
  readonly activity?: string;
  readonly activityTool?: string;
  readonly status?: string;
@@ -49,7 +51,8 @@ function summarize(update: Parameters<NonNullable<RunBackgroundGuildRoleOptions[
  for (const key of ["activity", "activityTool", "status"] as const) {
   if (typeof update[key] === "string") strings[key] = preview(update[key]);
  }
- return Object.freeze({ ...strings, usage: Object.freeze(usage) });
+ const reading = update.contextUsage;
+ return Object.freeze({ ...strings, usage: Object.freeze(usage), contextUsage: makeContextUsage(reading?.tokens, reading?.contextWindow) });
 }
 
 class EventObservationLimit extends Error {}

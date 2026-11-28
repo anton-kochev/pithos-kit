@@ -16,6 +16,22 @@ function harness(tools?: string[]) {
  const batch = (calls: Array<{type: string; name: string; id: string; arguments?: unknown}> = [{type: "toolCall", name: SUBMIT_TOOL, id: "call"}]) => emit("message_end", {message: {role: "assistant", content: calls}});
  return {task, emit, batch, ctx, get tool() {return tool;}, get aborted() {return aborted;}};
 }
+it("reports the child's own window for each finalized assistant reply in both runner modes", () => {
+ for (const background of [false, true]) {
+  const entries: unknown[] = [], hooks = new Map<string, Function>();
+  const pi = {on: (name: string, handler: Function) => hooks.set(name, handler), registerTool() {},
+   appendEntry: (name: string, data: unknown) => entries.push([name, data])};
+  registerChildProtocol(pi as any, buildTask({role: "explorer", profile: "general", task: "Work"}),
+   background ? {capability: BACKGROUND_CAPABILITY} : undefined);
+  const message = {role: "assistant", content: [], usage: {totalTokens: 48000}};
+  const end = (contextWindow: unknown) => hooks.get("message_end")!({message}, {
+   getContextUsage: () => ({tokens: 111, contextWindow}),
+  });
+  end(200000); end(100000); end(undefined); end(0);
+  assert.deepEqual(entries, [["guild-context-window", 200000], ["guild-context-window", 100000]]);
+ }
+});
+
 it("accepts a sole matching result and refuses duplicate or post-submission work", async () => {
  const h = harness();
  h.emit("session_start");

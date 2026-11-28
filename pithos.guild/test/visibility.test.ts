@@ -38,6 +38,56 @@ describe("Guild member run visibility", () => {
     assert.doesNotMatch(lines.join("\n"), /do-not-show|\bread\b/);
   });
 
+  it("appends compact token counts only to the reporting run's row", () => {
+    const tracker = new GuildRunTracker();
+    tracker.start({ id: "one", member: "first", startedAt: 0, turns: 1 });
+    tracker.start({ id: "two", member: "second", startedAt: 0 });
+
+    for (const [tokens, label] of [[48_000, "48k"], [0, "0"], [512, "512"], [1_500_000, "1.5M"]] as const) {
+      tracker.update("one", { contextUsage: { tokens } });
+      assert.deepEqual(tracker.formatLines(0).slice(1), [
+        `• first • running #1 • 0s • 1 turn • Ctx: ${label}`,
+        "• second • running #2 • 0s • 0 turns",
+      ]);
+    }
+  });
+
+  it("replaces the prior reading with a rounded percentage only for a positive window", () => {
+    const tracker = new GuildRunTracker();
+    tracker.start({ id: "one", member: "first", startedAt: 0 });
+    const row = tracker.formatLines(0)[1];
+    tracker.update("one", { contextUsage: { tokens: 64_000 } });
+    tracker.update("one", { contextUsage: { tokens: 47_900, contextWindow: 200_000 } });
+    assert.equal(tracker.formatLines(0)[1], `${row} • Ctx: 24%`);
+
+    tracker.update("one", { contextUsage: { tokens: 0, contextWindow: 200_000 } });
+    assert.equal(tracker.formatLines(0)[1], `${row} • Ctx: 0%`);
+    tracker.update("one", { contextUsage: { tokens: 48_000, contextWindow: 0 } });
+    assert.equal(tracker.formatLines(0)[1], `${row} • Ctx: 48k`);
+  });
+
+  it("preserves a sample on turn and phase updates but hides it on explicit clear", () => {
+    const tracker = new GuildRunTracker();
+    tracker.start({ id: "one", member: "first", startedAt: 0 });
+    tracker.update("one", { contextUsage: { tokens: 48_000 } });
+    tracker.update("one", { turns: 2 });
+    tracker.update("one", { phase: "waiting" });
+    const row = "• first • waiting #1 • 0s • 2 turns";
+    assert.equal(tracker.formatLines(0)[1], `${row} • Ctx: 48k`);
+
+    tracker.update("one", { contextUsage: undefined });
+    assert.equal(tracker.formatLines(0)[1], row);
+  });
+
+  it("does not present an invalid token count as known usage", () => {
+    const tracker = new GuildRunTracker();
+    tracker.start({ id: "one", member: "first", startedAt: 0 });
+    for (const tokens of [NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      tracker.update("one", { contextUsage: { tokens, contextWindow: 200_000 } });
+      assert.doesNotMatch(tracker.formatLines(0)[1], /Ctx:/);
+    }
+  });
+
   it("formats long elapsed times as readable units", () => {
     const tracker = new GuildRunTracker();
     tracker.start({
