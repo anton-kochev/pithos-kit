@@ -15,6 +15,7 @@ export type PlanPreviewTranslation = { language: string; markdown: string };
 export type PlanPreviewTranslator = (
 	content: string,
 	signal: AbortSignal,
+	onStart: () => void,
 ) => Promise<PlanPreviewTranslation | undefined>;
 
 function discoverTranslator(events: DisplayBus): DisplayTranslator | undefined {
@@ -54,11 +55,14 @@ export async function translatePlanPreview(
 	events: DisplayBus,
 	content: string,
 	signal: AbortSignal,
+	onStart?: () => void,
 ): Promise<PlanPreviewTranslation | undefined> {
 	if (signal.aborted) return;
 	try {
 		const provider = discoverTranslator(events);
 		if (!provider || signal.aborted) return;
+		onStart?.();
+		if (signal.aborted) return;
 		const result = await provider.translate([content], signal);
 		return signal.aborted ? undefined : readTranslation(result);
 	} catch {

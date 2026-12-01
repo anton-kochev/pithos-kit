@@ -84,9 +84,11 @@ prompt discovery even when package resource filters are used.
 With compatible versions of [Translate](../pithos.translate/README.md) and Plan,
 `/translate output-on` also applies to `/plan preview` and **Preview the plan**
 from `/plan save` and `/plan exit` in the interactive TUI. The original appears
-right away. When the translation is ready, the viewer puts a labeled reading
-copy at the top. Press Home to go there, or scroll past it to read the original.
-Enter or Esc closes the preview and cancels any pending translation.
+right away and stays scrollable. An animated **Translating plan…** indicator
+appears in the target row while the request runs. When the translation is ready,
+the viewer puts a labeled reading copy at the top. Press Home to go there, or
+scroll past it to read the original. Enter or Esc closes the preview and
+cancels any pending translation.
 
 Each open can send the full Markdown checkpoint to the configured output
 translation provider in one request. Translate protects code and link

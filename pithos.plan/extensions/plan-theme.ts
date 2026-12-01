@@ -288,7 +288,7 @@ export default function planTheme(pi: ExtensionAPI, dependencies: PlanThemeDepen
 				hasUI: ctx.hasUI,
 				signal,
 				ui: ctx.ui,
-				translatePreview: (content, signal) => translatePlanPreview(pi.events, content, signal),
+				translatePreview: (content, signal, onStart) => translatePlanPreview(pi.events, content, signal, onStart),
 			},
 			signal,
 			finish: () => {

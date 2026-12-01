@@ -39,7 +39,9 @@ describe("translatePlanPreview", () => {
 	});
 
 	it("falls back when discovery is missing, malformed, incompatible, ambiguous, or late", async () => {
+		let starts = 0;
 		let calls = 0;
+		const onStart = () => { starts += 1; };
 		const provider = { version: 1, translate: async () => { calls += 1; } };
 		const signal = new AbortController().signal;
 		for (const discover of [
@@ -50,8 +52,9 @@ describe("translatePlanPreview", () => {
 			({ reply }: Discovery) => queueMicrotask(() => reply(provider)),
 			({ reply }: Discovery) => { reply(provider); throw new Error("Discovery failed"); },
 		]) {
-			assert.equal(await translatePlanPreview(displayBus(discover), "Original", signal), undefined);
+			assert.equal(await translatePlanPreview(displayBus(discover), "Original", signal, onStart), undefined);
 		}
+		assert.equal(starts, 0);
 		assert.equal(calls, 0);
 	});
 
@@ -85,6 +88,8 @@ describe("translatePlanPreview", () => {
 
 	it("does not discover after cancellation or return a copy from a cancelled request", async () => {
 		let discoveries = 0;
+		let starts = 0;
+		const onStart = () => { starts += 1; };
 		const response = Promise.withResolvers<unknown>();
 		const controller = new AbortController();
 		const events = displayBus(({ reply }) => {
@@ -92,12 +97,13 @@ describe("translatePlanPreview", () => {
 			reply({ version: 1, translate: () => response.promise });
 		});
 
-		const pending = translatePlanPreview(events, "Original", controller.signal);
+		const pending = translatePlanPreview(events, "Original", controller.signal, onStart);
 		controller.abort();
 		response.resolve({ language: "French", sections: ["Copie tardive"] });
 
 		assert.equal(await pending, undefined);
-		assert.equal(await translatePlanPreview(events, "Original", controller.signal), undefined);
+		assert.equal(await translatePlanPreview(events, "Original", controller.signal, onStart), undefined);
 		assert.equal(discoveries, 1);
+		assert.equal(starts, 1);
 	});
 });

@@ -491,7 +491,47 @@ describe("Plan preview output translation", () => {
 		return () => redraws;
 	}
 
-	it("rediscovers the configured translation on every standalone preview without publishing or persisting it", async () => {
+	it("shows translation progress in a pending standalone preview without hiding the original", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		await withHarness({ mode: "tui" }, async (harness) => {
+			const content = "# Plan: Review checkpoint\r\n\r\nKeep these exact bytes.\r\n";
+			const requests: string[][] = [];
+			const response = Promise.withResolvers<unknown>();
+			harness.events.on("pithos.translate.display", ({ reply }: { reply: (provider: unknown) => void }) => {
+				reply({ version: 1, translate: (sections: string[]) => {
+					requests.push(sections);
+					return response.promise;
+				} });
+			});
+			const redraws = mountDialogs(harness, async ({ screen, press }) => {
+				const initial = screen();
+				assert.match(initial, /Keep these exact bytes/);
+				assert.doesNotMatch(initial, /Translating plan/);
+				assert.deepEqual(requests, []);
+				await flushUi();
+
+				assert.deepEqual(requests, [[content]]);
+				const pending = screen();
+				assert.match(pending, /⠋ Translating plan….*Target:/);
+				assert.match(pending, /Keep these exact bytes/);
+				assert.equal(redraws(), 1);
+
+				response.resolve({ language: "French", sections: ["Copie à lire"] });
+				await flushUi();
+				const complete = screen();
+				assert.doesNotMatch(complete, /Translating plan/);
+				assert.match(complete, /Translated reading copy · French[\s\S]*Copie à lire/);
+				assert.equal(redraws(), 2);
+				press("escape");
+			});
+			await input(harness, "/plan");
+			await checkpointPlan(harness, content, 0);
+			assert.deepEqual(await input(harness, "/plan preview"), { action: "handled" });
+		});
+	});
+
+	it("rediscovers the configured translation on every standalone preview without publishing or persisting it", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		await withHarness({ mode: "tui" }, async (harness) => {
 			const content = "# Plan: Review checkpoint\r\n\r\nKeep these exact bytes.\r\n";
 			const screens: string[] = [];
@@ -507,10 +547,18 @@ describe("Plan preview output translation", () => {
 					},
 				});
 			});
-			mountDialogs(harness, async ({ screen, press }) => {
-				screen();
+			const redraws = mountDialogs(harness, async ({ screen, press }) => {
+				const before = redraws();
+				const initial = screen();
 				await flushUi();
-				screens.push(screen());
+				const result = screen();
+				if (!language) {
+					t.mock.timers.tick(240);
+					assert.doesNotMatch(initial, /Translating plan/);
+					assert.equal(result, initial);
+					assert.equal(redraws(), before, "no progress is requested without a provider");
+				}
+				screens.push(result);
 				press("escape");
 			});
 			await input(harness, "/plan");

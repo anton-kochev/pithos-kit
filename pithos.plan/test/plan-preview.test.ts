@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { getCapabilities, setCapabilities, visibleWidth } from "@earendil-works/pi-tui";
+import type { PlanPreviewTranslation, PlanPreviewTranslator } from "../extensions/plan-display-translation.ts";
 import { PlanPreview, type PlanPreviewOptions } from "../extensions/plan-preview.ts";
 
 const theme = {
@@ -32,18 +33,32 @@ function createPreview(options: {
 	closed?: string[];
 	renders?: string[];
 	translate?: PlanPreviewOptions["translate"];
+	signal?: AbortSignal;
 	theme?: PlanPreviewOptions["theme"];
+	onRender?: PlanPreviewOptions["onRender"];
 } = {}) {
 	return new PlanPreview({
 		content: options.content ?? "# Plan: Preview drafts\n\n## Steps\n1. Show the exact plan.",
 		translate: options.translate,
+		signal: options.signal,
 		planPath: ".pi/plans/example.md",
 		terminalRows: () => options.terminalRows ?? 20,
 		theme: options.theme ?? theme,
 		keybindings,
 		onClose: () => options.closed?.push("closed"),
-		onRender: () => options.renders?.push("render"),
+		onRender: options.onRender ?? (() => options.renders?.push("render")),
 	});
+}
+
+function deferredTranslation() {
+	const response = Promise.withResolvers<PlanPreviewTranslation | undefined>();
+	const requests: AbortSignal[] = [];
+	const translate: PlanPreviewTranslator = (_source, signal, onStart) => {
+		onStart();
+		requests.push(signal);
+		return response.promise;
+	};
+	return { ...response, requests, translate };
 }
 
 describe("PlanPreview", () => {
@@ -98,33 +113,128 @@ describe("PlanPreview", () => {
 		});
 	}
 
-	it("aborts a pending translation on close or disposal and ignores a late copy", async () => {
-		for (const action of ["enter", "escape", "dispose"]) {
-			const closed: string[] = [];
+	it("animates the target row at 120 ms in normal and compact previews without shifting the draft", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		for (const terminalRows of [20, 6]) {
 			const renders: string[] = [];
-			const response = Promise.withResolvers<{ language: string; markdown: string }>();
-			let requestSignal: AbortSignal | undefined;
+			const response = deferredTranslation();
 			const preview = createPreview({
-				closed,
+				content: "Original checkpoint text",
+				terminalRows,
 				renders,
-				translate: (_source, signal) => {
-					requestSignal = signal;
-					return response.promise;
-				},
+				translate: response.translate,
 			});
+			try {
+				const initial = preview.render(80);
+				await setImmediate();
+				const pending = preview.render(80);
+				const target = initial.findIndex((line) => line.includes("Target:"));
+				assert.match(pending[target]!, /^\s*⠋ Translating plan….*Target:/);
+				const withoutTarget = (lines: string[]) => lines.filter((_line, index) => index !== target);
+				assert.deepEqual(withoutTarget(pending), withoutTarget(initial));
+
+				t.mock.timers.tick(119);
+				assert.equal(renders.length, 1, "no new frame before 120 ms");
+				t.mock.timers.tick(1);
+				assert.equal(renders.length, 2, "the next frame requests a redraw");
+				assert.match(preview.render(80)[target]!, /^\s*⠙ Translating plan…/);
+				const narrow = preview.render(23);
+				assert.match(narrow[target]!, /^\s*⠙ Translating plan/);
+				assert.equal(narrow.length, initial.length);
+				assert.ok(narrow.every((line) => visibleWidth(line) <= 23));
+
+				response.resolve({ language: "French", markdown: "Copie à lire" });
+				await setImmediate();
+				assert.doesNotMatch(preview.render(80).join("\n"), /Translating plan/);
+				t.mock.timers.tick(360);
+				assert.equal(renders.length, 3, "success redraws once and stops the animation");
+				assert.equal(response.requests.length, 1);
+			} finally {
+				preview.dispose();
+			}
+		}
+	});
+
+	it("clears progress and keeps the original when a pending translation is unavailable", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		for (const rejects of [false, true]) {
+			const renders: string[] = [];
+			const response = deferredTranslation();
+			const preview = createPreview({ renders, translate: response.translate });
+			try {
+				const original = preview.render(80);
+				await setImmediate();
+				assert.match(preview.render(80).join("\n"), /Translating plan…/);
+
+				if (rejects) response.reject(new Error("Translation unavailable"));
+				else response.resolve(undefined);
+				await setImmediate();
+
+				assert.deepEqual(preview.render(80), original);
+				t.mock.timers.tick(360);
+				assert.equal(renders.length, 2, "unavailable translation redraws once and stops the animation");
+			} finally {
+				preview.dispose();
+			}
+		}
+	});
+
+	it("keeps translation and the viewer available if an optional redraw request throws", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		const response = deferredTranslation();
+		const preview = createPreview({
+			onRender: () => { throw new Error("Redraw unavailable"); },
+			translate: response.translate,
+		});
+		try {
 			preview.render(80);
 			await setImmediate();
-			assert.equal(requestSignal?.aborted, false);
+			assert.equal(response.requests.length, 1, "the provider still runs if the initial redraw fails");
+			t.mock.timers.tick(120);
+			assert.match(preview.render(80).join("\n"), /⠙ Translating plan…/);
 
-			if (action === "dispose") preview.dispose();
-			else preview.handleInput(action);
-
-			assert.deepEqual(closed, action === "dispose" ? [] : ["closed"]);
-			assert.equal(requestSignal.aborted, true, action);
-			response.resolve({ language: "French", markdown: "Late reading copy" });
+			response.resolve({ language: "French", markdown: "Copie à lire" });
 			await setImmediate();
-			assert.deepEqual(renders, []);
-			assert.doesNotMatch(preview.render(80).join("\n"), /Late reading copy/);
+			assert.match(preview.render(80).join("\n"), /Copie à lire/);
+		} finally {
+			preview.dispose();
+		}
+	});
+
+	it("stops progress on close, disposal or external abort even if the provider ignores cancellation", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		for (const action of ["enter", "escape", "dispose", "abort"]) {
+			const closed: string[] = [];
+			const renders: string[] = [];
+			const controller = new AbortController();
+			const response = deferredTranslation();
+			const preview = createPreview({ closed, renders, signal: controller.signal, translate: response.translate });
+			try {
+				preview.render(80);
+				await setImmediate();
+				const [requestSignal] = response.requests;
+				assert.ok(requestSignal && !requestSignal.aborted);
+				t.mock.timers.tick(120);
+				assert.match(preview.render(80).join("\n"), /⠙ Translating plan…/);
+				const before = renders.length;
+
+				if (action === "dispose") preview.dispose();
+				else if (action === "abort") controller.abort();
+				else preview.handleInput(action);
+
+				assert.deepEqual(closed, action === "enter" || action === "escape" ? ["closed"] : []);
+				assert.equal(requestSignal.aborted, true, action);
+				assert.doesNotMatch(preview.render(80).join("\n"), /Translating plan/);
+				t.mock.timers.tick(360);
+				assert.equal(renders.length, before, `no redraw while the cancelled request is pending: ${action}`);
+
+				response.resolve({ language: "French", markdown: "Late reading copy" });
+				await setImmediate();
+				assert.equal(renders.length, before, `no redraw on a late result: ${action}`);
+				assert.doesNotMatch(preview.render(80).join("\n"), /Late reading copy/);
+			} finally {
+				preview.dispose();
+			}
 		}
 	});
 
@@ -148,21 +258,29 @@ describe("PlanPreview", () => {
 		assert.match(preview.render(80).join("\n"), /Original step 60/);
 	});
 
-	it("keeps the original if the Markdown viewer cannot render the optional copy", async () => {
+	it("keeps the original if the optional indicator or reading copy cannot render", async () => {
+		const response = deferredTranslation();
 		const preview = createPreview({
-			translate: async () => ({ language: "French", markdown: "# Cannot render this heading" }),
+			translate: response.translate,
 			theme: {
 				...theme,
 				fg: (_color, text) => {
-					if (text.includes("Cannot render this heading")) throw new Error("Markdown rendering failed");
+					if (/Translating plan|Cannot render this heading/.test(text)) throw new Error("Rendering failed");
 					return text;
 				},
 			},
 		});
-		const original = preview.render(80).join("\n");
-		await setImmediate();
+		try {
+			const original = preview.render(80);
+			await setImmediate();
+			assert.deepEqual(preview.render(80), original);
 
-		assert.equal(preview.render(80).join("\n"), original);
+			response.resolve({ language: "French", markdown: "# Cannot render this heading" });
+			await setImmediate();
+			assert.deepEqual(preview.render(80), original);
+		} finally {
+			preview.dispose();
+		}
 	});
 
 	it("escapes translated terminal controls in a compact viewer, including in the label", async () => {
@@ -273,6 +391,27 @@ describe("PlanPreview", () => {
 		preview.handleInput("enter");
 
 		assert.deepEqual(closed, ["closed"]);
+	});
+
+	it("waits for a usable preview size before requesting translation", async () => {
+		let requests = 0;
+		const options = {
+			terminalRows: 3,
+			translate: async () => { requests += 1; return undefined; },
+		};
+		const preview = createPreview(options);
+		preview.render(80);
+		await setImmediate();
+		assert.equal(requests, 0, "too short to show a draft");
+
+		options.terminalRows = 20;
+		preview.render(0);
+		await setImmediate();
+		assert.equal(requests, 0, "no columns in which to show a draft");
+
+		assert.match(preview.render(80).join("\n"), /Plan: Preview drafts/);
+		await setImmediate();
+		assert.equal(requests, 1);
 	});
 
 	it("never renders past extremely narrow terminal widths", () => {

@@ -67,6 +67,8 @@ export type PlanPreviewOptions = {
 };
 
 const CHROME_ROWS = 7;
+const TRANSLATION_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const TRANSLATION_FRAME_INTERVAL_MS = 120;
 const KEY_LABELS: Record<string, string> = {
 	up: "↑",
 	down: "↓",
@@ -82,6 +84,8 @@ export class PlanPreview implements Component {
 	private readonly translationLifetime = new AbortController();
 	private readonly translationSignal: AbortSignal;
 	private translationStarted = false;
+	private translationTimer?: ReturnType<typeof setInterval>;
+	private translationFrame = 0;
 	private readingCopy?: {
 		language: string;
 		markdown: Component;
@@ -92,7 +96,7 @@ export class PlanPreview implements Component {
 	private readonly sectionBorder: DynamicBorder;
 	private readonly bottomBorder: DynamicBorder;
 	private title: TruncatedText;
-	private path: TruncatedText;
+	private targetText = "";
 	private readonly status: Text;
 	private help: TruncatedText;
 	private readonly options: PlanPreviewOptions;
@@ -112,7 +116,6 @@ export class PlanPreview implements Component {
 		this.sectionBorder = new DynamicBorder((text: string) => theme.fg("borderMuted", text));
 		this.bottomBorder = new DynamicBorder(borderColor);
 		this.title = new TruncatedText("", 1, 0);
-		this.path = new TruncatedText("", 1, 0);
 		this.status = new Text("", 1, 0);
 		this.help = new TruncatedText("", 1, 0);
 		this.refreshThemedText();
@@ -140,7 +143,7 @@ export class PlanPreview implements Component {
 		const pageUp = this.keyLabel("tui.select.pageUp");
 		const pageDown = this.keyLabel("tui.select.pageDown");
 		this.title = new TruncatedText(theme.fg("accent", theme.bold("Review plan draft")), 1, 0);
-		this.path = new TruncatedText(theme.fg("muted", `Target: ${this.options.planPath}`), 1, 0);
+		this.targetText = theme.fg("muted", `Target: ${this.options.planPath}`);
 		this.help = new TruncatedText(
 			theme.fg("dim", `${confirm}/${cancel}: confirmation • ${up}/${down} line • ${pageUp}/${pageDown} page • Home/End bounds`),
 			1,
@@ -154,22 +157,67 @@ export class PlanPreview implements Component {
 			.map((line) => truncateToWidth(line, Math.max(0, width), ""));
 	}
 
+	private renderTarget(width: number): string[] {
+		let text = this.targetText;
+		if (this.translationTimer !== undefined) {
+			const { theme } = this.options;
+			try {
+				text = theme.fg("accent", TRANSLATION_FRAMES[this.translationFrame]!) +
+					theme.fg("text", " Translating plan…") + ` · ${text}`;
+			} catch {
+				// If the optional indicator cannot be styled, keep the target visible.
+			}
+		}
+		return new TruncatedText(text, 1, 0).render(width);
+	}
+
+	private startTranslationProgress = (): void => {
+		if (this.translationSignal.aborted || this.translationTimer !== undefined) return;
+		this.translationTimer = setInterval(() => {
+			this.translationFrame = (this.translationFrame + 1) % TRANSLATION_FRAMES.length;
+			this.requestTranslationRender();
+		}, TRANSLATION_FRAME_INTERVAL_MS);
+		this.translationTimer.unref();
+		// Closing the dialog must stop animation even if the provider never settles.
+		this.translationSignal.addEventListener("abort", this.stopTranslationProgress, { once: true });
+		this.requestTranslationRender();
+	};
+
+	private stopTranslationProgress = (): void => {
+		if (this.translationTimer === undefined) return;
+		clearInterval(this.translationTimer);
+		this.translationTimer = undefined;
+		this.translationSignal.removeEventListener("abort", this.stopTranslationProgress);
+	};
+
+	private requestTranslationRender(): void {
+		if (this.translationSignal.aborted) return;
+		try {
+			this.options.onRender();
+		} catch {
+			// A failed redraw must not interrupt the provider or escape an animation tick.
+		}
+	}
+
 	private async loadTranslation(translate: PlanPreviewTranslator): Promise<void> {
 		// Let the first render show the original before discovering and calling an optional provider.
 		await Promise.resolve();
 		const signal = this.translationSignal;
 		if (signal.aborted) return;
 		try {
-			const copy = await translate(this.options.content, signal);
+			const copy = await translate(this.options.content, signal, this.startTranslationProgress);
 			if (!copy || signal.aborted) return;
 			this.readingCopy = {
 				language: makeDraftTerminalSafe(copy.language),
 				markdown: createPreviewMarkdown(copy.markdown, this.options.theme),
 				leadingRows: 0,
 			};
-			this.options.onRender();
 		} catch {
 			// A failed translation must leave the original viewer and its close actions available.
+		} finally {
+			const needsRender = this.translationTimer !== undefined || this.readingCopy !== undefined;
+			this.stopTranslationProgress();
+			if (needsRender) this.requestTranslationRender();
 		}
 	}
 
@@ -214,13 +262,13 @@ export class PlanPreview implements Component {
 				),
 			);
 			return this.fit(
-				[...this.status.render(width), ...this.path.render(width), ...this.help.render(width)],
+				[...this.status.render(width), ...this.renderTarget(width), ...this.help.render(width)],
 				width,
 				availableRows,
 			);
 		}
 
-		if (this.options.translate && !this.translationStarted && !this.translationSignal.aborted) {
+		if (width > 0 && this.options.translate && !this.translationStarted && !this.translationSignal.aborted) {
 			this.translationStarted = true;
 			void this.loadTranslation(this.options.translate);
 		}
@@ -234,7 +282,7 @@ export class PlanPreview implements Component {
 
 		if (compact) {
 			return this.fit(
-				[...this.path.render(width), ...visibleDraft, ...this.help.render(width)],
+				[...this.renderTarget(width), ...visibleDraft, ...this.help.render(width)],
 				width,
 				availableRows,
 			);
@@ -250,7 +298,7 @@ export class PlanPreview implements Component {
 			[
 				...this.topBorder.render(width),
 				...this.title.render(width),
-				...this.path.render(width),
+				...this.renderTarget(width),
 				...this.sectionBorder.render(width),
 				...visibleDraft,
 				...this.status.render(width),
