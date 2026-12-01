@@ -1,3 +1,5 @@
+import { Marked } from "@earendil-works/pi-tui";
+
 export interface ProtectedMarkdown {
   markdown: string;
   values: readonly string[];
@@ -8,6 +10,8 @@ interface Range {
   end: number;
 }
 
+export type MarkdownSection = string | { document: string; start: number; end: number };
+
 const PLACEHOLDER_PATTERN = /⟦PITHOS_TRANSLATE_(\d{4})⟧/g;
 
 function placeholder(index: number): string {
@@ -15,31 +19,42 @@ function placeholder(index: number): string {
 }
 
 export function protectMarkdown(source: string): ProtectedMarkdown {
-  const ranges = findFencedRanges(source);
-  ranges.push(...findInlineCodeRanges(source, ranges));
+  return protectRanges(source, findProtectedRanges(source), 0);
+}
+
+function findProtectedRanges(source: string, parsedRanges?: Range[]): Range[] {
+  const ranges = parsedRanges ?? findFencedRanges(source);
+  if (!parsedRanges) ranges.push(...findInlineCodeRanges(source, ranges));
   ranges.push(...findLinkDestinationRanges(source, ranges));
   ranges.push(...findReferenceLabelRanges(source, ranges));
   ranges.push(...findShortcutReferenceRanges(source, ranges));
   ranges.push(...findReferenceDestinationRanges(source, ranges));
   ranges.push(...findAutolinkRanges(source, ranges));
   ranges.push(...findBareUrlRanges(source, ranges));
-  ranges.sort((left, right) => left.start - right.start);
+  return ranges.sort((left, right) => left.start - right.start);
+}
 
+function protectRanges(source: string, ranges: Range[], firstIndex: number): ProtectedMarkdown {
+  const merged: Range[] = [];
+  for (const range of ranges) {
+    const last = merged.at(-1);
+    if (last && last.end > range.start) last.end = Math.max(last.end, range.end);
+    else merged.push({ ...range });
+  }
   const values: string[] = [];
   let cursor = 0;
   let markdown = "";
-  for (const range of ranges) {
-    if (range.start < cursor) continue;
+  for (const range of merged) {
     markdown += source.slice(cursor, range.start);
     values.push(source.slice(range.start, range.end));
-    markdown += placeholder(values.length - 1);
+    markdown += placeholder(firstIndex + values.length - 1);
     cursor = range.end;
   }
   markdown += source.slice(cursor);
   return { markdown, values };
 }
 
-export function restoreMarkdown(translated: string, protection: ProtectedMarkdown): string {
+export function restoreMarkdown(translated: string, protection: ProtectedMarkdown, firstIndex = 0): string {
   const matches = [...translated.matchAll(PLACEHOLDER_PATTERN)];
   const markerMentions = translated.split("PITHOS_TRANSLATE_").length - 1;
   if (matches.length !== markerMentions || matches.length !== protection.values.length) {
@@ -52,10 +67,110 @@ export function restoreMarkdown(translated: string, protection: ProtectedMarkdow
     counts.set(index, (counts.get(index) ?? 0) + 1);
   }
   for (let index = 0; index < protection.values.length; index++) {
-    if (counts.get(index) !== 1) throw new Error("Protected Markdown placeholder set was altered");
+    if (counts.get(firstIndex + index) !== 1) throw new Error("Protected Markdown placeholder set was altered");
   }
 
-  return translated.replace(PLACEHOLDER_PATTERN, (_match, rawIndex: string) => protection.values[Number(rawIndex)]!);
+  return translated.replace(PLACEHOLDER_PATTERN, (_match, rawIndex: string) => protection.values[Number(rawIndex) - firstIndex]!);
+}
+
+function parsedLinkDestination(raw: string, label: string, href: string, image: boolean): Range | undefined {
+  const prefix = `${image ? "!" : ""}[${label}](`;
+  if (!href || !raw.startsWith(prefix)) return undefined;
+  const spaces = /^\s*/u.exec(raw.slice(prefix.length))![0].length;
+  const start = prefix.length + spaces;
+  if (raw[start] === "<") {
+    const end = start + 1 + href.length;
+    if (raw.startsWith(href, start + 1) && raw[end] === ">") return { start, end: end + 1 };
+  } else {
+    const end = start + href.length;
+    if (raw.startsWith(href, start) && /[\s)]/u.test(raw[end] ?? "")) return { start, end };
+  }
+}
+
+function findDocumentRanges(document: string): Range[] {
+  const marked = new Marked();
+  const ranges: Range[] = [];
+  let cursor = 0;
+  for (const token of marked.lexer(document)) {
+    const start = document.indexOf(token.raw, cursor);
+    if (start < 0 || document.slice(cursor, start).trim()) throw new Error("Could not locate Markdown blocks");
+    const end = start + token.raw.length;
+    cursor = end;
+    // Nested tokens can lose list/quote prefixes or unescape table pipes. Mask
+    // the containing block when their raw text can't establish exact offsets.
+    const spans: Range[] = [];
+    let protectBlock = false;
+    marked.walkTokens([token], (nested) => {
+      if (protectBlock) return;
+      const raw = nested.raw;
+      const type = nested.type;
+      let span: Range | undefined;
+      if (type === "code" || type === "def" ||
+        (type === "html" && (nested === token || /<\/?(?:pre|code|script|style)\b/i.test(raw)))) {
+        protectBlock = true;
+        return;
+      }
+      if (type === "link" || type === "image") {
+        // Reference destinations are in their definition token, not in this label.
+        if (/^!?\[/.test(raw) && !raw.includes("](")) return;
+        span = parsedLinkDestination(raw, nested.text, nested.href, type === "image");
+      } else if (type !== "codespan" && type !== "html") return;
+
+      const inside = token.raw.indexOf(raw);
+      if (inside < 0 || inside !== token.raw.lastIndexOf(raw) || token.type === "table" ||
+        (raw.includes("\n") && ["list", "blockquote"].includes(token.type))) {
+        protectBlock = true;
+      } else {
+        const offset = start + inside;
+        spans.push({ start: offset + (span?.start ?? 0), end: offset + (span?.end ?? raw.length) });
+      }
+    });
+    ranges.push(...(protectBlock ? [{ start, end }] : spans));
+  }
+  if (document.slice(cursor).trim()) throw new Error("Could not locate Markdown blocks");
+  return ranges;
+}
+
+function protectSection(section: MarkdownSection, firstIndex: number): ProtectedMarkdown {
+  if (typeof section === "string") return protectRanges(section, findProtectedRanges(section, findDocumentRanges(section)), firstIndex);
+  const { document, start, end } = section;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= end || end > document.length) {
+    throw new Error("Invalid Markdown excerpt");
+  }
+  // Locate fences, spans and links before cutting the excerpt. Only the visible intersection is sent or restored.
+  const visibleRanges = findProtectedRanges(document, findDocumentRanges(document))
+    .filter((range) => range.start < end && range.end > start)
+    .map((range) => ({ start: Math.max(range.start, start) - start, end: Math.min(range.end, end) - start }));
+  return protectRanges(document.slice(start, end), visibleRanges, firstIndex);
+}
+
+export function protectMarkdownSections(sources: readonly MarkdownSection[]): { markdown: string; restore(translated: string): string[] } {
+  let firstIndex = sources.length + 1;
+  const parts = sources.map((source) => {
+    const offset = firstIndex;
+    const protection = protectSection(source, offset);
+    firstIndex += protection.values.length;
+    return { protection, offset };
+  });
+  if (firstIndex > 10_000) throw new Error("Too many protected Markdown regions");
+  const end = placeholder(sources.length);
+  return {
+    markdown: [...parts.map(({ protection }, index) => `${placeholder(index)}\n\n${protection.markdown}`), end].join("\n\n"),
+    restore(translated) {
+      let remaining = translated.trim();
+      const restored = parts.map(({ protection, offset }, index) => {
+        const start = placeholder(index);
+        const next = remaining.indexOf(placeholder(index + 1), start.length);
+        if (!remaining.startsWith(start) || next < 0) throw new Error("Translation altered section boundaries");
+        const content = remaining.slice(start.length, next).trim();
+        if (!content) throw new Error("Translation omitted a section");
+        remaining = remaining.slice(next);
+        return restoreMarkdown(content, protection, offset);
+      });
+      if (remaining !== end) throw new Error("Translation added content after the last section");
+      return restored;
+    },
+  };
 }
 
 interface Fence extends Range {

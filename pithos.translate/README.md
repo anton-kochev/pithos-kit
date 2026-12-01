@@ -181,6 +181,12 @@ The original assistant message object is never replaced. Failure, cancellation, 
 
 Historical successful output translations on the active branch continue rendering after output mode is turned off, unless a newer suppression record forces an identical source back to its original display.
 
+### Clio inbox review
+
+When both extensions support this integration, `/translate output-on` also enables translation for `/clio review` in the TUI. Translate uses the same scoped language, exact model and timeout. It makes at most one request per item shown, for the explanation, action labels and visible doc excerpt—not the whole file or inbox. It uses surrounding Markdown only in Pi to mask code and links across preview boundaries. The configured provider receives the protected text, and its pricing and privacy terms apply.
+
+Clio displays the translation alongside its original preview and always commits the original proposal. Unlike automatic assistant translations, review translations are never stored in the session transcript or sent to the main coding model. Output off, missing configuration or a failed translation leaves the original review available.
+
 ## Faithful Markdown protection
 
 Before every input or output model call, Translate replaces protected Markdown with deterministic immutable placeholders and validates that each placeholder returns exactly once. It restores these regions byte-for-byte:

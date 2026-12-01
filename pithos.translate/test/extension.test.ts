@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createEventBus } from "@earendil-works/pi-coding-agent";
 import {
   MANUAL_ENTRY_TYPE,
   registerTranslate,
@@ -60,7 +61,9 @@ function createHarness(
   const editorTexts: string[] = [];
   let transformer: ((markdown: string, context: any) => string) | undefined;
   const renderers = new Map<string, unknown>();
+  const events = createEventBus();
   const pi = {
+    events,
     on: (event: string, handler: Handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     registerCommand: (name: string, options: {
       handler: Handler;
@@ -104,7 +107,7 @@ function createHarness(
     },
     modelRegistry: {},
   };
-  return { handlers, commands, entries, notifications, statuses, editorTexts, get transformer() { return transformer; }, renderers, context };
+  return { handlers, commands, entries, notifications, statuses, editorTexts, get transformer() { return transformer; }, renderers, context, events };
 }
 
 async function emit(harness: ReturnType<typeof createHarness>, event: string, payload: object = {}) {
@@ -125,6 +128,174 @@ function capturingLogger(entries: CapturedLog[]) {
     error: (event: string, metadata?: Record<string, unknown>) => entries.push({ level: "error", event, ...(metadata ? { metadata } : {}) }),
   };
 }
+
+type DisplaySection = string | { document: string; start: number; end: number };
+type DisplayTranslator = (sections: readonly DisplaySection[], signal: AbortSignal) => Promise<{ language: string; sections: string[] } | undefined>;
+
+function displayTranslator(harness: ReturnType<typeof createHarness>): DisplayTranslator | undefined {
+  const providers: Array<{ version: number; translate: DisplayTranslator }> = [];
+  harness.events.emit("pithos.translate.display", {
+    version: 1,
+    reply: (provider: (typeof providers)[number]) => providers.push(provider),
+  });
+  return providers.length === 1 && providers[0]?.version === 1 ? providers[0].translate : undefined;
+}
+
+it("translates separate display fields in one exact-model request without creating session entries", async () => {
+  const requests: string[] = [];
+  const harness = createHarness([], {
+    createStore: () => ({ scope: "project", load: async () => outputConfig() }) as never,
+  });
+  harness.context.modelRegistry = {
+    find: (provider: string, model: string) => {
+      assert.deepEqual([provider, model], ["provider", "model"]);
+      return { id: model };
+    },
+    getApiKeyAndHeaders: async () => ({ ok: true }),
+    complete: async (_model: unknown, ctx: { systemPrompt: string; messages: Array<{ content: Array<{ text: string }> }> }) => {
+      assert.match(ctx.systemPrompt, /Target language \(JSON string\): "French"/);
+      const source = ctx.messages[0]!.content[0]!.text;
+      requests.push(source);
+      return assistant(source.replace("Removed prose", "Texte retiré").replace("Added prose", "Texte ajouté"));
+    },
+  };
+  await emit(harness, "session_start");
+  const translate = displayTranslator(harness);
+  assert.ok(translate, "an enabled TUI session exposes an optional translator");
+  const excerpt = "[Guide](\n../private-runbook.md\n)\n\n<pre>privateHtml()</pre>";
+  const before = "BEFORE_PREVIEW\n\n";
+  const result = await translate([
+    "Removed prose\n```sh\nprivate-command --arg",
+    "Added prose about `privateInline()` at https://private.example/docs.",
+    { document: before + excerpt + "\n\nAFTER_PREVIEW", start: before.length, end: before.length + excerpt.length },
+  ], new AbortController().signal);
+  assert.deepEqual(result, {
+    language: "French",
+    sections: [
+      "Texte retiré\n```sh\nprivate-command --arg",
+      "Texte ajouté about `privateInline()` at https://private.example/docs.",
+      excerpt,
+    ],
+  });
+  assert.equal(requests.length, 1);
+  assert.doesNotMatch(requests[0]!, /private-command|privateInline|private\.example|private-runbook|privateHtml|BEFORE_PREVIEW|AFTER_PREVIEW/);
+  assert.deepEqual(harness.entries, []);
+});
+
+it("returns no display text when section markers are altered or the exact model is unavailable", async () => {
+  const logs: CapturedLog[] = [];
+  let available = true;
+  let calls = 0;
+  const harness = createHarness([], {
+    createStore: () => ({ scope: "project", load: async () => outputConfig() }) as never,
+    logger: capturingLogger(logs),
+  });
+  harness.context.modelRegistry = {
+    find: () => available ? {} : undefined,
+    getApiKeyAndHeaders: async () => ({ ok: true }),
+    complete: async (_model: unknown, ctx: { messages: Array<{ content: Array<{ text: string }> }> }) => {
+      calls++;
+      const source = ctx.messages[0]!.content[0]!.text;
+      return assistant(source.replace("⟦PITHOS_TRANSLATE_0001⟧", ""));
+    },
+  };
+  await emit(harness, "session_start");
+  const translate = displayTranslator(harness);
+  assert.ok(translate);
+  const sections = ["Private removed text", "Private added text"];
+  const signal = new AbortController().signal;
+  assert.equal(await translate(sections, signal), undefined);
+  available = false;
+  assert.equal(await translate(sections, signal), undefined);
+  assert.equal(calls, 1);
+  assert.deepEqual(harness.entries, []);
+  assert.doesNotMatch(JSON.stringify({ logs, notifications: harness.notifications }), /Private/);
+});
+
+it("does not offer display translation when output is off, unconfigured, or outside the TUI", async () => {
+  let requested = 0;
+  for (const [mode, config] of [
+    ["tui", undefined], ["tui", inputConfig()], ["tui", outputConfig("off")],
+    ["rpc", outputConfig()], ["json", outputConfig()], ["print", outputConfig()],
+  ] as const) {
+    const harness = createHarness([], {
+      createStore: () => ({ scope: "project", load: async () => config }) as never,
+      configure: async () => { requested++; return undefined; },
+    });
+    harness.context.mode = mode;
+    harness.context.modelRegistry = { find: () => { requested++; return undefined; } };
+    await emit(harness, "session_start");
+    assert.equal(displayTranslator(harness), undefined);
+    assert.deepEqual(harness.entries, []);
+  }
+  assert.equal(requested, 0);
+});
+
+function pendingDisplayRequest(harness: ReturnType<typeof createHarness>) {
+  let start!: (signal: AbortSignal) => void;
+  let finish!: (response: ReturnType<typeof assistant>) => void;
+  const started = new Promise<AbortSignal>(resolve => { start = resolve; });
+  let calls = 0;
+  harness.context.modelRegistry = {
+    find: () => ({}),
+    getApiKeyAndHeaders: async () => ({ ok: true }),
+    complete: (_model: unknown, _ctx: unknown, options: { signal: AbortSignal }) => {
+      calls++;
+      start(options.signal);
+      return new Promise(resolve => { finish = resolve; });
+    },
+  };
+  return { started, finish: () => finish(assistant("Late answer")), calls: () => calls };
+}
+
+it("cancels display requests when output settings or the session change", async t => {
+  for (const change of ["output-off", "output-config", "session_start", "session_tree", "session_shutdown", "caller"] as const) {
+    await t.test(change, { timeout: 5000 }, async () => {
+      let config = outputConfig();
+      const harness = createHarness([], {
+        createStore: () => ({ scope: "temporary", load: async () => config, save: async (next: TranslateConfig) => { config = next; } }) as never,
+        configure: async () => ({ language: "German", mode: "on", model: "other/exact" }),
+      });
+      const model = pendingDisplayRequest(harness);
+      await emit(harness, "session_start");
+      const translate = displayTranslator(harness);
+      assert.ok(translate);
+      const caller = new AbortController();
+      const pending = translate(["Proposed text"], caller.signal);
+      const signal = await model.started;
+      if (change === "caller") caller.abort();
+      else if (change.startsWith("output-")) await harness.commands.get("translate")!.handler(change, harness.context);
+      else await emit(harness, change);
+      assert.equal(signal.aborted, true);
+      assert.equal(await pending, undefined);
+      model.finish();
+      if (change !== "caller") {
+        assert.equal(await translate(["Stale request"], new AbortController().signal), undefined);
+      }
+      assert.equal(model.calls(), 1);
+      assert.deepEqual(harness.entries, []);
+    });
+  }
+});
+
+it("times out display translation at the configured output deadline even if the provider hangs", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const harness = createHarness([], {
+    createStore: () => ({ scope: "project", load: async () => ({ output: { ...outputConfig().output, timeoutMs: 1000 } }) }) as never,
+  });
+  const model = pendingDisplayRequest(harness);
+  await emit(harness, "session_start");
+  const translate = displayTranslator(harness);
+  assert.ok(translate);
+  const pending = translate(["Proposed text"], new AbortController().signal);
+  const signal = await model.started;
+  t.mock.timers.tick(999);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(await pending, undefined);
+  assert.equal(signal.aborted, true);
+  assert.deepEqual(harness.entries, []);
+});
 
 describe("translate extension", () => {
   it("suggests every supported argument after /translate ", () => {

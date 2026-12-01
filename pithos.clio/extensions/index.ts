@@ -4,8 +4,9 @@ import { applyAndCommit } from '../src/commit.ts';
 import { loadConfig } from '../src/config.ts';
 import { changePath } from '../src/gate.ts';
 import { Git } from '../src/git.ts';
-import { Inbox, type InboxItem } from '../src/inbox.ts';
+import { Inbox } from '../src/inbox.ts';
 import { runCapture, type RunReport } from '../src/pipeline.ts';
+import { selectReviewAction } from '../src/review.ts';
 
 export const HELP = `Usage: /clio [--since <rev>] | /clio review | /clio undo [--yes] | /clio status [--probe] | /clio --help
 
@@ -49,18 +50,10 @@ function eligible(ctx: ExtensionContext): string | undefined {
   if (!planInactive(ctx.sessionManager.getBranch())) return 'Plan is active';
 }
 
-function preview(item: InboxItem): string {
-  const lines = item.change.type === 'edit'
-    ? [...item.change.edit.oldText.split('\n').map(l => `- ${l}`), ...item.change.edit.newText.split('\n').map(l => `+ ${l}`)]
-    : item.change.create.content.split('\n').map(l => `+ ${l}`);
-  const purpose = item.change.type === 'edit' ? item.change.edit.value : item.change.create.value;
-  const shown = lines.slice(0, 40);
-  return [`${changePath(item.change)} · ${item.reason}`, `Why: ${purpose}`, '', ...shown, ...(lines.length > shown.length ? [`… ${lines.length - shown.length} more lines`] : [])].join('\n');
-}
-
 export default function clio(pi: ExtensionAPI) {
   let running: Promise<void> | undefined;
   let controller: AbortController | undefined;
+  let activeReview: AbortController | undefined;
   let again = false;
   let lastReport: RunReport | undefined;
   let progress: Progress | undefined;
@@ -160,7 +153,11 @@ export default function clio(pi: ExtensionAPI) {
   pi.on('agent_settled', (_event, ctx) => {
     if (!eligible(ctx)) trigger(ctx);
   });
+  const cancelReview = () => activeReview?.abort();
+  pi.on('session_start', cancelReview);
+  pi.on('session_tree', cancelReview);
   pi.on('session_shutdown', async () => {
+    cancelReview();
     controller?.abort();
     await running?.catch(() => {});
   });
@@ -202,25 +199,43 @@ export default function clio(pi: ExtensionAPI) {
       }
 
       if (first === 'review') {
-        const repo = git(ctx);
-        const inbox = new Inbox(await repo.clioDir());
-        const items = await inbox.list();
-        if (!items.length) return say('Clio · the inbox is empty');
-        if (!ctx.hasUI) return say([`Clio inbox · ${items.length} waiting (review needs the TUI):`, ...items.map(i => `- ${changePath(i.change)}: ${i.reason}`)].join('\n'));
-        for (const [index, item] of items.entries()) {
-          const choice = await ctx.ui.select(`Clio inbox ${index + 1}/${items.length}\n\n${preview(item)}`, ['Commit it', 'Drop it', 'Skip', 'Stop']);
-          if (!choice || choice === 'Stop') break;
-          if (choice === 'Skip') continue;
-          if (choice === 'Drop it') { await inbox.remove(item.id); continue; }
-          const head = await repo.head();
-          if (!head) { ctx.ui.notify('Clio: the branch has no commits', 'error'); break; }
-          const outcome = await applyAndCommit(repo, ctx.cwd, [item.change], head, `review ${item.range}`);
-          if (outcome.committed) {
-            await inbox.remove(item.id);
-            ctx.ui.notify(`Clio: committed ${changePath(item.change)} as ${outcome.committed.slice(0, 7)}`, 'info');
-          } else {
-            ctx.ui.notify(`Clio: not committed, ${outcome.deferred[0]?.reason ?? 'unknown reason'}`, 'warning');
+        if (activeReview) return;
+        activeReview = new AbortController();
+        const agentSignal = ctx.signal;
+        const signal = agentSignal ? AbortSignal.any([agentSignal, activeReview.signal]) : activeReview.signal;
+        try {
+          const repo = git(ctx);
+          const inbox = new Inbox(await repo.clioDir());
+          const items = await inbox.list();
+          if (signal.aborted) return;
+          if (!items.length) return say('Clio · the inbox is empty');
+          if (!ctx.hasUI) return say([`Clio inbox · ${items.length} waiting (review needs the TUI):`, ...items.map(i => `- ${changePath(i.change)}: ${i.reason}`)].join('\n'));
+          for (const [index, item] of items.entries()) {
+            const action = await selectReviewAction(pi.events, ctx, item, index, items.length, signal);
+            if (signal.aborted) return;
+            switch (action) {
+              case 'skip': continue;
+              case 'drop': await inbox.remove(item.id); continue;
+              case 'commit': {
+                const head = await repo.head();
+                if (signal.aborted) return;
+                if (!head) { ctx.ui.notify('Clio: the branch has no commits', 'error'); return; }
+                const outcome = await applyAndCommit(repo, ctx.cwd, [item.change], head, `review ${item.range}`);
+                if (outcome.committed) await inbox.remove(item.id);
+                if (signal.aborted) return;
+                if (outcome.committed) {
+                  ctx.ui.notify(`Clio: committed ${changePath(item.change)} as ${outcome.committed.slice(0, 7)}`, 'info');
+                } else {
+                  ctx.ui.notify(`Clio: not committed, ${outcome.deferred[0]?.reason ?? 'unknown reason'}`, 'warning');
+                }
+                break;
+              }
+              case 'stop':
+              default: return;
+            }
           }
+        } finally {
+          activeReview = undefined;
         }
         return;
       }

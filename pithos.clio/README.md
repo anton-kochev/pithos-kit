@@ -38,6 +38,12 @@ Run `/clio --help` for the same list.
 | `/clio status` | Show the branch cursor, classifier health, inbox and last run. |
 | `/clio status --probe` | Also make one tiny classifier call (about $0.0001) to test the model and its credentials right now. |
 
+### Translated review
+
+In the interactive TUI, `/clio review` follows [Translate](../pithos.translate/README.md)'s `/translate output-on` setting when both extensions support this integration. The dialog keeps the original diff and shows a translated reading copy underneath, with removed and added text labeled separately. Use Page Up and Page Down to scroll. **Commit it** still writes the original proposal, including any lines beyond the preview. Press Esc to stop the review, including while translation is running.
+
+Only the current item's explanation, UI labels and visible doc prose (up to 40 diff lines) go to the configured output translation provider. Translate checks the surrounding Markdown locally so it can mask code and links even when the preview cuts through them. If Clio can't match an edit to the current file, it leaves the doc preview untranslated. Your provider's pricing and privacy terms apply. Review translations do not enter the session transcript or the main coding model's context. If Translate is unavailable or off, or a request fails, Clio shows the original review.
+
 ## How it keeps track
 
 - **Cursor.** Each branch has a local ref, `refs/clio/cursor/<branch>`: the last commit Clio processed. It is shared by every Pi session and worktree of the repo and is never pushed unless you push it on purpose.

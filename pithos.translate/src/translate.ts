@@ -25,12 +25,13 @@ import {
   type TranslationUsageRecord,
 } from "./display-cache.ts";
 import { checkEnglish } from "./english-check.ts";
-import { containsMermaidFence } from "./markdown-protection.ts";
+import { containsMermaidFence, type MarkdownSection } from "./markdown-protection.ts";
 import {
   getEligibleTextBlocks,
   latestEligibleAssistant,
   translateInputMarkdown,
   translateMarkdown,
+  translateMarkdownSections,
   type TranslationResult,
 } from "./translation.ts";
 import { runConfigWizard, runInputConfigWizard, runTranslationWithUi } from "./ui.ts";
@@ -39,6 +40,16 @@ import { createPithosLogger, errorMetadata, modelMetadata, usageMetadata, type P
 export const MANUAL_ENTRY_TYPE = "pithos.translate.manual";
 const AUTOMATIC_STATUS_KEY = "pithos.translate";
 const INPUT_STATUS_KEY = "pithos.translate.input";
+const DISPLAY_TRANSLATION_CHANNEL = "pithos.translate.display";
+
+// Optional in-process discovery, mirrored by Clio. The bus never carries source text.
+interface DisplayTranslationRequest {
+  version: 1;
+  reply(provider: {
+    version: 1;
+    translate(sections: readonly MarkdownSection[], signal: AbortSignal): Promise<{ language: string; sections: string[] } | undefined>;
+  }): void;
+}
 const AUTOMATIC_STATUS_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 export interface ManualTranslationRecord {
@@ -94,6 +105,39 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
   let stopAutomaticIndicator: (() => void) | undefined;
   let stopInputIndicator: (() => void) | undefined;
   let inputLifecycle = new AbortController();
+  let displayLifecycle = new AbortController();
+  let displayContext: ExtensionContext | undefined;
+
+  const invalidateDisplay = (): void => {
+    displayLifecycle.abort();
+    displayLifecycle = new AbortController();
+  };
+
+  const saveOutputConfig = async (output: OutputTranslateConfig): Promise<void> => {
+    config = { ...config, output };
+    invalidateDisplay();
+    await store!.save(config);
+  };
+
+  pi.events.on(DISPLAY_TRANSLATION_CHANNEL, (data) => {
+    const request = data as Partial<DisplayTranslationRequest> | undefined;
+    const ctx = displayContext;
+    const output = config?.output;
+    if (request?.version !== 1 || typeof request.reply !== "function" ||
+      ctx?.mode !== "tui" || !ctx.hasUI || output?.mode !== "on") return;
+
+    const lifetime = displayLifecycle.signal;
+    request.reply({
+      version: 1,
+      async translate(sections, signal) {
+        const combined = AbortSignal.any([signal, lifetime]);
+        if (combined.aborted || sections.length === 0 || sections.some((section) => typeof section === "string" && !section.trim())) return undefined;
+        const result = await translateMarkdownSections(sections, output, ctx.modelRegistry, combined).catch(() => undefined);
+        if (!result?.ok || combined.aborted) return undefined;
+        return { language: output.language, sections: result.markdown };
+      },
+    });
+  });
 
   const invalidateInput = (): void => {
     inputLifecycle.abort();
@@ -227,8 +271,7 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
       return undefined;
     }
     const completed = initialMode ? { ...selected, mode: initialMode } : selected;
-    config = { ...config, output: completed };
-    await store!.save(config);
+    await saveOutputConfig(completed);
     return completed;
   };
 
@@ -353,8 +396,7 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
             notify(ctx, "Translation configuration was cancelled.", "warning");
             return;
           }
-          config = { ...config, output: selected };
-          await store!.save(config);
+          await saveOutputConfig(selected);
           if (selected.mode !== "on") clearAutomaticIndicator();
           notify(ctx, `Translation configured for ${selected.language} with ${selected.model} (${store!.scope} scope).`, "info");
           return;
@@ -367,8 +409,7 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
             return;
           }
           if (config.output.mode === "on") {
-            config = { ...config, output: { ...config.output, mode: "off" } };
-            await store!.save(config);
+            await saveOutputConfig({ ...config.output, mode: "off" });
             notify(ctx, "Automatic translation is off.", "info");
           } else {
             notify(ctx, "Automatic translation is already off.", "info");
@@ -379,8 +420,7 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
           const activeConfig = await ensureOutputConfig(ctx, "on");
           if (!activeConfig) return;
           if (activeConfig.mode !== "on") {
-            config = { ...config, output: { ...activeConfig, mode: "on" } };
-            await store!.save(config);
+            await saveOutputConfig({ ...activeConfig, mode: "on" });
           }
           notify(ctx, "Automatic translation is on.", "info");
           return;
@@ -533,10 +573,14 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
     clearAutomaticIndicator();
     invalidateInput();
     clearPendingAutomaticRecords();
-    await initialize(ctx);
+    displayContext = undefined;
+    invalidateDisplay();
+    const lifetime = displayLifecycle.signal;
+    if (await initialize(ctx) && !lifetime.aborted) displayContext = ctx;
   });
 
   pi.on("session_tree", (_event, ctx) => {
+    invalidateDisplay();
     clearAutomaticIndicator();
     invalidateInput();
     clearPendingAutomaticRecords();
@@ -545,6 +589,8 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
 
   pi.on("session_shutdown", (event) => {
     log.info("session.shutdown", { reason: event.reason });
+    displayContext = undefined;
+    invalidateDisplay();
     clearAutomaticIndicator();
     invalidateInput();
   });

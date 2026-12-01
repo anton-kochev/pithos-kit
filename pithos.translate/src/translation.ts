@@ -5,7 +5,7 @@ import {
   parseModelSpec,
   type InputTranslateConfig,
 } from "./config.ts";
-import { protectMarkdown, restoreMarkdown } from "./markdown-protection.ts";
+import { protectMarkdown, protectMarkdownSections, restoreMarkdown, type MarkdownSection } from "./markdown-protection.ts";
 
 export interface TranslationRequestConfig {
   language: string;
@@ -40,8 +40,8 @@ type ModelReturnedTranslationFailure = {
   usage: Usage;
 };
 
-export type TranslationResult =
-  | { ok: true; markdown: string; usage: Usage }
+export type TranslationResult<Markdown = string> =
+  | { ok: true; markdown: Markdown; usage: Usage }
   | TranslationFailureWithoutUsage
   | ModelReturnedTranslationFailure;
 
@@ -69,12 +69,37 @@ export function translateInputMarkdown(
   );
 }
 
-export async function translateMarkdown(
+export function translateMarkdown(
   source: string,
   config: TranslationRequestConfig,
   modelRegistry: ModelRegistry,
   signal?: AbortSignal,
 ): Promise<TranslationResult> {
+  return translateProtectedMarkdown(() => {
+    const protection = protectMarkdown(source);
+    return { markdown: protection.markdown, restore: (text) => restoreMarkdown(text, protection) };
+  }, config, modelRegistry, signal);
+}
+
+export function translateMarkdownSections(
+  sources: readonly MarkdownSection[],
+  config: TranslationRequestConfig,
+  modelRegistry: ModelRegistry,
+  signal: AbortSignal,
+): Promise<TranslationResult<string[]>> {
+  return translateProtectedMarkdown(
+    () => protectMarkdownSections(sources), config, modelRegistry, signal,
+    `\n\nThe first ${sources.length + 1} placeholder IDs (starting at 0000) delimit independent sections. Keep these delimiters in order and on their own lines. Translate each section in place. Do not combine sections or put anything outside the delimiters.`,
+  );
+}
+
+async function translateProtectedMarkdown<Markdown>(
+  prepare: () => { markdown: string; restore(translated: string): Markdown },
+  config: TranslationRequestConfig,
+  modelRegistry: ModelRegistry,
+  signal?: AbortSignal,
+  extraInstructions = "",
+): Promise<TranslationResult<Markdown>> {
   const configurationCommand = config.configurationCommand ?? "output-config";
   const modelSpec = parseModelSpec(config.model);
   if (!modelSpec) {
@@ -110,7 +135,7 @@ export async function translateMarkdown(
       return { ok: false, kind: "unauthenticated", error: `Configured translation model ${config.model} is not authenticated. Run /login ${modelSpec.provider} or /translate ${configurationCommand}.` };
     }
 
-    const protection = protectMarkdown(source);
+    const protection = prepare();
     const message: UserMessage = {
       role: "user",
       content: [{ type: "text", text: protection.markdown }],
@@ -120,7 +145,7 @@ export async function translateMarkdown(
       modelRegistry.complete(
         model,
         {
-          systemPrompt: `${TRANSLATION_SYSTEM_PROMPT}\n\nTarget language (JSON string): ${JSON.stringify(config.language)}`,
+          systemPrompt: `${TRANSLATION_SYSTEM_PROMPT}${extraInstructions}\n\nTarget language (JSON string): ${JSON.stringify(config.language)}`,
           messages: [message],
         },
         { signal: requestSignal },
@@ -159,7 +184,7 @@ export async function translateMarkdown(
       };
     }
     try {
-      return { ok: true, markdown: restoreMarkdown(translated, protection), usage: response.usage };
+      return { ok: true, markdown: protection.restore(translated), usage: response.usage };
     } catch (error) {
       return {
         ok: false,

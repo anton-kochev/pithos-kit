@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { containsMermaidFence, protectMarkdown, restoreMarkdown } from "../src/markdown-protection.ts";
+import { containsMermaidFence, protectMarkdown, protectMarkdownSections, restoreMarkdown } from "../src/markdown-protection.ts";
 
 describe("Markdown protection", () => {
   it("detects Mermaid from Pi's first info token when the fence has trailing options", () => {
@@ -71,6 +71,59 @@ describe("Markdown protection", () => {
 
     assert.doesNotMatch(protectedMarkdown.markdown, /https?:\/\/|mailto:|\[docs\]/);
     assert.equal(restoreMarkdown(protectedMarkdown.markdown, protectedMarkdown), source);
+  });
+
+  it("protects review excerpts inside indented or nested Markdown code blocks before clipping", () => {
+    for (const block of ["    PRIVATE_COMMAND", "> ~~~sh\n> PRIVATE_COMMAND\n> ~~~", "- Example:\n\n  ~~~sh\n  PRIVATE_COMMAND\n  ~~~"]) {
+      const document = `PRIVATE_NEIGHBOR\n\n${block}\n\nAnother paragraph.`;
+      const start = document.indexOf("PRIVATE_COMMAND");
+      const end = start + "PRIVATE_COMMAND".length;
+      const protectedSections = protectMarkdownSections(["Review this edit", { document, start, end }]);
+      assert.doesNotMatch(protectedSections.markdown, /PRIVATE_COMMAND|PRIVATE_NEIGHBOR|Another paragraph/);
+      assert.deepEqual(protectedSections.restore(protectedSections.markdown), ["Review this edit", "PRIVATE_COMMAND"]);
+    }
+  });
+
+  it("does not mistake escaped or cross-paragraph backticks for the boundary of review code", () => {
+    for (const prefix of ["Literal \\` followed by a command:", "Unmatched ` here.\n\nUse this command:"]) {
+      const document = `${prefix} \`PRIVATE_COMMAND\` when ready.`;
+      const start = document.indexOf("PRIVATE_COMMAND");
+      const end = document.length;
+      const protection = protectMarkdownSections([{ document, start, end }]);
+      assert.doesNotMatch(protection.markdown, /PRIVATE_COMMAND/);
+      assert.match(protection.markdown, /when ready/);
+      assert.deepEqual(protection.restore(protection.markdown), [document.slice(start, end)]);
+    }
+  });
+
+  it("protects multiline relative destinations and raw HTML code in review excerpts", () => {
+    const document = [
+      "[Runbook](\n../internal/runbook.md\n) before launch.",
+      "[reference]:\n ../internal/reference.md",
+      "<pre>PRIVATE_HTML_CODE</pre>",
+      "Use <code>PRIVATE_INLINE_HTML_CODE</code> today.",
+    ].join("\n\n");
+    const protection = protectMarkdownSections([{ document, start: 0, end: document.length }]);
+    assert.doesNotMatch(protection.markdown, /\.\.\/internal|PRIVATE_.*CODE/);
+    assert.match(protection.markdown, /Runbook[\s\S]*before launch/);
+    assert.deepEqual(protection.restore(protection.markdown), [document]);
+  });
+
+  it("does not expose the tail of a code span when protection ranges overlap", () => {
+    const document = "Syntax ](prefix`alpha PRIVATE_CODE_TAIL` followed by text";
+    const protection = protectMarkdownSections([{ document, start: 0, end: document.length }]);
+    assert.doesNotMatch(protection.markdown, /PRIVATE_CODE_TAIL/);
+    assert.match(protection.markdown, /followed by text/);
+    assert.deepEqual(protection.restore(protection.markdown), [document]);
+  });
+
+  it("protects a table code span even when Marked normalizes its raw cell text", () => {
+    const row = "| `PRIVATE \\| VALUE` | first |";
+    const document = ["| Header | Value |", "| --- | --- |", row, "| `PRIVATE | VALUE` | NOT_IN_PREVIEW |"].join("\n");
+    const start = document.indexOf(row);
+    const protection = protectMarkdownSections([{ document, start, end: start + row.length }]);
+    assert.doesNotMatch(protection.markdown, /PRIVATE|NOT_IN_PREVIEW/);
+    assert.deepEqual(protection.restore(protection.markdown), [row]);
   });
 
   it("rejects altered, missing, duplicated, and invented placeholders", () => {
