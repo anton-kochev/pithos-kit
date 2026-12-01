@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import {
 	confirmPlanCreation,
 	confirmPlanExitFallback,
 	confirmPlanExitWithoutCheckpoint,
 	confirmPlanPublication,
+	previewPlanCheckpoint,
 } from "../extensions/plan-exit.ts";
 
 const theme = {
@@ -103,12 +105,14 @@ describe("confirmPlanCreation", () => {
 		assert.deepEqual(decision, { action: "continue" });
 	});
 
-	it("creates directly without opening the preview", async () => {
+	it("creates directly without opening the preview or requesting translation", async () => {
 		let customCalls = 0;
+		let requests = 0;
 		const decision = await confirmPlanCreation(
 			{
 				mode: "tui",
 				hasUI: true,
+				translatePreview: async () => { requests += 1; return undefined; },
 				ui: {
 					confirm: async () => false,
 					custom: async (factory: any) => {
@@ -128,15 +132,21 @@ describe("confirmPlanCreation", () => {
 
 		assert.deepEqual(decision, { action: "create" });
 		assert.equal(customCalls, 1);
+		assert.equal(requests, 0);
 	});
 
-	it("returns from a review-only preview to the identical confirmation choices", async () => {
+	it("returns from a translated review-only preview to the identical confirmation choices", async () => {
 		const screens: string[] = [];
+		const requests: string[] = [];
 		let customCalls = 0;
 		const decision = await confirmPlanCreation(
 			{
 				mode: "tui",
 				hasUI: true,
+				translatePreview: async (content: string) => {
+					requests.push(content);
+					return { language: "French", markdown: "Copie à lire" };
+				},
 				ui: {
 					confirm: async () => false,
 					custom: async (factory: any) => {
@@ -150,6 +160,8 @@ describe("confirmPlanCreation", () => {
 						} else if (customCalls === 2) {
 							assert.match(output, /Plan: Review then create/);
 							assert.doesNotMatch(output, /Create plan and start implementation/);
+							await setImmediate();
+							assert.match(component.render(80).join("\n"), /Translated reading copy · French[\s\S]*Copie à lire/);
 							component.handleInput("enter");
 						} else {
 							component.handleInput("down");
@@ -167,6 +179,7 @@ describe("confirmPlanCreation", () => {
 		assert.deepEqual(decision, { action: "create" });
 		assert.equal(customCalls, 3);
 		assert.equal(screens[0], screens[2]);
+		assert.deepEqual(requests, ["# Plan: Review then create"]);
 	});
 
 	it("continues safely when interactive UI is unavailable", async () => {
@@ -181,6 +194,30 @@ describe("confirmPlanCreation", () => {
 		);
 
 		assert.deepEqual(decision, { action: "continue" });
+	});
+});
+
+describe("previewPlanCheckpoint", () => {
+	it("keeps RPC, notification-only TUI and headless preview paths original-only", async () => {
+		const content = "# Plan: Review only\n\nExact checkpoint.\n";
+		const path = ".pi/plans/example.md";
+		let requests = 0;
+		let customCalls = 0;
+		const notifications: string[] = [];
+		const confirm = async () => false;
+		const notify = (message: string) => { notifications.push(message); };
+		const custom = async () => { customCalls += 1; return undefined; };
+		const translatePreview = async () => { requests += 1; return undefined; };
+		for (const context of [
+			{ mode: "rpc", hasUI: true, ui: { confirm, notify, custom } },
+			{ mode: "tui", hasUI: true, ui: { confirm, notify } },
+			{ mode: "tui", hasUI: false, ui: { confirm, notify, custom } },
+		] as const) {
+			assert.equal(await previewPlanCheckpoint({ ...context, translatePreview }, path, content), context.hasUI);
+		}
+		assert.deepEqual(notifications, Array(2).fill(`Plan checkpoint preview\nTarget: ${path}\n\n${content}`));
+		assert.equal(customCalls, 0);
+		assert.equal(requests, 0);
 	});
 });
 
@@ -400,29 +437,34 @@ describe("confirmPlanPublication", () => {
 		assert.deepEqual(decision, { action: "exit" });
 	});
 
-	it("threads one exact signal through the RPC exit chooser, preview, and approval", async () => {
+	it("threads one exact signal and original content through RPC exit review and approval", async () => {
 		const controller = new AbortController();
+		const content = "# Plan: Signal-bound preview";
+		const messages: string[] = [];
 		const receivedSignals: Array<AbortSignal | undefined> = [];
+		let translationRequests = 0;
 		let selections = 0;
 		const decision = await confirmPlanPublication(
 			{
 				mode: "rpc",
 				hasUI: true,
 				signal: controller.signal,
+				translatePreview: async () => { translationRequests += 1; return undefined; },
 				ui: {
 					select: async (_title, _choices, options) => {
 						receivedSignals.push(options?.signal);
 						selections += 1;
 						return selections === 1 ? "Preview the plan" : "Create plan";
 					},
-					confirm: async (_title, _message, options) => {
+					confirm: async (_title, message, options) => {
+						messages.push(message);
 						receivedSignals.push(options?.signal);
 						return true;
 					},
 				},
 			},
 			".pi/plans/example.md",
-			"# Plan: Signal-bound preview",
+			content,
 			{ workflow: "exit", kind: "create" },
 		);
 
@@ -433,6 +475,9 @@ describe("confirmPlanPublication", () => {
 			controller.signal,
 			controller.signal,
 		]);
+		assert.equal(messages.length, 2);
+		assert.ok(messages.every((message) => message.includes(`\n${content}\n`)));
+		assert.equal(translationRequests, 0);
 	});
 
 	it("uses exit without publishing as the safe default without interactive UI", async () => {		const decision = await confirmPlanPublication(

@@ -182,6 +182,55 @@ it("translates separate display fields in one exact-model request without creati
   assert.deepEqual(harness.entries, []);
 });
 
+for (const [lineEnding, separator] of [["LF", "\n"], ["CRLF", "\r\n"]] as const) {
+  it(`translates a complete ${lineEnding} plan in one protected section without storing a reading copy`, async () => {
+    const plan = [
+      "# Plan: Review the rollout",
+      "",
+      "1. Verify café in [the guide][runbook].",
+      "2. Run `PRIVATE_INLINE_COMMAND`.",
+      "",
+      "```sh",
+      "PRIVATE_FENCED_COMMAND",
+      "```",
+      "",
+      "<pre>PRIVATE_HTML_CODE</pre>",
+      "",
+      "[runbook]: ../private-docs/rollout.md",
+    ].join(separator);
+    const requests: string[] = [];
+    const harness = createHarness([], {
+      createStore: () => ({ scope: "project", load: async () => outputConfig() }) as never,
+    });
+    harness.context.modelRegistry = {
+      find: (provider: string, model: string) => {
+        assert.deepEqual([provider, model], ["provider", "model"]);
+        return { id: model };
+      },
+      getApiKeyAndHeaders: async () => ({ ok: true }),
+      complete: async (_model: unknown, ctx: { systemPrompt: string; messages: Array<{ content: Array<{ text: string }> }> }) => {
+        assert.match(ctx.systemPrompt, /Target language \(JSON string\): "French"/);
+        const source = ctx.messages[0]!.content[0]!.text;
+        requests.push(source);
+        return assistant(source.replace("Review the rollout", "Examiner le déploiement").replace("Verify café", "Vérifier café"));
+      },
+    };
+    await emit(harness, "session_start");
+    const translate = displayTranslator(harness);
+    assert.ok(translate);
+
+    const result = await translate([plan], new AbortController().signal);
+
+    assert.equal(requests.length, 1, "the complete plan reaches the configured model once");
+    assert.doesNotMatch(requests[0]!, /PRIVATE_|private-docs|\[runbook\]/);
+    assert.deepEqual(result, {
+      language: "French",
+      sections: [plan.replace("Review the rollout", "Examiner le déploiement").replace("Verify café", "Vérifier café")],
+    });
+    assert.deepEqual(harness.entries, []);
+  });
+}
+
 it("returns no display text when section markers are altered or the exact model is unavailable", async () => {
   const logs: CapturedLog[] = [];
   let available = true;

@@ -1,5 +1,6 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { PlanConfirmation, type PlanConfirmationDecision } from "./plan-confirmation.ts";
+import type { PlanPreviewTranslator } from "./plan-display-translation.ts";
 import { PlanPreview } from "./plan-preview.ts";
 
 export type PlanCreationUI = {
@@ -14,6 +15,7 @@ export type PlanCreationContext = {
 	hasUI: boolean;
 	signal?: AbortSignal;
 	ui: PlanCreationUI;
+	translatePreview?: PlanPreviewTranslator;
 };
 
 export type PlanCreationDecision = { action: "create" } | { action: "continue" };
@@ -137,43 +139,41 @@ async function showPlanConfirmation(
 	}
 }
 
-async function showPlanPreview(
-	custom: NonNullable<PlanCreationUI["custom"]>,
-	planPath: string,
-	content: string,
-	signal?: AbortSignal,
-): Promise<void> {
-	let cleanup = (): void => {};
-	try {
-		await custom<void>((tui, theme, keybindings, done) => {
-			const completion = bindAbortCompletion(signal, done, undefined);
-			cleanup = completion.cleanup;
-			return new PlanPreview({
-				content,
-				planPath,
-				terminalRows: () => tui.terminal.rows,
-				theme,
-				keybindings,
-				onClose: () => completion.complete(undefined),
-				onRender: () => tui.requestRender(),
-			});
-		});
-	} finally {
-		cleanup();
-	}
-}
-
 export async function previewPlanCheckpoint(
 	context: PlanCreationContext,
 	planPath: string,
 	content: string,
 ): Promise<boolean> {
-	if (context.mode === "tui" && context.ui.custom) {
-		await showPlanPreview(context.ui.custom, planPath, content, context.signal);
+	if (!context.hasUI) return false;
+	const { ui, signal, translatePreview } = context;
+	if (context.mode === "tui" && ui.custom) {
+		let cleanup = (): void => {};
+		let preview: PlanPreview | undefined;
+		try {
+			await ui.custom<void>((tui, theme, keybindings, done) => {
+				const completion = bindAbortCompletion(signal, done, undefined);
+				cleanup = completion.cleanup;
+				preview = new PlanPreview({
+					content,
+					translate: translatePreview,
+					signal,
+					planPath,
+					terminalRows: () => tui.terminal.rows,
+					theme,
+					keybindings,
+					onClose: () => completion.complete(undefined),
+					onRender: () => tui.requestRender(),
+				});
+				return preview;
+			});
+		} finally {
+			cleanup();
+			preview?.dispose();
+		}
 		return true;
 	}
-	if (context.hasUI && context.ui.notify) {
-		context.ui.notify(`Plan checkpoint preview\nTarget: ${planPath}\n\n${content}`, "info");
+	if (ui.notify) {
+		ui.notify(`Plan checkpoint preview\nTarget: ${planPath}\n\n${content}`, "info");
 		return true;
 	}
 	return false;
@@ -243,7 +243,7 @@ export async function confirmPlanPublication(
 		while (true) {
 			const decision = await showPlanConfirmation(context.ui.custom, planPath, request, context.signal);
 			if (decision === "preview") {
-				await showPlanPreview(context.ui.custom, planPath, content, context.signal);
+				await previewPlanCheckpoint(context, planPath, content);
 				if (context.signal?.aborted) return { action: "continue" };
 				continue;
 			}

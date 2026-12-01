@@ -4,6 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import { setImmediate as flushUi } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
 	generatePlanPath,
@@ -454,6 +455,187 @@ async function publishLatest(
 	}
 	return publication;
 }
+
+describe("Plan preview output translation", () => {
+	type Dialog = { screen: () => string; press: (...keys: string[]) => void };
+
+	function mountDialogs(harness: ReturnType<typeof createHarness>, interact: (dialog: Dialog) => void | Promise<void>) {
+		let redraws = 0;
+		const keys: Record<string, string> = {
+			"tui.select.confirm": "enter",
+			"tui.select.cancel": "escape",
+			"tui.select.up": "up",
+			"tui.select.down": "down",
+		};
+		harness.ctx.ui.custom = async (factory: any) => {
+			const done = Promise.withResolvers<unknown>();
+			const component = factory(
+				{ terminal: { rows: 24 }, requestRender: () => { redraws += 1; } },
+				harness.ctx.ui.theme,
+				{
+					matches: (data: string, action: string) => keys[action] === data,
+					getKeys: (action: string) => keys[action] ? [keys[action]] : [],
+				},
+				done.resolve,
+			);
+			try {
+				await interact({
+					screen: () => component.render(90).join("\n"),
+					press: (...input) => input.forEach((key) => component.handleInput(key)),
+				});
+				return await done.promise;
+			} finally {
+				component.dispose?.();
+			}
+		};
+		return () => redraws;
+	}
+
+	it("rediscovers the configured translation on every standalone preview without publishing or persisting it", async () => {
+		await withHarness({ mode: "tui" }, async (harness) => {
+			const content = "# Plan: Review checkpoint\r\n\r\nKeep these exact bytes.\r\n";
+			const screens: string[] = [];
+			const requests: string[][] = [];
+			let language: string | undefined;
+			harness.events.on("pithos.translate.display", ({ reply }: { reply: (provider: unknown) => void }) => {
+				const configuredLanguage = language;
+				if (configuredLanguage) reply({
+					version: 1,
+					translate: async (sections: string[]) => {
+						requests.push(sections);
+						return { language: configuredLanguage, sections: [`Reading copy in ${configuredLanguage}`] };
+					},
+				});
+			});
+			mountDialogs(harness, async ({ screen, press }) => {
+				screen();
+				await flushUi();
+				screens.push(screen());
+				press("escape");
+			});
+			await input(harness, "/plan");
+			await checkpointPlan(harness, content, 0);
+			const entriesBeforePreview = harness.allEntries.length;
+
+			for (language of [undefined, "French", "German"]) {
+				assert.deepEqual(await input(harness, "/plan preview"), { action: "handled" });
+			}
+
+			assert.equal(screens.length, 3);
+			assert.match(screens[0]!, /Review checkpoint/);
+			assert.doesNotMatch(screens[0]!, /Translated reading copy/);
+			assert.match(screens[1]!, /Translated reading copy · French[\s\S]*Reading copy in French/);
+			assert.match(screens[2]!, /Translated reading copy · German[\s\S]*Reading copy in German/);
+			assert.deepEqual(requests, [[content], [content]]);
+			assert.equal(harness.allEntries.length, entriesBeforePreview);
+			assert.equal(harness.appended.at(-1)?.data.approval, undefined);
+			await assert.rejects(readFile(join(harness.ctx.cwd, harness.appended.at(-1)?.data.candidatePath)), { code: "ENOENT" });
+		});
+	});
+
+	it("translates save and exit previews but publishes only the exact approved checkpoints", async () => {
+		await withHarness({ mode: "tui" }, async (harness) => {
+			const sentinel = "TRANSLATED_READING_COPY_ONLY";
+			const requests: string[][] = [];
+			const steps: Array<(dialog: Dialog) => void | Promise<void>> = [];
+			harness.events.on("pithos.translate.display", ({ reply }: { reply: (provider: unknown) => void }) => {
+				reply({ version: 1, translate: async (sections: string[]) => {
+					requests.push(sections);
+					return { language: "French", sections: [sentinel] };
+				} });
+			});
+			mountDialogs(harness, (dialog) => {
+				const step = steps.shift();
+				assert.ok(step, "only the chooser, preview and same chooser should open");
+				return step(dialog);
+			});
+			await input(harness, "/plan");
+			let publishedPath: string | undefined;
+			for (const [command, revision] of [["/plan save", 1], ["/plan exit", 2]] as const) {
+				const heading = `Plan: Exact original revision ${revision}`;
+				const content = `# ${heading}\r\n\r\n- Preserve \`npm test\` and café.\r\n`;
+				const checkpoint = await checkpointPlan(harness, content, revision - 1);
+				let chooser = "";
+				let preview = "";
+				steps.push(
+					({ screen, press }) => {
+						chooser = screen();
+						press(...(revision === 1 ? ["down", "enter"] : ["down", "down", "enter"]));
+					},
+					async ({ screen, press }) => {
+						screen();
+						await flushUi();
+						preview = screen();
+						assert.equal(harness.appended.at(-1)?.data.approval, undefined);
+						press("escape");
+					},
+					({ screen, press }) => {
+						assert.equal(screen(), chooser);
+						press(...(revision === 1 ? ["down", "down", "enter"] : ["down", "enter"]));
+					},
+				);
+
+				const publication = await publishLatest(harness, revision, command);
+
+				assert.match(preview, /Translated reading copy · French[\s\S]*TRANSLATED_READING_COPY_ONLY/);
+				assert.ok(preview.includes(heading));
+				assert.deepEqual(requests.at(-1), [content]);
+				assert.equal(requests.length, revision);
+				assert.equal(steps.length, 0);
+				publishedPath ??= publication.details.path;
+				assert.equal(publication.details.path, publishedPath);
+				assert.deepEqual(await readFile(join(harness.ctx.cwd, publication.details.path)), Buffer.from(content));
+				assert.equal(publication.details.revision, revision);
+				assert.equal(publication.details.digest, checkpoint.details.digest);
+				assert.equal(harness.appended.at(-1)?.data.active, command === "/plan save");
+				assert.equal(JSON.stringify({ publication, entries: harness.allEntries }).includes(sentinel), false);
+			}
+		});
+	});
+
+	for (const supersede of ["input", "session_tree", "session_start"] as const) {
+		it(`cancels a pending exit preview on ${supersede} without rendering a late result or approving`, { timeout: 5000 }, async () => {
+			await withHarness({ mode: "tui" }, async (harness) => {
+				const started = Promise.withResolvers<AbortSignal>();
+				const response = Promise.withResolvers<unknown>();
+				let dialogs = 0;
+				harness.events.on("pithos.translate.display", ({ reply }: { reply: (provider: unknown) => void }) => {
+					reply({ version: 1, translate: (_sections: string[], signal: AbortSignal) => {
+						started.resolve(signal);
+						return response.promise;
+					} });
+				});
+				const redraws = mountDialogs(harness, ({ screen, press }) => {
+					assert.ok(++dialogs <= 2, "abort must not reopen the chooser");
+					screen();
+					if (dialogs === 1) press("down", "down", "enter");
+				});
+				await input(harness, "/plan");
+				await checkpointPlan(harness, "# Plan: Review before exit\n", 0);
+				const path = harness.appended.at(-1)?.data.candidatePath;
+				const preview = input(harness, "/plan exit");
+				const signal = await started.promise;
+				const before = redraws();
+				assert.equal(signal.aborted, false);
+
+				if (supersede === "input") await input(harness, "New requirement");
+				else {
+					const context = supersede === "session_start" ? createReplacementContext(harness, "another-session") : harness.ctx;
+					await harness.handlers.get(supersede)?.({ type: supersede, reason: "new" }, context);
+				}
+
+				assert.deepEqual(await assertOperationSettlesPromptly(preview), { action: "handled" });
+				assert.equal(signal.aborted, true);
+				response.resolve({ language: "French", sections: ["LATE_TRANSLATED_COPY"] });
+				await flushUi();
+				assert.equal(redraws(), before);
+				assert.equal(dialogs, 2);
+				assert.ok(harness.appended.every((entry: Entry) => !entry.data.approval));
+				await assert.rejects(readFile(join(harness.ctx.cwd, path)), { code: "ENOENT" });
+			});
+		});
+	}
+});
 
 describe("Plan session lifecycle", () => {
 	it("infers from the first approved published Goal plan in background, survives Plan exit, and never replays on results or updates", async () => {

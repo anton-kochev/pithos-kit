@@ -84,6 +84,34 @@ describe("Markdown protection", () => {
     }
   });
 
+  it("clips a CRLF fence to the exact excerpt even when both offsets split line endings", () => {
+    const document = "🧪 BEFORE_NEIGHBOR\r\n\r\n```sh\r\nLEFT_CODE\r\nPRIVATE_COMMAND\r\nRIGHT_CODE\r\n```\r\n\r\nAFTER_NEIGHBOR";
+    const start = document.indexOf("\r\nPRIVATE_COMMAND") + 1;
+    const end = document.indexOf("\r\nRIGHT_CODE") + 1;
+    const protection = protectMarkdownSections([{ document, start, end }]);
+
+    assert.doesNotMatch(protection.markdown, /NEIGHBOR|LEFT_CODE|PRIVATE_COMMAND|RIGHT_CODE|```/);
+    assert.deepEqual(protection.restore(protection.markdown), ["\nPRIVATE_COMMAND\r"]);
+  });
+
+  it("protects multiline destinations and reference labels in sections with mixed line endings", () => {
+    const source = "Before\r\n\r[Guide](\r../internal/guide.md\r) after.\n\nRead [notes][private-reference].\r\r[private-reference]: ../internal/notes.md";
+    const protection = protectMarkdownSections([source]);
+
+    assert.match(protection.markdown, /Before[\s\S]*\[Guide\][\s\S]*after\.[\s\S]*Read \[notes\]/);
+    assert.doesNotMatch(protection.markdown, /\.\.\/internal|private-reference/);
+    assert.deepEqual(protection.restore(protection.markdown), [source]);
+  });
+
+  it("keeps an unfinished link destination protected at the end of a CRLF section", () => {
+    const source = "Read the notes.\r\n\r\n[Guide](../PRIVATE_DESTINATION\\";
+    const protection = protectMarkdownSections([source]);
+
+    assert.match(protection.markdown, /Read the notes/);
+    assert.doesNotMatch(protection.markdown, /PRIVATE_DESTINATION/);
+    assert.deepEqual(protection.restore(protection.markdown), [source]);
+  });
+
   it("does not mistake escaped or cross-paragraph backticks for the boundary of review code", () => {
     for (const prefix of ["Literal \\` followed by a command:", "Unmatched ` here.\n\nUse this command:"]) {
       const document = `${prefix} \`PRIVATE_COMMAND\` when ready.`;

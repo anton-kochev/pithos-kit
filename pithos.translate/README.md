@@ -187,6 +187,12 @@ When both extensions support this integration, `/translate output-on` also enabl
 
 Clio displays the translation alongside its original preview and always commits the original proposal. Unlike automatic assistant translations, review translations are never stored in the session transcript or sent to the main coding model. Output off, missing configuration or a failed translation leaves the original review available.
 
+### Plan previews
+
+When both extensions support the integration, [Plan](../pithos.plan/README.md) follows `/translate output-on` in the TUI for `/plan preview` and **Preview the plan** from `/plan save` or `/plan exit`. Translate uses the same scoped language, exact model, and timeout. Each open can send the full checkpoint in one request after [Markdown protection](#faithful-markdown-protection). This does not redact sensitive prose; the configured provider's privacy terms, pricing, and limits apply.
+
+Plan shows the original while the request runs, then displays a labeled reading copy with the original below it. Closing the preview cancels a pending request. If translation is off, unavailable, or fails, the original stays visible. Plan never stores the reading copy in the session or uses it for approval or publication. RPC previews stay original-only.
+
 ## Faithful Markdown protection
 
 Before every input or output model call, Translate replaces protected Markdown with deterministic immutable placeholders and validates that each placeholder returns exactly once. It restores these regions byte-for-byte:

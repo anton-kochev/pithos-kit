@@ -79,6 +79,24 @@ so `/plan` appears only as a command. Bundled `prompts/plan.md` remains referenc
 guidance, not a registered prompt; `pi.prompts: []` explicitly disables default
 prompt discovery even when package resource filters are used.
 
+### Translated previews
+
+With compatible versions of [Translate](../pithos.translate/README.md) and Plan,
+`/translate output-on` also applies to `/plan preview` and **Preview the plan**
+from `/plan save` and `/plan exit` in the interactive TUI. The original appears
+right away. When the translation is ready, the viewer puts a labeled reading
+copy at the top. Press Home to go there, or scroll past it to read the original.
+Enter or Esc closes the preview and cancels any pending translation.
+
+Each open can send the full Markdown checkpoint to the configured output
+translation provider in one request. Translate protects code and link
+destinations before the request, but this is not secret redaction. The provider
+can receive private prose, and its pricing, privacy terms, and limits apply.
+
+If Translate is missing, off, or cannot translate the checkpoint, the viewer
+keeps the original. The reading copy is not stored in the session. RPC previews,
+approval, and the published file still use only the original checkpoint.
+
 ## Exact session checkpoints
 
 While active, Plan mode exposes the internal sequential `update_plan_draft` tool.

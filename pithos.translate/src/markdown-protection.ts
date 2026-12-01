@@ -131,14 +131,32 @@ function findDocumentRanges(document: string): Range[] {
   return ranges;
 }
 
+function findSectionRanges(document: string): Range[] {
+  if (!document.includes("\r")) return findProtectedRanges(document, findDocumentRanges(document));
+
+  // Scan in Marked's LF coordinates, then map boundaries back so excerpts and placeholders use the original text.
+  const normalized = document.replace(/\r\n?/g, "\n");
+  const originalOffsets = [0];
+  for (let offset = 0; offset < document.length;) {
+    const crlf = document[offset] === "\r" && document[offset + 1] === "\n";
+    offset += crlf ? 2 : 1;
+    originalOffsets.push(offset);
+  }
+  return findProtectedRanges(normalized, findDocumentRanges(normalized)).map(({ start, end }) => ({
+    start: originalOffsets[start]!,
+    // The fallback link scanner can step past EOF on a trailing backslash; match slice's clamping.
+    end: originalOffsets[Math.min(end, normalized.length)]!,
+  }));
+}
+
 function protectSection(section: MarkdownSection, firstIndex: number): ProtectedMarkdown {
-  if (typeof section === "string") return protectRanges(section, findProtectedRanges(section, findDocumentRanges(section)), firstIndex);
+  if (typeof section === "string") return protectRanges(section, findSectionRanges(section), firstIndex);
   const { document, start, end } = section;
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= end || end > document.length) {
     throw new Error("Invalid Markdown excerpt");
   }
   // Locate fences, spans and links before cutting the excerpt. Only the visible intersection is sent or restored.
-  const visibleRanges = findProtectedRanges(document, findDocumentRanges(document))
+  const visibleRanges = findSectionRanges(document)
     .filter((range) => range.start < end && range.end > start)
     .map((range) => ({ start: Math.max(range.start, start) - start, end: Math.min(range.end, end) - start }));
   return protectRanges(document.slice(start, end), visibleRanges, firstIndex);

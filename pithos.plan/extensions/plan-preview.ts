@@ -10,6 +10,7 @@ import {
 	type Component,
 	type KeybindingsManager,
 } from "@earendil-works/pi-tui";
+import type { PlanPreviewTranslator } from "./plan-display-translation.ts";
 
 type PlanPreviewTheme = Pick<Theme, "bold" | "fg" | "italic" | "strikethrough" | "underline">;
 
@@ -40,10 +41,23 @@ function createMarkdownTheme(theme: PlanPreviewTheme) {
 	};
 }
 
+function createPreviewMarkdown(content: string, theme: PlanPreviewTheme): Component {
+	const safeContent = makeDraftTerminalSafe(content);
+	const markdown = new Markdown(safeContent, 1, 0, createMarkdownTheme(theme));
+	return {
+		render: (width) => width < 3
+			? safeContent.split("\n").map((line) => truncateToWidth(line, Math.max(0, width), ""))
+			: markdown.render(width),
+		invalidate: () => markdown.invalidate(),
+	};
+}
+
 type PlanPreviewKeybindings = Pick<KeybindingsManager, "getKeys" | "matches">;
 
 export type PlanPreviewOptions = {
 	content: string;
+	translate?: PlanPreviewTranslator;
+	signal?: AbortSignal;
 	planPath: string;
 	terminalRows: () => number;
 	theme: PlanPreviewTheme;
@@ -64,8 +78,16 @@ const KEY_LABELS: Record<string, string> = {
 };
 
 export class PlanPreview implements Component {
-	private readonly safeContent: string;
-	private readonly markdown: Markdown;
+	private readonly original: Component;
+	private readonly translationLifetime = new AbortController();
+	private readonly translationSignal: AbortSignal;
+	private translationStarted = false;
+	private readingCopy?: {
+		language: string;
+		markdown: Component;
+		leadingRows: number;
+		layout?: { width: number; lines: string[] };
+	};
 	private readonly topBorder: DynamicBorder;
 	private readonly sectionBorder: DynamicBorder;
 	private readonly bottomBorder: DynamicBorder;
@@ -80,10 +102,12 @@ export class PlanPreview implements Component {
 
 	constructor(options: PlanPreviewOptions) {
 		this.options = options;
+		this.translationSignal = options.signal
+			? AbortSignal.any([options.signal, this.translationLifetime.signal])
+			: this.translationLifetime.signal;
 		const { theme } = options;
 		const borderColor = (text: string) => theme.fg("borderAccent", text);
-		this.safeContent = makeDraftTerminalSafe(options.content);
-		this.markdown = new Markdown(this.safeContent, 1, 0, createMarkdownTheme(theme));
+		this.original = createPreviewMarkdown(options.content, theme);
 		this.topBorder = new DynamicBorder(borderColor);
 		this.sectionBorder = new DynamicBorder((text: string) => theme.fg("borderMuted", text));
 		this.bottomBorder = new DynamicBorder(borderColor);
@@ -130,12 +154,56 @@ export class PlanPreview implements Component {
 			.map((line) => truncateToWidth(line, Math.max(0, width), ""));
 	}
 
+	private async loadTranslation(translate: PlanPreviewTranslator): Promise<void> {
+		// Let the first render show the original before discovering and calling an optional provider.
+		await Promise.resolve();
+		const signal = this.translationSignal;
+		if (signal.aborted) return;
+		try {
+			const copy = await translate(this.options.content, signal);
+			if (!copy || signal.aborted) return;
+			this.readingCopy = {
+				language: makeDraftTerminalSafe(copy.language),
+				markdown: createPreviewMarkdown(copy.markdown, this.options.theme),
+				leadingRows: 0,
+			};
+			this.options.onRender();
+		} catch {
+			// A failed translation must leave the original viewer and its close actions available.
+		}
+	}
+
+	private renderDraft(width: number): string[] {
+		const copy = this.readingCopy;
+		if (copy?.layout?.width === width) return copy.layout.lines;
+		const original = this.original.render(width);
+		if (!copy) return original;
+		const { theme } = this.options;
+		let leading: string[];
+		try {
+			leading = [
+				theme.fg("accent", ` Translated reading copy · ${copy.language}`),
+				...copy.markdown.render(width),
+				"",
+				theme.fg("accent", " Original checkpoint"),
+			];
+		} catch {
+			this.readingCopy = undefined;
+			this.scrollOffset = Math.max(0, this.scrollOffset - copy.leadingRows);
+			return original;
+		}
+		// Put the copy first without displacing someone already reading further into the original.
+		if (this.scrollOffset > 0 && this.scrollOffset >= copy.leadingRows) {
+			this.scrollOffset += leading.length - copy.leadingRows;
+		}
+		copy.leadingRows = leading.length;
+		const lines = leading.concat(original);
+		copy.layout = { width, lines };
+		return lines;
+	}
+
 	render(width: number): string[] {
 		const availableRows = Math.max(1, Math.floor(this.options.terminalRows()) - 1);
-		const markdownLines = width < 3
-			? this.safeContent.split("\n").map((line) => truncateToWidth(line, Math.max(0, width), ""))
-			: this.markdown.render(width);
-
 		if (availableRows < 4) {
 			const confirm = this.keyLabel("tui.select.confirm");
 			const cancel = this.keyLabel("tui.select.cancel");
@@ -152,6 +220,11 @@ export class PlanPreview implements Component {
 			);
 		}
 
+		if (this.options.translate && !this.translationStarted && !this.translationSignal.aborted) {
+			this.translationStarted = true;
+			void this.loadTranslation(this.options.translate);
+		}
+		const markdownLines = this.renderDraft(width);
 		const compact = availableRows < CHROME_ROWS + 1;
 		this.viewportRows = compact ? availableRows - 2 : availableRows - CHROME_ROWS;
 		this.maxOffset = Math.max(0, markdownLines.length - this.viewportRows);
@@ -195,6 +268,7 @@ export class PlanPreview implements Component {
 			keybindings.matches(data, "tui.select.cancel") ||
 			keybindings.matches(data, "tui.select.confirm")
 		) {
+			this.dispose();
 			onClose();
 			return;
 		}
@@ -229,8 +303,16 @@ export class PlanPreview implements Component {
 		}
 	}
 
+	dispose(): void {
+		this.translationLifetime.abort();
+	}
+
 	invalidate(): void {
-		this.markdown.invalidate();
+		this.original.invalidate();
+		if (this.readingCopy) {
+			this.readingCopy.markdown.invalidate();
+			this.readingCopy.layout = undefined;
+		}
 		this.topBorder.invalidate();
 		this.sectionBorder.invalidate();
 		this.bottomBorder.invalidate();

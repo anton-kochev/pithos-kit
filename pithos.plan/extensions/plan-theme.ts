@@ -6,6 +6,7 @@ import { createPlanArgumentAutocompleteProvider } from "./plan-autocomplete.ts";
 import { parsePlanCommand, PLAN_COMMAND_HELP } from "./plan-command.ts";
 import { projectPlanCheckpoint } from "./plan-context.ts";
 import { createPlanCoordinator, PLAN_COORDINATION_CHANNEL } from "./plan-coordination.ts";
+import { translatePlanPreview } from "./plan-display-translation.ts";
 import {
 	confirmPlanExitFallback,
 	confirmPlanExitWithoutCheckpoint,
@@ -287,6 +288,7 @@ export default function planTheme(pi: ExtensionAPI, dependencies: PlanThemeDepen
 				hasUI: ctx.hasUI,
 				signal,
 				ui: ctx.ui,
+				translatePreview: (content, signal) => translatePlanPreview(pi.events, content, signal),
 			},
 			signal,
 			finish: () => {
