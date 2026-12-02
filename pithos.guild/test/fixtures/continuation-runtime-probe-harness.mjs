@@ -12,11 +12,12 @@ assert.deepEqual(Object.keys(process.env).sort(), [
   "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMPDIR", "TMP", "TEMP",
   "PI_CODING_AGENT_DIR", "PI_OFFLINE", "PI_SKIP_VERSION_CHECK", "PI_TELEMETRY",
 ].sort());
-// Default remains the exact-source 1.4 harness. 1.5 requires pinned copied deployment proof.
+// Default remains the exact-source 1.4 harness. Deployed runtimes require a pinned manifest.
 // Reviewed deployment manifests by Pi version; keep in step with tools/deployed-runtime-probe.ts.
 const deploymentProofs = {
   "1.5.0": "c97a03d9dd5cd2faea87c30192fc1a19b5a6a0c9c33f374a09ae57c85d1a614a",
   "1.5.2": "254d06c86a0b9b0eda6f1b95f78b3d953222ed74ce83170ee23be26b031ee1ec",
+  "1.7.0": "f07f54a1527d77283ce47db87d582203a721d4c227fb49476c45c4ffda3c254e",
 };
 let runtimeVersion = "1.4.0";
 if (process.argv[3] === "--runtime-version") {

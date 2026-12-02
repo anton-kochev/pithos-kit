@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 export const reviewedDeployments: Readonly<Record<string, {piVersion: string; upstreamCommit: string}>> = Object.freeze({
   c97a03d9dd5cd2faea87c30192fc1a19b5a6a0c9c33f374a09ae57c85d1a614a: {piVersion: '1.5.0', upstreamCommit: 'f9a26365568127461c47a07a37dcb42c140a3ac5'},
   '254d06c86a0b9b0eda6f1b95f78b3d953222ed74ce83170ee23be26b031ee1ec': {piVersion: '1.5.2', upstreamCommit: 'b4afdddf44e059c67ccf5097e5317d913521b470'},
+  f07f54a1527d77283ce47db87d582203a721d4c227fb49476c45c4ffda3c254e: {piVersion: '1.7.0', upstreamCommit: 'fb0fe823539f6d04850f6e34748c01f01f212e1f'},
 });
 interface DeploymentManifest { piVersion: string; upstreamCommit: string; expected: Record<string, string>; overlay: Record<string, string> }
 export function qualifyManifest(bytes: Buffer): DeploymentManifest & {sha256: string} {
@@ -170,7 +171,7 @@ export async function main(args: string[]) {
     const dependencies = realpathSync(path.join(installed, 'node_modules'));
     const temp = realpathSync(tmpdir());
     for (const input of [installed, guild, plan, dependencies, fixtures]) assert(!inside(input, temp), 'Temporary root overlaps input');
-    sandbox = mkdtempSync(path.join(temp, 'guild-deployed-15-'));
+    sandbox = mkdtempSync(path.join(temp, `guild-deployed-${deployment.piVersion}-`));
     note(`Sandbox: ${sandbox}`);
     for (const dir of ['runtime', 'home', 'config', 'cache', 'data', 'state', 'cwd', 'tmp', 'agent', 'pithos.guild/test/fixtures', 'pithos.plan']) mkdirSync(path.join(sandbox, dir), {recursive: true});
     const runtime = path.join(sandbox, 'runtime');

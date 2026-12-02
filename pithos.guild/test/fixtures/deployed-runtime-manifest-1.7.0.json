@@ -1,0 +1,39 @@
+{
+	"piVersion": "1.7.0",
+	"upstreamCommit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+	"sourcePatchSha256": "25e70d81810234afed38a3cbaabbbdeedafce9d8b9c9a09aac1bbb250fa81d9d",
+	"expected": {
+		"package.json": "032cb167937cb453b3d3d8565ce1e4d91cc05ccbaa01169a4794988373477583",
+		"dist/core/agent-session.js": "7d08606d717b3218d568b4ff0be22edcecdf46d12b1d5cbc8a3b64a78351e506",
+		"dist/core/agent-session-runtime.js": "d4a7b91eea5ca280870ebcf05dd8bfe67355dbb7136bd8365466ccae98685582",
+		"dist/core/agent-session-services.js": "da0600af052473518c210f548e6aa3cbb5d193f6f9f7ca5660970b498039dc3b",
+		"dist/core/sdk.js": "3a7c93000e0f84b4e6c8460dfdc3aab0f823bd6490cc1cf36183e5677feffb18",
+		"dist/main.js": "4351b7e992e1b55f41c8bfcdb155d7436b3e12db9cad4d0f5e3f8d022f220c43",
+		"dist/modes/print-mode.js": "8cb15a868520ecc391c2ff426ff10fc992949cf402db6bfd739878afe02298ad",
+		"dist/modes/rpc/rpc-mode.js": "ac22c3fc51f351427a575a703706bc72a191271d736fdd213c55a7e4ca50e20e",
+		"dist/core/extensions/types.js": "447039081a7808371e07d85bacc719a11eea7b66f291b9949de33ef952a809fc",
+		"dist/core/extensions/runner.js": "f69b040c5144987a467176ccc4bc219423005e93149a569400c95ec6c69164a4",
+		"dist/core/extensions/loader.js": "062931f1fcbea5a248040b3b1b2b1c83a6930e3c18d179e0c5cac910dcac576a",
+		"dist/core/extensions/index.js": "9a99fd14edb60079a3c604d6045cbad7d461c3ba1ce88331f5d549372f14c46d",
+		"dist/index.js": "4569157e6038be9840fa514db4b00a27fd0be9e3622cc7b49a281de6c027d7ff",
+		"dist/modes/interactive/interactive-mode.js": "d148fb4a37c2d3b62d9fd934f6e62f59a8083a45731d47dc0fad649a05140875"
+	},
+	"overlay": {
+		"dist/core/agent-session.js": "04c30c392bd9b3316d9d16b397e481164056123869fbfa50b72ced5ff3685975",
+		"dist/core/agent-session-runtime.js": "bf9e17d4f99c138addf0d735a1fca454058ca8d8aef5eb84c15f44bb93557ee8",
+		"dist/core/agent-session-services.js": "1dd05726905b7905aed8560fb83383fe9ab2310d959c5b2066be12e1f77f8bb0",
+		"dist/core/sdk.js": "21a5c9a21e929ed91e674b3ba08a12c98fdc16dd07491eeb80b467c86e341b00",
+		"dist/main.js": "c3c55a39597cbf1ae3d2d339c60f81d0eb2c2c163f10e759a3eb2de69beb3670",
+		"dist/modes/print-mode.js": "20f8450cc8f20721a7a661d5397149d00f8eb600d341559004fdee1539830c20",
+		"dist/modes/rpc/rpc-mode.js": "0a4e25d0684665b103513bbb2f3f55ff3133b0f3763ab775bbbeedbe42eebef9",
+		"dist/core/extensions/types.js": "6ceb3e6ab787d0bd1585051e1c240a90b9c153bcedcc9030f59ccf3f3d595ea1",
+		"dist/core/extensions/runner.js": "ac99fae8b3078b729ea09d9ad2e4fb4268991cfe3bb362d72049a2dbe113eb35",
+		"dist/core/extensions/loader.js": "7e65a58d38dd40f96159d8901869266915ad756fa4233d204d93ad872ba56047",
+		"dist/core/extensions/index.js": "b424227613180d53b2fd33c48565cf06f0b89a58a737dd4086b86bb0641819b2",
+		"dist/index.js": "c10c5035c87d88d0ccf8a38aa996c1c6a159d220ae4eb034c24d9a76cba3af38",
+		"dist/modes/interactive/interactive-mode.js": "4e61a93b6a5c9d8acb191263836e229464ef60740db780adeb919d868b5a95b2",
+		"dist/core/extensions/atomic-owned-tools.js": "907576d84cbace1c8c7ac4609bb8487de7c206d37d13d4c3b745ea401c28657b",
+		"dist/core/extensions/tool-registry-write.js": "434abc072e9aad44007bf91729fc7509bf39362ebed4890fceee435a33248543",
+		"dist/core/parent-continuation.js": "115785597e8b5375dcee90c7ce849cc951a1db6b4897deced4e49fd2ff2b5010"
+	}
+}

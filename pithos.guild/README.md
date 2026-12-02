@@ -26,7 +26,7 @@ The blocking path requires Pi **1.0.0 or newer**, unchanged. Installing Guild al
 
 ### Background support in Pithos
 
-Pithos builds that ship the Guild runtime overlay for **Pi 1.5.0** and **Pi 1.5.2** apply it during the container image build and select the patched Node runtime at startup. On that supported setup, no manual runtime activation or Guild enable flag is needed after a restart or container recreation. The build checks the exact installed files before applying its overlay; an unsupported version or mismatched installation stays on stock Pi. The launcher reports a refused patch. Do not assume that selecting a newer Pi version also supplies background support.
+Guild has been verified with the Pithos runtime overlays for **Pi 1.5.0**, **1.5.2**, and **1.7.0**. To use 1.7.0, set `pi.version` to `"1.7.0"` in `.pithos` and rebuild the project image with a Pithos build that ships the [1.7.0 overlay](https://github.com/anton-kochev/pithos/tree/da5dc952bb80680647002d9f4311f82e75ca7ca7/scripts/pi-guild-runtime/versions/1.7.0). The image build checks the installed Pi files before applying the overlay. The launcher selects the patched Node runtime at startup; no manual activation is needed. An unsupported version or mismatched installation stays on stock Pi.
 
 Guild still checks the live capabilities and Plan state. By default, background admission requires a compatible inactive Plan extension; an intentionally Plan-free setup must explicitly assert `PITHOS_GUILD_PLAN_MODE=standalone`. These checks are not bypassed by Pithos startup. Existing blocking handovers remain available without the background capabilities.
 
@@ -488,9 +488,9 @@ Alternatively, set `PI_RPC_PROBE_CLI` to that CLI path. There is no default runt
 
 ### Background qualification and shared scheduling
 
-#### Deployed Pi 1.5.x release checks
+#### Pithos runtime release checks
 
-`test:deployed-runtime` checks an exact reviewed Pithos-shipped deployment manifest (Pi **1.5.0** or **1.5.2**) and installed output hashes before copying the runtime into an isolated test directory. It runs the existing **16 connected cases**, a separate idle-parent question test, and a writer/new-request acceptance test. The idle test releases a child question only after the native parent turn has settled, then requires one automatic notice and response **without `guild_wait` or `guild_status` polling**, followed by an exact reply to the same child.
+For each [supported Pithos deployment](#background-support-in-pithos), `test:deployed-runtime` verifies the exact manifest bytes and installed file hashes before copying the runtime into an isolated test directory. It runs the existing **16 connected cases**, a separate idle-parent question test, and a writer/new-request acceptance test. The idle test releases a child question only after the native parent turn has settled, then requires one automatic notice and response **without `guild_wait` or `guild_status` polling**, followed by an exact reply to the same child.
 
 The writer test runs the native interactive input loop with terminal I/O doubled. A held `writer/general` run survives parent settlement and a second user request submitted through the editor; that request is answered before the child is released. Completion must then cause one automatic notice/response, followed by validated writer-report collection and at-most-once usage credit. The child is an in-process scripted runner, not a live model or a written artifact. This test does not establish provider instruction-following.
 
@@ -513,6 +513,8 @@ Ordinary `npm test` runs the portable manifest and release-version checks. The i
 The current release check passed on the launcher's **Node 24.22.2**: all **16 connected cases**, the separate idle-question case, and all **4 validation tests with deployment checks enabled** against a real **70-file npm package**. The default Guild suite reported **921 passed and 2 opt-in skips**, with those deployment checks run separately; typecheck, Plan **391**, Atlas **127** plus typecheck, and root **3** also passed. Local evidence is in `/tmp/guild-release-15-parent-*.log`; temporary logs are not published attestations.
 
 The Pi 1.5.2 port passed the same opt-in checks on **Node 24.20.0** in a Pithos project image, against a packed Guild package: all **5 deployment tests** (16 connected cases, idle question, writer/new request, installed mutations) for both 1.5.2 and 1.5.0, with the default suite at **956 passed and 2 opt-in skips** and typecheck clean.
+
+Pi **1.7.0** passed all **16 connected cases**, the idle-parent question test, and the writer/second-request test with packed Guild **0.15.0** on Linux (Node **24.23.0**). The run used the npm release with the 16 verified Pithos overlay files in an isolated directory, not a rebuilt container or a live provider.
 
 #### Original Pi 1.4.0 evidence
 
@@ -562,7 +564,7 @@ Offline vertical tests enter this facade and launch actual scripted subprocesses
 
 Live registration now uses this composition under one authority: both blocking entry paths delegate through its generic exclusive facade without background projection. Registration captures the Pi events object and a frozen one-field parent `PITHOS_GUILD_PLAN_MODE` snapshot, not a session, branch, model, trust decision, UI, or working directory. The narrow synchronous emit adapter preserves the events receiver. Construction, activation, and shutdown do not discover Plan, attach participants, subscribe to the bus, or launch a background child. Blocking admission now performs Plan discovery with the stable runtime participant, rechecks inactive persisted state, provider readiness, reentry, and owner identity, then reserves synchronously. See the combined installed Guild–Plan probe below for the connected behavior and remaining limitations.
 
-The current registration adds conditional background tools, manual controls, dashboard observation and collection accounting. Same-session native tree retirement/rearm is connected below. Background exposure requires the qualified host capabilities; the Pithos Pi 1.5.0 and 1.5.2 integrations supply them, while installing Guild alone does not. Source inspection of installed Pi 1.4.0's event bus supports synchronous on-stack delivery; its swallowed-handler-error limitation remains. The 0.99 development harness and these checks do not certify Pi >=1.0 compatibility. Qualification remains capability-specific; automatic continuation additionally requires the optional live-qualified context capability.
+The current registration adds conditional background tools, manual controls, dashboard observation and collection accounting. Same-session native tree retirement/rearm is connected below. Background exposure requires the qualified host capabilities; the [verified Pithos deployments](#background-support-in-pithos) supply them, while installing Guild alone does not. Source inspection of installed Pi 1.4.0's event bus supports synchronous on-stack delivery; its swallowed-handler-error limitation remains. The 0.99 development harness and these checks do not certify Pi >=1.0 compatibility. Qualification remains capability-specific; automatic continuation additionally requires the optional live-qualified context capability.
 
 ### Connected native tree retirement and fresh-intent rearm
 
