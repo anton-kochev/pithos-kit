@@ -55,23 +55,32 @@ its prompt in another user or extension message does not authorize publication.
   restore that same plan. Repeating it while active is a no-op.
 - **`/plan save`** asks the agent to finalize/checkpoint when needed and publish
   the latest exact checkpoint. It creates the file on first publication and
-  updates the same stable path afterward. Plan mode remains active.
+  updates the same stable path afterward. If Telos is available, a new
+  publication also requires an agent checklist review. Plan mode remains active.
 - **`/plan preview`** displays the latest exact checkpoint without publishing.
   It fails clearly when no checkpoint exists and does not start an agent turn.
 - **`/plan exit`** is the sole combined leave/pause command. A synced published
-  plan exits immediately. Otherwise Pi first offers Create/Update plan, Exit
-  without publishing, Preview, and Continue planning, before any model turn.
+  plan with no pending review exits immediately. Otherwise Pi first offers
+  Create/Update plan, Exit without publishing, Preview, and Continue planning,
+  before any model turn.
   **Exit without publishing is the safe default** and keeps the checkpoint and
   plan identity restorable. Create/Update binds the exact current checkpoint,
   path, and update baseline before asking the agent to finalize; a changed
   checkpoint requires exact reapproval. With no checkpoint, the direct chooser
   offers Exit without publishing, Finalize before exit, and Continue planning.
   If finalization settles without publication, an idle Exit/Continue fallback
-  prevents Plan mode from becoming trapped.
+  prevents Plan mode from becoming trapped. A pending Telos review takes
+  precedence over these ordinary exit choices; see [Optional Telos checklist
+  review](#optional-telos-checklist-review).
 - **`/plan status`** reports active/inactive mode, branch revision,
-  unpublished/dirty/synced/conflict state, path, and persisted/ephemeral session
-  status without an agent turn.
+  unpublished/dirty/synced/conflict state, path, persisted/ephemeral session
+  status, and pending publication recovery or task review without an agent turn.
 - **`/plan help`**, **`--help`**, and **`-h`** show usage without changing state.
+
+During the publication-to-review handoff or an active Telos review, status,
+help, and preview are observational; they do not cancel the review. Requests to
+enter, save, or exit are refused until the current review settles. New ordinary
+user input still supersedes a review.
 
 Autocomplete offers `save`, `preview`, `exit`, `status`, and `help`, followed by
 the retained `--help` and `-h` aliases. The package registers no prompt templates,
@@ -115,10 +124,11 @@ The result returns the new revision and SHA-256 digest. The complete exact
 snapshot is stored in Pi session tool-result details; lifecycle custom entries
 store the session owner, stable plan identity, candidate and published paths,
 checkpoint revision/digest, publication digest/state, active flag, and
-content/path-bound approval state. There are **no draft plan files**.
+content/path-bound approval state, and any Telos review target and outcome.
+There are **no draft plan files**.
 
-Every active model context receives an ephemeral projection of the exact latest
-branch checkpoint. It is explicitly labeled **unapproved data, not
+During ordinary planning, every active model context receives an ephemeral
+projection of the exact latest branch checkpoint. It is explicitly labeled **unapproved data, not
 instructions**, and says that newer user messages are authoritative. The
 projection occurs through Pi's `context` event on every model call, independently
 of compaction summaries.
@@ -140,8 +150,9 @@ plan.
 Checkpoint revisions are branch-local. After `/tree`, Plan reconstructs only the
 selected branch's validated checkpoint, clears stale approval, and reconciles
 mode tools/theme. Sibling checkpoint content is never projected into the active
-branch. Publication identity and the stable published path remain global to the
-physical session.
+branch. Publication identity, the stable published path, and pending task review
+remain global to the physical session. Review recovery does not adopt an older
+branch's exit intent.
 
 Forked, cloned, and new sessions have a different Pi session ID. Copied parent
 state is not treated as ownership: entering Plan creates a fresh identity and a
@@ -188,7 +199,98 @@ writers are not locked and can still race the final filesystem calls.
 
 If the latest checkpoint digest is already published, Pi verifies the on-disk
 bytes and performs no write. `/plan save` remains active; `/plan exit` exits
-immediately when that verified publication is unchanged.
+immediately when that verified publication is unchanged and no review is pending.
+
+### Optional Telos checklist review
+
+If the genuine [`@pithos-kit/telos`](https://www.npmjs.com/package/@pithos-kit/telos)
+`telos_tasks` tool is callable when an approved publication creates or changes
+plan bytes, publication is also the user's intent to track that work. Plan
+checks the tool registry's resolved package/entrypoint location and the canonical
+Telos manifest, including local checkouts, direct entrypoint installs, and
+entrypoints loaded via `settings.json`'s `extensions` or `-e`. Even a genuine
+Telos that cannot safely participate creates a pending review obligation. With
+compatible Telos, the main agent reviews the session's checklist against the
+exact **published** Markdown in its next model requests. There is no Telos
+dependency; when it is absent at publication and no review is already pending,
+ordinary save and exit behavior is unchanged.
+
+The review is semantic, not a task-per-step conversion. The agent must list all
+tasks (including completed and archived ones), assess existing coverage, and
+inspect individual tasks if useful. After the finalized full list and each
+successful task change, model context includes the complete validated task
+snapshot as untrusted JSON data alongside the exact plan. This exposes notes
+and dependencies without requiring an additional `show` for each task and does
+not change the ordinary Telos list display. The agent creates only missing
+meaningful `todo` tasks or updates related unfinished tasks' title, notes,
+priority, or dependencies, preserving relevant progress information. Status
+changes, deletion, completion, reopening, and changes to completed, archived,
+or unrelated work are not part of this workflow. If the checklist already covers
+the work, the agent explicitly acknowledges that no changes are needed. The
+judgment is the main agent's, not a mechanical completeness check.
+
+During review, only Telos review tool calls are admitted, one operation per
+assistant response. Task mutations require Telos's compatible v1 guarded-write
+contract and a finalized full-list result. Telos checks the task snapshot in
+its mutation queue, and Plan rechecks the published digest and review ownership
+at the guarded commit boundary. Telos is not available to the agent for ordinary
+drafting. Plan does not write Telos artifacts itself.
+
+When a genuine callable Telos lacks compatible v1 guarded writes, Plan warns
+before approval of a first or changed publication, on save and exit alike.
+Publishing is still allowed, but review compatibility depends on session
+ownership:
+
+- A known session-scoped release (Telos **0.4.0 or later**) can finish an
+  already-covered review without writes. If tasks need changes, upgrade to a
+  guarded-write capable Telos or deliberately adjust the session's tasks via
+  `/tasks` and retry. Do not bypass guarded writes.
+- Historical repository-scoped releases (including 0.3.0) and unknown,
+  missing-version, or prerelease manifests do not establish session ownership
+  without compatible v1 support. Plan neither reads nor mutates their checklist
+  for review; review and exit stay pending until Telos is upgraded to a known
+  session-scoped release or a release with compatible v1 support, and the review
+  succeeds. Plan does not migrate or import the old shared `.pi/telos-tasks.md`.
+
+Compatible Telos also notifies Plan synchronously before a user `/tasks`
+mutation enters the task queue. A matching session and project edit invalidates
+any active review, including an acknowledgement awaiting settlement. The agent
+must stop and the user retry with a fresh full list; successful changes are not
+undone. Older Telos versions lacking this notification have weaker concurrent-edit
+detection for read-only review. Avoid manual changes during such a review.
+
+Review must finish with a valid final acknowledgement for this publication and
+normal agent settlement. `/plan save` stays active; `/plan exit` restores the
+pre-Plan tools and theme only after successful review and exit settlement. Plan
+checks captured model and compaction abort signals, the runtime's aborted
+settlement flag where available, and aborted `session_compact_failed` events
+(which also cover cancellation before the compaction hook). A host that exposes
+no such late-abort evidence cannot report a cancellation after the model's final
+stop to Plan; normal observed settlement remains supported.
+Failed, cancelled, or interrupted reviews retain the published file and any task
+changes that already succeeded. The publication's pending review survives
+restart, tree navigation, unchanged checkpoints, and removal of Telos; none of
+these bypasses the requirement. Restore Telos if necessary and retry with
+`/plan save` or `/plan exit`. The extension verifies and reviews the existing
+published bytes without rewriting the file.
+
+If Pi rejects the review retry before agent startup (for example, no model is
+selected), Plan may not receive a settlement event. Select an available model
+and retry `/plan save` or `/plan exit` once Pi is idle with no queued messages.
+The command replaces the unstarted review dispatch; late input or
+`before_agent_start` callbacks from that dispatch cannot bind or revoke the
+retry. No intervening normal prompt, reload, or publication is needed. A
+running review or publication-to-review handoff must still settle before a new
+save or exit.
+
+If a newer unpublished draft exists, the interactive retry chooser offers
+Continue planning, Publish updated plan (with the usual exact approval), or
+review of the last publication without publishing the draft. The latter keeps
+that draft restorable; for exit it requires an explicit choice to leave without
+publishing the draft. Without interactive UI, use `/plan save` to retry the
+published review while remaining active; `/plan exit` does not assume consent
+to leave a dirty draft during pending review. If publication recovery itself
+is unresolved, Plan retains the hold until the saved destination can be verified.
 
 ### Content-inferred session name
 
@@ -221,7 +323,7 @@ current name is retained on recovery.
 Approval is persisted as an exact revision/digest/path/base-digest binding so a
 completed write can be reconciled safely after a process interruption. `/tree`
 always clears approval. Publication failure never exits Plan mode; explicit Exit
-without publishing does.
+without publishing does when no publication recovery or task review is pending.
 
 ## Read-only enforcement
 
@@ -238,16 +340,21 @@ The Web exception is provenance-checked against a canonical package manifest
 named exactly `@pithos-kit/web`. Same-named SDK, top-level, path-escaping,
 spoofed-source, and unrelated custom tools stay blocked. Plan also blocks writes,
 edits, shell tools, manual `!`/`!!` shell commands, delegation, mutating or
-untrusted custom tools, and same-named overrides of trusted built-ins. It applies
+untrusted custom tools (except the bounded, provenance-checked Telos review
+above), and same-named overrides of trusted built-ins. It applies
 the bundled Plan theme and planning footer while active, restoring the previous
 theme and exact tool selection on exit. Use `/plan exit` before running shell
 commands (including `git` or `gh`) or implementing changes. Exiting restores
 previously enabled shell and custom tools; it does not enable tools that were
 excluded before entering Plan mode. The branch-local tool snapshot is retained
 so `/tree` can repair a replayed Plan loadout on an already-exited branch, even
-before a post-exit model request has declared the restored tools. Non-Plan tool
-selections remain unchanged. Completed exit recovery also restores tools and
-theme before marking Plan inactive.
+before a post-exit model request has declared the restored tools. For branches
+with recorded system tool declarations, Plan distinguishes actual branch-owned
+Plan loadouts from extension tools newly activated by Pi during replay. An
+incoming normal tool selection is preserved (apart from internal Plan tools),
+not replaced by an outgoing sibling's snapshot. Older branches with no recorded
+loadout retain the legacy restoration behavior. Completed exit recovery also
+restores tools and theme before marking Plan inactive.
 
 If the visual distinction is ever absent
 while `/plan status` reports active mode, run `/reload`; the reloaded runtime

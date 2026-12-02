@@ -106,7 +106,7 @@ export async function assertSafePath(filePath: string): Promise<void> {
 	}
 }
 
-export async function atomicWriteText(filePath: string, text: string): Promise<void> {
+export async function atomicWriteText(filePath: string, text: string, beforeCommit?: () => void): Promise<void> {
 	await assertSafePath(filePath);
 	await mkdir(dirname(filePath), { recursive: true });
 	await assertSafePath(filePath);
@@ -130,6 +130,8 @@ export async function atomicWriteText(filePath: string, text: string): Promise<v
 			await handle.close();
 		}
 		await assertSafePath(filePath);
+		// A guarded write must recheck its authority after all awaited preparation, with no yield before rename.
+		beforeCommit?.();
 		await rename(temporary, filePath);
 	} finally {
 		if (created) await unlink(temporary).catch((error) => {

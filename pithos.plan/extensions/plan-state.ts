@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 export const PLAN_STATE_ENTRY_TYPE = "plan-theme-state";
 export const PLAN_CHECKPOINT_TOOL_NAME = "update_plan_draft";
+export const PLAN_CREATE_TOOL_NAME = "create_plan";
 export const PLAN_STATE_VERSION = 1;
 export const MAX_PLAN_CHECKPOINT_BYTES = 64 * 1024;
 export const MAX_PLAN_CHECKPOINT_CHARACTERS = 64 * 1024;
@@ -26,6 +27,19 @@ export type CompletedPlanPublication = {
 	sessionName?: string;
 };
 
+export type PlanTaskReviewTarget = {
+	// Identity of the write, not just its bytes (a later A → B → A is a new publication).
+	id: string;
+	revision: number;
+	digest: string;
+	path: string;
+};
+
+export type PlanTaskReview = PlanTaskReviewTarget & { outcome: "pending" | "already-covered" | "updated" };
+export type PlanTaskReviewPreparation = PlanTaskReviewTarget & {
+	expectedPublishedDigest: string | null;
+};
+
 export type PersistedPlanLifecycleState = {
 	version: 1;
 	active: boolean;
@@ -40,6 +54,8 @@ export type PersistedPlanLifecycleState = {
 	checkpointDigest?: string;
 	approval?: PlanApprovalState;
 	completedPublication?: CompletedPlanPublication;
+	taskReview?: PlanTaskReview;
+	taskReviewPreparation?: PlanTaskReviewPreparation;
 	previousThemeName?: string;
 	previousToolNames?: string[];
 };
@@ -79,6 +95,14 @@ export function completedPublicationMatchesActiveCheckpoint(
 		checkpoint.digest === completed.digest;
 }
 
+export function taskReviewPending(state: PersistedPlanLifecycleState | undefined): boolean {
+	return state?.taskReview?.outcome === "pending";
+}
+
+export function taskReviewHold(state: PersistedPlanLifecycleState | undefined): boolean {
+	return taskReviewPending(state) || state?.taskReviewPreparation !== undefined;
+}
+
 type UnknownRecord = Record<string, unknown>;
 
 export type ReconstructedPlanSession = {
@@ -86,6 +110,9 @@ export type ReconstructedPlanSession = {
 	checkpoint?: PlanCheckpointDetails;
 	foreignState: boolean;
 	legacyState: boolean;
+	// Undefined if Pi has no system loadout recorded on the selected branch.
+	// True only for declared Plan tools with branch-owned lifecycle evidence.
+	recordedPlanLoadout?: boolean;
 	issue?: "invalid-state" | "multiple-plan-identities";
 };
 
@@ -127,6 +154,26 @@ function readCompletedPublication(value: unknown): CompletedPlanPublication | un
 		path: value.path,
 		...(typeof value.sessionName === "string" ? { sessionName: value.sessionName } : {}),
 	};
+}
+
+function readTaskReviewTarget(value: unknown): PlanTaskReviewTarget | undefined {
+	if (!isRecord(value) || typeof value.id !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value.id) ||
+		!isPositiveRevision(value.revision) || !isDigest(value.digest) || !isSafePlanPath(value.path)) return undefined;
+	return { id: value.id, revision: value.revision, digest: value.digest, path: value.path };
+}
+
+function readTaskReview(value: unknown): PlanTaskReview | undefined {
+	const target = readTaskReviewTarget(value);
+	if (!target || !isRecord(value) ||
+		(value.outcome !== "pending" && value.outcome !== "already-covered" && value.outcome !== "updated")) return undefined;
+	return { ...target, outcome: value.outcome };
+}
+
+function readTaskReviewPreparation(value: unknown): PlanTaskReviewPreparation | undefined {
+	const target = readTaskReviewTarget(value);
+	if (!target || !isRecord(value) ||
+		(value.expectedPublishedDigest !== null && !isDigest(value.expectedPublishedDigest))) return undefined;
+	return { ...target, expectedPublishedDigest: value.expectedPublishedDigest };
 }
 
 function readApproval(value: unknown): PlanApprovalState | undefined {
@@ -211,6 +258,20 @@ export function readPlanLifecycleState(value: unknown): PersistedPlanLifecycleSt
 		return undefined;
 	}
 
+	const taskReview = value.taskReview === undefined ? undefined : readTaskReview(value.taskReview);
+	// An unchanged publication can advance the checkpoint revision without a new
+	// write. The review retains the original written revision for those same bytes.
+	if (value.taskReview !== undefined && (!taskReview || taskReview.path !== value.publishedPath ||
+		taskReview.digest !== value.publishedDigest)) return undefined;
+	const taskReviewPreparation = value.taskReviewPreparation === undefined ? undefined : readTaskReviewPreparation(value.taskReviewPreparation);
+	if (value.taskReviewPreparation !== undefined && (!taskReviewPreparation || completedPublication ||
+		taskReviewPreparation.path !== value.candidatePath || taskReviewPreparation.id === taskReview?.id ||
+		taskReviewPreparation.expectedPublishedDigest !== (value.publishedDigest ?? null) ||
+		taskReviewPreparation.digest === taskReviewPreparation.expectedPublishedDigest || (approval && (
+			approval.path !== taskReviewPreparation.path || approval.digest !== taskReviewPreparation.digest ||
+			approval.revision !== taskReviewPreparation.revision
+		)))) return undefined;
+
 	return {
 		version: PLAN_STATE_VERSION,
 		active: value.active,
@@ -225,6 +286,8 @@ export function readPlanLifecycleState(value: unknown): PersistedPlanLifecycleSt
 		...(typeof value.checkpointDigest === "string" ? { checkpointDigest: value.checkpointDigest } : {}),
 		...(approval ? { approval } : {}),
 		...(completedPublication ? { completedPublication } : {}),
+		...(taskReview ? { taskReview } : {}),
+		...(taskReviewPreparation ? { taskReviewPreparation } : {}),
 		...(typeof value.previousThemeName === "string" ? { previousThemeName: value.previousThemeName } : {}),
 		...(Array.isArray(value.previousToolNames) ? { previousToolNames: [...value.previousToolNames] as string[] } : {}),
 	};
@@ -306,11 +369,31 @@ function checkpointFromEntry(entry: unknown): PlanCheckpointDetails | undefined 
 	return readPlanCheckpoint(message.details);
 }
 
+// Pi 1.x restores declared tools by applying all system-message deltas on
+// the branch, including before compaction. Older transcripts have no such
+// messages. Newly registered extension tools may be active without ever
+// having been declared, so the runtime's active names alone are not evidence.
+function branchDeclaresPlanTools(branchEntries: readonly unknown[]): boolean | undefined {
+	let declared: Set<string> | undefined;
+	for (const entry of branchEntries) {
+		if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message) || entry.message.role !== "system") continue;
+		declared ??= new Set<string>();
+		if (Array.isArray(entry.message.toolsRemoved)) {
+			for (const tool of entry.message.toolsRemoved) if (isRecord(tool) && typeof tool.name === "string") declared.delete(tool.name);
+		}
+		if (Array.isArray(entry.message.toolsAdded)) {
+			for (const tool of entry.message.toolsAdded) if (isRecord(tool) && typeof tool.name === "string") declared.add(tool.name);
+		}
+	}
+	return declared === undefined ? undefined : declared.has(PLAN_CHECKPOINT_TOOL_NAME) || declared.has(PLAN_CREATE_TOOL_NAME);
+}
+
 export function reconstructPlanSession(
 	allEntries: readonly unknown[],
 	branchEntries: readonly unknown[],
 	ownerSessionId: string,
 ): ReconstructedPlanSession {
+	const declaredPlanTools = branchDeclaresPlanTools(branchEntries);
 	const rawStates = allEntries.map(customStateData).filter((data) => data !== undefined);
 	const validStates = rawStates.map(readPlanLifecycleState).filter((state): state is PersistedPlanLifecycleState => state !== undefined);
 	const ownedStates = validStates.filter((state) => state.ownerSessionId === ownerSessionId);
@@ -324,13 +407,14 @@ export function reconstructPlanSession(
 
 	const planIds = new Set(ownedStates.map((state) => state.planId));
 	if (planIds.size > 1) {
-		return { foreignState, legacyState, issue: "multiple-plan-identities" };
+		return { foreignState, legacyState, recordedPlanLoadout: declaredPlanTools === undefined ? undefined : false, issue: "multiple-plan-identities" };
 	}
 	const globalState = ownedStates.at(-1);
 	if (!globalState) {
 		return {
 			foreignState,
 			legacyState,
+			recordedPlanLoadout: declaredPlanTools === undefined ? undefined : false,
 			...(invalidOwnedState ? { issue: "invalid-state" as const } : {}),
 		};
 	}
@@ -351,10 +435,16 @@ export function reconstructPlanSession(
 	delete state.completedPublication;
 	delete state.previousThemeName;
 	delete state.previousToolNames;
-	if (branchState?.approval) state.approval = { ...branchState.approval };
+	if (branchState?.approval && !taskReviewHold(state) && (!state.taskReview ||
+		(branchState.taskReview?.id === state.taskReview.id && branchState.taskReview.outcome === state.taskReview.outcome &&
+			JSON.stringify(branchState.approval) === JSON.stringify(globalState.approval)))) {
+		state.approval = { ...branchState.approval };
+	}
 	const branchCompletedPublication = branchState?.completedPublication;
 	if (
-		branchCompletedPublication &&
+		// Review is session-global; a branch's old managed completion is not
+		// evidence of current exit intent, even if path and bytes match again.
+		!state.taskReview && !state.taskReviewPreparation && !branchState?.taskReview && !branchState?.taskReviewPreparation && branchCompletedPublication &&
 		branchCompletedPublication.path === state.publishedPath &&
 		branchCompletedPublication.revision === state.publishedRevision &&
 		branchCompletedPublication.digest === state.publishedDigest
@@ -380,6 +470,8 @@ export function reconstructPlanSession(
 		...(checkpoint ? { checkpoint } : {}),
 		foreignState,
 		legacyState,
+		recordedPlanLoadout: declaredPlanTools === undefined ? undefined : declaredPlanTools &&
+			branchStates.some((entry) => entry.active || entry.previousToolNames !== undefined),
 		...(invalidOwnedState ? { issue: "invalid-state" as const } : {}),
 	};
 }

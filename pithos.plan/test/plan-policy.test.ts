@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { isTrustedPlanReadTool, selectPlanModeTools } from "../extensions/plan-policy.ts";
+import { isTrustedPlanReadTool, selectPlanModeTools, trustedPlanTelosTool } from "../extensions/plan-policy.ts";
 
 function builtin(name: string) {
 	return { name, sourceInfo: { source: "builtin", path: `<builtin:${name}>` } };
@@ -132,6 +132,72 @@ describe("selectPlanModeTools", () => {
 			assert.deepEqual(selectPlanModeTools([localWebSearch], "/extensions/plan-theme.ts"), []);
 		} finally {
 			rmSync(parent, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("trustedPlanTelosTool", () => {
+	it("uses the canonical Telos manifest and registry location rather than checkout names or install scope", () => {
+		const root = mkdtempSync(join(tmpdir(), "plan-telos-source-"));
+		try {
+			const packageRoot = join(root, "my-checklist");
+			const extensions = join(packageRoot, "extensions");
+			const entrypoint = join(extensions, "index.ts");
+			mkdirSync(extensions, { recursive: true });
+			const manifest = join(packageRoot, "package.json");
+			writeFileSync(manifest, JSON.stringify({ name: "@pithos-kit/telos", version: "0.6.0", pi: { extensions: ["./extensions"] } }));
+			writeFileSync(entrypoint, "export default () => {};\n");
+			const projectSettingsDir = join(root, "project", ".pi");
+			mkdirSync(projectSettingsDir, { recursive: true });
+			for (const sourceInfo of [
+				{ source: "..", origin: "package", scope: "user", baseDir: packageRoot },
+				{ source: entrypoint, origin: "package", scope: "user", baseDir: extensions },
+				{ source: "../my-checklist/extensions/index.ts", origin: "package", scope: "project", baseDir: extensions },
+				{ source: "npm:@pithos-kit/telos@0.6.0", origin: "package", scope: "user", baseDir: packageRoot },
+				{ source: "cli", origin: "top-level", scope: "temporary" },
+				// Pi settings.extensions resolves the entrypoint independently of the settings directory.
+				{ source: "local", origin: "top-level", scope: "project", baseDir: projectSettingsDir },
+				{ source: "local", origin: "top-level", scope: "user" },
+			]) {
+				const tool = { name: "telos_tasks", exposure: "direct", sourceInfo: { ...sourceInfo, path: entrypoint } };
+				assert.equal(trustedPlanTelosTool([tool]), tool, JSON.stringify(sourceInfo));
+			}
+
+			const tool = { name: "telos_tasks", sourceInfo: { source: "..", origin: "package", baseDir: packageRoot, path: entrypoint } };
+			assert.equal(trustedPlanTelosTool([{ ...tool, sourceInfo: { ...tool.sourceInfo, baseDir: root } }]), undefined, "unrelated package location");
+			assert.equal(trustedPlanTelosTool([{ ...tool, sourceInfo: { source: "sdk", origin: "top-level", path: "<sdk:telos_tasks>" } }]), undefined);
+			assert.equal(trustedPlanTelosTool([{ ...tool, sourceInfo: { ...tool.sourceInfo, source: "local", origin: "top-level" } }]), undefined, "missing settings scope");
+			const override = join(extensions, "override.ts");
+			writeFileSync(override, "export default () => {};\n");
+			const configured = { ...tool, sourceInfo: { source: "local", origin: "top-level", scope: "project", baseDir: projectSettingsDir, path: entrypoint } };
+			assert.equal(trustedPlanTelosTool([{ ...configured, sourceInfo: { ...configured.sourceInfo, path: override } }]), undefined, "wrong configured entrypoint");
+			assert.equal(trustedPlanTelosTool([{ ...tool, sourceInfo: { ...tool.sourceInfo, path: override } }]), undefined, "wrong entrypoint");
+			writeFileSync(manifest, JSON.stringify({ name: "@another/checklist", pi: { extensions: ["./extensions"] } }));
+			assert.equal(trustedPlanTelosTool([tool]), undefined, "wrong manifest identity");
+			assert.equal(trustedPlanTelosTool([configured]), undefined, "wrong configured manifest identity");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("recognizes a callable Telos package tool, not model-only or same-named overrides", () => {
+		const root = mkdtempSync(join(tmpdir(), "plan-telos-policy-"));
+		try {
+			const packageRoot = join(root, "pithos.telos");
+			const extensionPath = join(packageRoot, "extensions", "index.ts");
+			mkdirSync(join(packageRoot, "extensions"), { recursive: true });
+			writeFileSync(join(packageRoot, "package.json"), JSON.stringify({ name: "@pithos-kit/telos", version: "0.6.0", pi: { extensions: ["./extensions"] } }));
+			writeFileSync(extensionPath, "export default () => {};\n");
+			const tool = { name: "telos_tasks", sourceInfo: { source: "../pithos.telos", path: extensionPath, origin: "package", scope: "project", baseDir: packageRoot } };
+			assert.equal(trustedPlanTelosTool([tool]), tool, "legacy Pi tool registration");
+			const direct = { ...tool, exposure: "direct" };
+			assert.equal(trustedPlanTelosTool([direct]), direct, "current Pi callable tool");
+			assert.equal(trustedPlanTelosTool([{ ...tool, exposure: "model-only" }]), undefined, "current Pi model-only tools cannot be called");
+			assert.equal(trustedPlanTelosTool([{ ...tool, exposure: "hidden" }]), undefined);
+			assert.equal(trustedPlanTelosTool([tool, { name: "telos_tasks", sourceInfo: { source: "sdk", path: "<sdk:telos_tasks>" } }]), undefined);
+			assert.deepEqual(selectPlanModeTools([tool], "/extensions/plan-theme.ts"), [], "Telos is never exposed during ordinary drafting");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
 		}
 	});
 });

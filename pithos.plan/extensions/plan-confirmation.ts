@@ -24,6 +24,7 @@ export type PlanConfirmationOptions = {
 	onRender: () => void;
 	workflow?: "save" | "exit";
 	publicationAction?: "Create plan" | "Update plan";
+	warning?: string;
 };
 
 function confirmationActions(options: PlanConfirmationOptions): SelectItem[] {
@@ -63,8 +64,10 @@ export class PlanConfirmation implements Component {
 	private title: TruncatedText;
 	private path: TruncatedText;
 	private help: TruncatedText;
+	private warning?: Text;
 	private selectedIndex = 0;
 	private actionableRendered = false;
+	private requiredRows = 0;
 
 	constructor(options: PlanConfirmationOptions) {
 		this.options = options;
@@ -103,6 +106,7 @@ export class PlanConfirmation implements Component {
 		const safeAction = this.options.workflow === "exit" ? "exit without publishing" : "continue";
 		this.title = new TruncatedText(theme.fg("accent", theme.bold(title)), 1, 0);
 		this.path = new TruncatedText(theme.fg("muted", `Target: ${this.options.planPath}`), 1, 0);
+		this.warning = this.options.warning ? new Text(theme.fg("warning", this.options.warning), 1, 0) : undefined;
 		this.help = new TruncatedText(
 			theme.fg("dim", `${up}/${down} choose • ${confirm} select • ${cancel} ${safeAction}`),
 			1,
@@ -115,18 +119,23 @@ export class PlanConfirmation implements Component {
 	}
 
 	private canConfirm(): boolean {
-		return this.availableRows() >= this.actionItems.length + 1;
+		return this.availableRows() >= this.requiredRows;
 	}
 
 	private fit(lines: string[], width: number, availableRows: number): string[] {
 		return lines
-			.slice(0, Math.min(this.actionItems.length + 5, availableRows))
+			.slice(0, Math.min(this.requiredRows + 4, availableRows))
 			.map((line) => truncateToWidth(line, Math.max(0, width), ""));
 	}
 
 	render(width: number): string[] {
 		this.actionableRendered = false;
 		const availableRows = this.availableRows();
+		const warningLines = width >= MIN_CONFIRMATION_WIDTH ? this.warning?.render(width) ?? [] : [];
+		const coreRows = this.actionItems.length + 1 + warningLines.length;
+		// A publication warning is part of informed approval, not optional help
+		// that may be clipped when the terminal has too few rows.
+		this.requiredRows = coreRows;
 		if (!this.canConfirm() || width < MIN_CONFIRMATION_WIDTH) {
 			const confirm = this.keyLabel("tui.select.confirm");
 			const cancel = this.keyLabel("tui.select.cancel");
@@ -144,8 +153,7 @@ export class PlanConfirmation implements Component {
 			);
 		}
 		this.actionableRendered = true;
-		const core = [...this.path.render(width), ...this.actions.render(width)];
-		const coreRows = this.actionItems.length + 1;
+		const core = [...this.path.render(width), ...warningLines, ...this.actions.render(width)];
 		if (availableRows === coreRows) return this.fit(core, width, availableRows);
 		if (availableRows === coreRows + 1) {
 			return this.fit([...this.title.render(width), ...core], width, availableRows);

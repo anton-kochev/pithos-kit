@@ -358,6 +358,68 @@ describe("confirmPlanExitFallback", () => {
 });
 
 describe("confirmPlanPublication", () => {
+	it("renders a legacy Telos approval warning in both TUI publication choosers while allowing approval", async () => {
+		for (const workflow of ["save", "exit"] as const) {
+			const decision = await confirmPlanPublication({
+				mode: "tui", hasUI: true,
+				ui: {
+					confirm: async () => false,
+					custom: async (factory: any) => {
+						const { component, selected } = instantiate(factory);
+						const screen = component.render(60).join("\n").replace(/\s+/gu, " ");
+						assert.match(screen, /Telos.*guarded writes.*exit.*pending.*upgrade Telos.*\/tasks/i);
+						component.handleInput("down");
+						if (workflow === "save") component.handleInput("down");
+						component.handleInput("enter");
+						return selected();
+					},
+				},
+			}, ".pi/plans/example.md", "# Explicit approval", { workflow, kind: "create", legacyTelosReview: "read-only" });
+			assert.deepEqual(decision, { action: "publish" });
+		}
+	});
+
+	it("warns about unsupported Telos session ownership before TUI publication approval", async () => {
+		for (const workflow of ["save", "exit"] as const) {
+			const decision = await confirmPlanPublication({
+				mode: "tui", hasUI: true,
+				ui: {
+					confirm: async () => false,
+					custom: async (factory: any) => {
+						const { component, selected } = instantiate(factory);
+						const screen = component.render(60).join("\n").replace(/\s+/gu, " ");
+						assert.match(screen, /Telos.*session.*review and exit remain pending.*upgrade Telos/i);
+						assert.doesNotMatch(screen, /\/tasks/, "repo-scoped tasks are not a session review fallback");
+						component.handleInput("down");
+						if (workflow === "save") component.handleInput("down");
+						component.handleInput("enter");
+						return selected();
+					},
+				},
+			}, ".pi/plans/example.md", "# Explicit approval", { workflow, kind: "update", legacyTelosReview: "unsupported" });
+			assert.deepEqual(decision, { action: "publish" });
+		}
+	});
+
+	it("does not allow legacy Telos approval in a TUI too short to display the warning and choices", async () => {
+		const decision = await confirmPlanPublication({
+			mode: "tui", hasUI: true,
+			ui: {
+				confirm: async () => false,
+				custom: async (factory: any) => {
+					let selected: unknown;
+					const component = factory({ terminal: { rows: 5 }, requestRender() {} }, theme, keybindings, (value: unknown) => { selected = value; });
+					assert.match(component.render(80).join("\n"), /too short/i);
+					component.handleInput("down");
+					component.handleInput("down");
+					component.handleInput("enter");
+					return selected;
+				},
+			},
+		}, ".pi/plans/example.md", "# Explicit approval", { workflow: "save", kind: "create", legacyTelosReview: "read-only" });
+		assert.deepEqual(decision, { action: "continue" });
+	});
+
 	it("dismisses a package-owned TUI confirmation when its signal is aborted", async () => {
 		const controller = new AbortController();
 		const confirmationStarted = Promise.withResolvers<void>();

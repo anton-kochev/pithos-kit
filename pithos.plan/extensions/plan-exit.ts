@@ -1,6 +1,7 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { PlanConfirmation, type PlanConfirmationDecision } from "./plan-confirmation.ts";
 import type { PlanPreviewTranslator } from "./plan-display-translation.ts";
+import { TELOS_UNSUPPORTED_REVIEW_REASON } from "./plan-policy.ts";
 import { PlanPreview } from "./plan-preview.ts";
 
 export type PlanCreationUI = {
@@ -23,7 +24,16 @@ export type PlanPublicationDecision = { action: "publish" } | { action: "continu
 export type PlanPublicationRequest = {
 	workflow: "save" | "exit";
 	kind: "create" | "update";
+	legacyTelosReview?: "read-only" | "unsupported";
 };
+const LEGACY_TELOS_REVIEW_WARNING = "Telos lacks compatible guarded writes. You can publish; if tasks need changes, review and exit remain pending until you upgrade Telos or adjust them via /tasks and retry.";
+const UNSUPPORTED_TELOS_REVIEW_WARNING = `${TELOS_UNSUPPORTED_REVIEW_REASON} You can publish; review and exit remain pending until you upgrade Telos and retry.`;
+
+function legacyReviewWarning(request: PlanPublicationRequest): string | undefined {
+	if (request.legacyTelosReview === "unsupported") return UNSUPPORTED_TELOS_REVIEW_WARNING;
+	if (request.legacyTelosReview === "read-only") return LEGACY_TELOS_REVIEW_WARNING;
+}
+
 export type PlanExitWithoutCheckpointDecision =
 	| { action: "exit" }
 	| { action: "finalize" }
@@ -64,13 +74,15 @@ function publicationLabel(kind: PlanPublicationRequest["kind"]): "Create plan" |
 }
 
 function buildRpcReviewMessage(planPath: string, content: string, request: PlanPublicationRequest): string {
+	const warning = legacyReviewWarning(request);
 	return [
 		`Target: \`${planPath}\``,
 		"",
 		`Review the exact plan checkpoint below. Approving will ${request.kind} this content atomically${
-			request.workflow === "exit" ? " and exit Plan mode after publication succeeds" : " while Plan mode remains active"
+			request.workflow === "exit" ? " and exit Plan mode after publication and any required task review succeed" : " while Plan mode remains active"
 		}.`,
 		"",
+		...(warning ? [warning, ""] : []),
 		"--- exact plan checkpoint ---",
 		content,
 		"--- end exact plan checkpoint ---",
@@ -132,6 +144,7 @@ async function showPlanConfirmation(
 				onRender: () => tui.requestRender(),
 				workflow: request.workflow,
 				publicationAction: publicationLabel(request.kind),
+				warning: legacyReviewWarning(request),
 			});
 		});
 	} finally {
@@ -199,7 +212,9 @@ async function confirmRpcPublication(
 	if (!context.ui.select) return { action: "exit" };
 	while (true) {
 		const label = publicationLabel(request.kind);
-		const choice = await context.ui.select("Exit Plan mode — what next?", [
+		const warning = legacyReviewWarning(request);
+		const title = warning ? `Exit Plan mode — what next?\n\n${warning}` : "Exit Plan mode — what next?";
+		const choice = await context.ui.select(title, [
 			"Exit without publishing",
 			label,
 			"Preview the plan",

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { createEventBus } from "@earendil-works/pi-coding-agent";
 import { mkdtemp, readdir, rm, writeFile, readFile, mkdir, symlink, realpath, rename, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { it } from "node:test";
 import { captureTaskSession, loadSessionTasks, runSessionOperation, EPHEMERAL_NOTICE } from "../src/session-store.ts";
+import { requestPlanReviewPermit } from "../src/plan-review.ts";
 
 export function capture(cwd: string, id: string, file?: string) {
  return captureTaskSession({cwd, sessionManager: {getSessionId: () => id, getSessionFile: () => file}});
@@ -190,6 +192,34 @@ it("does not resurrect memory when release occurs inside an in-flight operation"
  await assert.rejects(() => runSessionOperation(owner, operation), /released/);
  await released;
  assert.equal((await loadSessionTasks(capture(root, "inflight"))).existed, false);
+ } finally { await rm(root, {recursive: true, force: true}); }
+});
+
+it("does not commit a guarded memory mutation revoked or aborted during operation evaluation", async () => {
+ const root = await mkdtemp(join(tmpdir(), "telos-review-memory-"));
+ try {
+ const owner = capture(root, "review-memory");
+ const before = await runSessionOperation(owner, {action: "create", title: "Manual work", status: "in_progress"});
+ for (const cancel of ["revoke", "abort"]) {
+ let live = true;
+ const controller = new AbortController();
+ const bus = createEventBus();
+ bus.on("pithos.telos.plan-review", (data) => {
+ const request = data as {kind: string; reply(provider: unknown): void};
+ if (request.kind === "guard") request.reply({version: 1, authorize: () => ({version: 1, expectedTasks: before.artifact.tasks, isCurrent: () => live})});
+ });
+ const operation = {action: "update" as const, id: before.task!.id, get notes() {
+ // Evaluation happens inside the queue, after initial permit validation.
+ if (cancel === "revoke") live = false;
+ else controller.abort();
+ return "Must not commit";
+ }};
+ const permit = requestPlanReviewPermit(bus, "update-memory", owner, operation, controller.signal);
+ assert(permit);
+ await assert.rejects(() => runSessionOperation(owner, operation, permit), /Plan review/i);
+ assert.deepEqual((await loadSessionTasks(owner)).artifact, before.artifact);
+ }
+ assert.deepEqual(await readdir(root), []);
  } finally { await rm(root, {recursive: true, force: true}); }
 });
 

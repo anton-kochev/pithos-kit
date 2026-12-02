@@ -1,11 +1,13 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { PLAN_CHECKPOINT_TOOL_NAME } from "./plan-state.ts";
+import { PLAN_CHECKPOINT_TOOL_NAME, PLAN_CREATE_TOOL_NAME } from "./plan-state.ts";
 
-export { PLAN_CHECKPOINT_TOOL_NAME } from "./plan-state.ts";
+export { PLAN_CHECKPOINT_TOOL_NAME, PLAN_CREATE_TOOL_NAME } from "./plan-state.ts";
 
 export type PlanToolInfo = {
 	name: string;
+	// Present in current Pi; older registries expose only model-visible tools.
+	exposure?: unknown;
 	sourceInfo: {
 		source: string;
 		path: string;
@@ -15,7 +17,8 @@ export type PlanToolInfo = {
 	};
 };
 
-export const PLAN_CREATE_TOOL_NAME = "create_plan";
+export const TELOS_TASK_TOOL_NAME = "telos_tasks";
+export const TELOS_UNSUPPORTED_REVIEW_REASON = "Telos may use a repository-wide checklist, not session-owned tasks (legacy review requires 0.4.0 or later).";
 
 const PLAN_READ_TOOL_NAMES: readonly string[] = ["read", "grep", "find", "ls"];
 const PLAN_WEB_TOOL_NAMES: readonly string[] = ["web_search", "web_fetch"];
@@ -76,6 +79,57 @@ export function isTrustedPlanWebTool(tools: PlanToolInfo[], name: string): boole
 	} catch {
 		return false;
 	}
+}
+
+export type PlanTelosToolRegistration = {
+	tool: PlanToolInfo;
+	legacySessionOwned: boolean;
+};
+
+function legacyTelosHasSessionOwnership(version: unknown): boolean {
+	if (typeof version !== "string") return false;
+	// Session ownership began with the 0.4.0 release. Repository-wide Telos
+	// 0.3.0 already returned the same list details, so that shape is not proof.
+	// Only known release versions (not unknown or prerelease versions) qualify.
+	const release = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u.exec(version);
+	return release?.[0] === version && (release[1] !== "0" || Number(release[2]) >= 4);
+}
+
+export function inspectPlanTelosTool(tools: PlanToolInfo[]): PlanTelosToolRegistration | undefined {
+	const tool = soleNamedTool(tools, TELOS_TASK_TOOL_NAME);
+	// Current Pi's model-only exposure declares a tool but forbids calling it.
+	if (!tool || (tool.exposure !== undefined && tool.exposure !== "direct")) return undefined;
+	try {
+		const extensionPath = realpathSync(tool.sourceInfo.path);
+		const packageRoot = dirname(dirname(extensionPath));
+		const entrypoint = join(packageRoot, "extensions", "index.ts");
+		if (extensionPath !== entrypoint || !statSync(entrypoint).isFile()) return undefined;
+		const { source, origin, scope } = tool.sourceInfo;
+		const baseDir = origin === "package" && tool.sourceInfo.baseDir ? realpathSync(tool.sourceInfo.baseDir) : undefined;
+		// Pi records a package's resolved directory, or the parent directory of
+		// an explicit file install. The source text is relative to its install
+		// scope, not necessarily cwd, and the checkout name need not be Telos.
+		const packageSource = origin === "package" && (baseDir === packageRoot || baseDir === dirname(entrypoint));
+		// Direct -e and settings.extensions resources use top-level metadata.
+		// For settings, baseDir may identify the settings directory, not Telos.
+		const directSource = origin === "top-level" && (source === "cli" || (source === "local" && (scope === "project" || scope === "user")));
+		if (!packageSource && !directSource) return undefined;
+		const manifestPath = join(packageRoot, "package.json");
+		if (realpathSync(manifestPath) !== manifestPath || !statSync(manifestPath).isFile()) return undefined;
+		const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { name?: unknown; version?: unknown; pi?: { extensions?: unknown } };
+		if (manifest.name !== "@pithos-kit/telos" || !Array.isArray(manifest.pi?.extensions) ||
+			!manifest.pi.extensions.some((entry) => typeof entry === "string" &&
+				["extensions", "./extensions", "extensions/index.ts", "./extensions/index.ts"].includes(entry))) return undefined;
+		return { tool, legacySessionOwned: legacyTelosHasSessionOwnership(manifest.version) };
+	} catch {
+		return undefined;
+	}
+}
+
+// Genuine availability creates a publication obligation even when the tool
+// cannot safely participate in a session-owned review yet.
+export function trustedPlanTelosTool(tools: PlanToolInfo[]): PlanToolInfo | undefined {
+	return inspectPlanTelosTool(tools)?.tool;
 }
 
 export function isTrustedPlanReadTool(tools: PlanToolInfo[], name: string): boolean {

@@ -11,6 +11,7 @@ import {
 	applyTaskOperation, createEmptyArtifact, validateArtifact,
 	type TaskArtifact, type TaskOperation, type TaskOperationResult,
 } from "./tasks.ts";
+import { assertReviewOperation, assertReviewSnapshot, PlanReviewError, type PlanReviewPermit } from "./plan-review.ts";
 
 export type TaskSession = Readonly<{
 	cwd: string;
@@ -99,29 +100,47 @@ export async function loadSessionTasks(session: TaskSession): Promise<ArtifactLo
 	const artifact = memory.get(key(owner));
 	return {artifact: artifact ? validateArtifact(artifact) : createEmptyArtifact(), existed: artifact !== undefined};
 }
-export async function runSessionOperation(session: TaskSession, operation: TaskOperation): Promise<TaskOperationResult> {
+export async function runSessionOperation(session: TaskSession, operation: TaskOperation, permit?: PlanReviewPermit): Promise<TaskOperationResult> {
+	permit?.assertCurrent();
 	const owner = snapshotSession(session);
 	assertLive(owner);
-	return withFileMutationQueue(owner.filePath ?? key(owner), async () => {
+	const pending = withFileMutationQueue(owner.filePath ?? key(owner), async () => {
+		permit?.assertCurrent();
 		const before = await loadSessionTasks(owner);
+		if (permit) {
+			assertReviewSnapshot(permit, before.artifact.tasks);
+			assertReviewOperation(operation, before.artifact.tasks);
+		}
 		const result = applyTaskOperation(before.artifact, operation);
 		if (!result.rejected && isMutatingOperation(operation)) {
 			if (owner.ephemeral) {
+				const artifact = validateArtifact(result.artifact);
+				permit?.assertCurrent();
+				// Keep the existing owner generation fence at the memory commit boundary.
 				assertLive(owner);
-				memory.set(key(owner), validateArtifact(result.artifact));
+				memory.set(key(owner), artifact);
 			} else {
 				const previous = await readOwnedArtifact(owner);
+				if (permit) assertReviewSnapshot(permit, previous.load.artifact.tasks);
 				const observed = await observeSessionFile(owner) ?? (previous.owner?.sessionFile === owner.sessionFile ? previous.owner.observed : undefined);
 				if (previous.owner && previous.owner.sessionFile !== owner.sessionFile && !observed) throw new Error("Artifact owner mismatch: unverified session location");
 				const metadata: OwnerMetadata = {
 					version: 1, cwd: owner.cwd, sessionId: owner.sessionId, sessionFile: owner.sessionFile!,
 					...(observed ? {observed} : {}),
 				};
-				await atomicWriteText(owner.filePath!, serializeOwnedArtifact(result.artifact, metadata));
+				await atomicWriteText(owner.filePath!, serializeOwnedArtifact(result.artifact, metadata), permit?.assertCurrent);
 			}
 		}
 		return result;
 	});
+	if (!permit) return pending;
+	try {
+		return await pending;
+	} catch (error) {
+		if (error instanceof PlanReviewError) throw error;
+		// Validation and YAML errors can embed task content. Do not echo them through a rejected review.
+		throw new PlanReviewError("could not validate or commit task mutation");
+	}
 }
 
 export type FileIdentity = {dev: number; ino: number};

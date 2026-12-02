@@ -171,6 +171,23 @@ Telos registers one LLM-callable tool: `telos_tasks`.
 
 The tool supports create, list, show, update, status, complete, reopen, block, archive, and delete rejection for the **current session**. It also accepts `dependencies: string[]` for create/update. Its `scope` parameter (`active`, `archived`, `all`) filters that session's tasks, not other sessions. Cleanup is command-only. Telos adds no automatic per-turn task creation or plan-to-task generation.
 
+### Optional Plan review integration
+
+A compatible Plan extension can require the main agent to review the current checklist after an approved first or changed plan publication (save or exit). Plan owns that review, including deciding whether existing tasks already cover the work; Telos does not generate tasks from plan text. A guarded `telos_tasks` write may only create a new `todo` task or refine the title, notes, priority, or dependencies of an unfinished task. It cannot change task status or overwrite done/archived tasks. `/tasks` commands do not require Plan authorization, and outside a Plan review the tool works as before.
+
+Starting a manual checklist edit with `/tasks` during an active review invalidates that attempt, even if the edit subsequently fails. Retry `/plan save` or `/plan exit` to review the latest checklist without republishing unchanged plan bytes. Viewing tasks, help, cleanup, and rejected physical deletion do not interrupt the review.
+
+The local, optional version-1 protocol is implemented in [`src/plan-review.ts`](src/plan-review.ts), with no dependency on the Plan package. Both extensions use Pi's synchronous event channel `pithos.telos.plan-review`:
+
+- A `{ version: 1, kind: "capability", reply }` request receives one synchronous Telos reply `{ version: 1 }`.
+- Before a non-read tool call enters the mutation queue, Telos emits `{ version: 1, kind: "guard", reply }`. No synchronous reply means ordinary unguarded behavior. Exactly one reply `{ version: 1, authorize }` can provide authorization; ambiguous or malformed responses and observable discovery errors reject the call. Late replies are ignored.
+- Telos calls `authorize({ toolCallId, sessionId, cwd, operation })` off the bus with the physical session ID, canonical project directory, and actual normalized operation. The return is either `undefined` to deny or `{ version: 1, expectedTasks, isCurrent }`, where `expectedTasks` is the full task list including archived tasks (from `details.tasks` of `list` with `scope: "all"`). `isCurrent()` must synchronously return `true` while the permit remains valid. Task and plan text are not included in discovery events.
+- A parsed mutating user `/tasks` command emits `{ version: 1, kind: "manual-mutation", sessionId, cwd }` synchronously before entering the mutation queue, using the captured physical owner. The notice contains no task or plan text and requires no reply; it allows Plan to revoke stale review evidence immediately. Ordinary tool calls do not emit this notice, and notification failure does not block the user's command.
+
+Telos validates and copies the expected list, then compares every canonical task field by ID, ignoring list order, against the current memory-only checklist or `.pi/telos/sessions/<session-key>.md` under the mutation queue. A changed checklist requires a fresh list before another guarded write. Authorization and cancellation are checked again immediately before the memory update or the atomic file rename, after awaited preparation; a revoked write leaves the artifact unchanged and cleans up its temporary. A write already committed is not rolled back. The existing result shapes (`details.task` and `details.tasks`) are unchanged.
+
+This is coordination among trusted local extensions, not a sandbox or cross-process compare-and-swap. A guard must reply on-stack while active; Plan is responsible for blocking calls if compatible guarded-write support or review authorization is unavailable.
+
 ## Session task artifacts
 
 Saved sessions use `.pi/telos/sessions/<session-key>.md`, where the key is a SHA-256 hash of the session ID. The project directory provides a separate namespace. YAML frontmatter contains canonical task data and a generated `telos_owner` section binding the artifact to its session and cleanup location. Leave ownership metadata intact when editing tasks. It includes local absolute project/session paths and, when available, observed session-header and filesystem identity information; consider this before sharing artifacts.

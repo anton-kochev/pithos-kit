@@ -121,6 +121,12 @@ async function validateExistingPlanParents(
 	}
 }
 
+function planLocation(canonicalCwd: string, filename: string): CanonicalPlanLocation {
+	const configDirectory = join(canonicalCwd, PLAN_CONFIG_DIRECTORY);
+	const plansDirectory = join(configDirectory, PLANS_DIRECTORY);
+	return { canonicalCwd, configDirectory, plansDirectory, absolutePath: join(plansDirectory, filename) };
+}
+
 async function canonicalPlanLocation(
 	cwd: string,
 	planPath: string,
@@ -128,14 +134,7 @@ async function canonicalPlanLocation(
 ): Promise<CanonicalPlanLocation> {
 	const filename = planFilename(planPath);
 	const canonicalCwd = await canonicalizeCwd(cwd);
-	const configDirectory = join(canonicalCwd, PLAN_CONFIG_DIRECTORY);
-	const plansDirectory = join(configDirectory, PLANS_DIRECTORY);
-	const location = {
-		canonicalCwd,
-		configDirectory,
-		plansDirectory,
-		absolutePath: join(plansDirectory, filename),
-	};
+	const location = planLocation(canonicalCwd, filename);
 	await validateExistingPlanParents(location, requireExistingParents);
 	return location;
 }
@@ -338,12 +337,10 @@ async function canonicalPublishedPlanLocation(
 	}
 }
 
-function verifyAndReplacePlanFileSync(
+function verifyPublishedPlanFileSync(
 	location: CanonicalPlanLocation,
 	planPath: string,
-	temporaryPath: string,
 	expectedDigest: string,
-	signal?: AbortSignal,
 ): void {
 	let descriptor: number | undefined;
 	try {
@@ -368,19 +365,6 @@ function verifyAndReplacePlanFileSync(
 		closeSync(descriptor);
 		descriptor = undefined;
 		validateExistingPlanParentsSync(location);
-
-		// Keep the final open/fstat/read/lstat/digest check and replacement in one
-		// synchronous, non-yielding JavaScript section. External OS writers are not
-		// locked by this section and can still race these portable filesystem calls.
-		signal?.throwIfAborted();
-		renameSync(temporaryPath, location.absolutePath);
-	} catch (error) {
-		if (signal?.aborted && error === signal.reason) throw error;
-		if (error instanceof PlanPublicationConflictError) throw error;
-		const reason = error instanceof PlanPathSafetyError
-			? "the parent directories became unsafe"
-			: "the destination changed or could not be replaced safely";
-		throw publicationConflict(planPath, reason, error);
 	} finally {
 		if (descriptor !== undefined) {
 			try {
@@ -392,11 +376,45 @@ function verifyAndReplacePlanFileSync(
 	}
 }
 
-export async function verifyPlanFileDigest(
+function verifyAndReplacePlanFileSync(
+	location: CanonicalPlanLocation,
+	planPath: string,
+	temporaryPath: string,
+	expectedDigest: string,
+	signal?: AbortSignal,
+): void {
+	try {
+		// Keep the final open/fstat/read/lstat/digest check and replacement in one
+		// synchronous, non-yielding JavaScript section. External OS writers are not
+		// locked by this section and can still race these portable filesystem calls.
+		verifyPublishedPlanFileSync(location, planPath, expectedDigest);
+		signal?.throwIfAborted();
+		renameSync(temporaryPath, location.absolutePath);
+	} catch (error) {
+		if (signal?.aborted && error === signal.reason) throw error;
+		if (error instanceof PlanPublicationConflictError) throw error;
+		const reason = error instanceof PlanPathSafetyError
+			? "the parent directories became unsafe"
+			: "the destination changed or could not be replaced safely";
+		throw publicationConflict(planPath, reason, error);
+	}
+}
+
+/** A guarded task commit needs a synchronous, bounded check of the published bytes. */
+export function verifyPlanFileDigestSync(cwd: string, planPath: string, expectedDigest: string): void {
+	try {
+		verifyPublishedPlanFileSync(planLocation(realpathSync(cwd), planFilename(planPath)), planPath, expectedDigest);
+	} catch (error) {
+		if (error instanceof PlanPublicationConflictError) throw error;
+		throw publicationConflict(planPath, "the destination was deleted, replaced, or could not be verified", error);
+	}
+}
+
+async function readVerifiedPlanBytes(
 	cwd: string,
 	planPath: string,
-	expectedDigest: string,
-): Promise<void> {
+	expectedDigest?: string,
+): Promise<Buffer> {
 	let handle;
 	try {
 		const location = await canonicalPublishedPlanLocation(cwd, planPath);
@@ -405,7 +423,7 @@ export async function verifyPlanFileDigest(
 		if (!openedStat.isFile()) throw publicationConflict(planPath, "the destination is not a regular file");
 		assertPublishedPlanSize(planPath, openedStat.size);
 		const bytes = await readPublishedPlanBounded(handle, planPath);
-		if (contentDigest(bytes) !== expectedDigest) {
+		if (expectedDigest !== undefined && contentDigest(bytes) !== expectedDigest) {
 			throw publicationConflict(planPath, "the on-disk bytes changed after the last publication");
 		}
 		const pathStat = await lstat(location.absolutePath);
@@ -416,11 +434,46 @@ export async function verifyPlanFileDigest(
 			throw publicationConflict(planPath, "the destination changed while it was being verified");
 		}
 		await validateExistingPlanParents(location, true);
+		return bytes;
 	} catch (error) {
 		if (error instanceof PlanPublicationConflictError) throw error;
 		throw publicationConflict(planPath, "the destination was deleted, replaced, or could not be verified", error);
 	} finally {
 		await handle?.close().catch(() => undefined);
+	}
+}
+
+export async function verifyPlanFileDigest(cwd: string, planPath: string, expectedDigest: string): Promise<void> {
+	await readVerifiedPlanBytes(cwd, planPath, expectedDigest);
+}
+
+/** Return the very bytes checked against the digest, never an unchecked reopen. */
+export async function readVerifiedPlanFile(cwd: string, planPath: string, expectedDigest: string): Promise<string> {
+	const bytes = await readVerifiedPlanBytes(cwd, planPath, expectedDigest);
+	const content = bytes.toString("utf8");
+	if (!Buffer.from(content, "utf8").equals(bytes)) {
+		throw publicationConflict(planPath, "the published content is not exact UTF-8");
+	}
+	return content;
+}
+
+/** Recovery distinguishes known absence from a path that cannot be safely inspected. */
+export async function inspectPlanPublication(cwd: string, planPath: string): Promise<
+	{ kind: "present"; digest: string } | { kind: "missing" } | { kind: "unavailable" }
+> {
+	try {
+		return { kind: "present", digest: contentDigest(await readVerifiedPlanBytes(cwd, planPath)) };
+	} catch {
+		try {
+			const location = await canonicalPlanLocation(cwd, planPath, false);
+			if (!(await pathEntryExists(location.absolutePath))) {
+				await validateExistingPlanParents(location, false);
+				if (!(await pathEntryExists(location.absolutePath))) return { kind: "missing" };
+			}
+		} catch {
+			// Unsafe parents, symlinks and unreadable entries aren't proof of absence.
+		}
+		return { kind: "unavailable" };
 	}
 }
 

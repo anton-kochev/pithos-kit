@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createEventBus, withFileMutationQueue } from "@earendil-works/pi-coding-agent";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
@@ -57,9 +57,21 @@ function builtin(name: string, pathFormat: "legacy" | "current" = "legacy") {
 	};
 }
 
+function recordedToolLoadout(added: string[], removed: string[] = [], id = "recorded-tools"): Entry {
+	return {
+		type: "message", id, parentId: null, timestamp: new Date().toISOString(),
+		message: {
+			role: "system", content: "Recorded tool selection", timestamp: Date.now(),
+			toolsAdded: added.map((name) => ({ name, description: name, parameters: {} })),
+			toolsRemoved: removed.map((name) => ({ name })),
+		},
+	};
+}
+
 function createHarness(options: {
 	cwd: string;
 	builtinPathFormat?: "legacy" | "current";
+	additionalTools?: any[];
 	sessionId?: string;
 	sessionFile?: string;
 	entries?: Entry[];
@@ -96,6 +108,7 @@ function createHarness(options: {
 	const notifications: Array<{ message: string; level: string }> = [];
 	const allTools: any[] = ["read", "grep", "find", "ls", "write", "edit", "bash"]
 		.map((name) => builtin(name, options.builtinPathFormat));
+	allTools.push(...(options.additionalTools ?? []));
 	let activeTools = allTools.map((tool) => tool.name);
 	const registeredTools = new Map<string, any>();
 	let sessionName = options.sessionName;
@@ -230,6 +243,7 @@ function createHarness(options: {
 		notifications,
 		registeredTools,
 		getActiveTools: () => activeTools,
+		allTools,
 		setActiveTools: pi.setActiveTools,
 		setBranch(entries: Entry[]) {
 			branchEntries = entries;
@@ -455,6 +469,845 @@ async function publishLatest(
 	}
 	return publication;
 }
+
+const REVIEW_CHANNEL = "pithos.telos.plan-review";
+const TELOS_ENTRYPOINT = fileURLToPath(new URL("../../pithos.telos/extensions/index.ts", import.meta.url));
+const TELOS_TOOL = {
+	name: "telos_tasks",
+	sourceInfo: { source: "../pithos.telos", path: TELOS_ENTRYPOINT, origin: "package", scope: "project", baseDir: dirname(dirname(TELOS_ENTRYPOINT)) },
+};
+const REVIEW_TASK = {
+	id: "TSK-12345678", title: "Review the plan", status: "todo", priority: "medium", notes: "", dependencies: [],
+	created: "2026-01-01T00:00:00.000Z", updated: "2026-01-01T00:00:00.000Z",
+};
+
+async function telosVersionFixture(cwd: string, version: string | undefined) {
+	const root = await mkdtemp(join(cwd, "telos-fixture-"));
+	const path = join(root, "extensions", "index.ts");
+	await mkdir(dirname(path));
+	// The 0.3.0 and 0.4.0 release manifests declare the same entrypoint;
+	// version, not list result shape or checkout name, distinguishes ownership.
+	await writeFile(join(root, "package.json"), JSON.stringify({ name: "@pithos-kit/telos", version, pi: { extensions: ["./extensions"] } }));
+	await writeFile(path, "export default () => {};\n");
+	return { ...TELOS_TOOL, sourceInfo: { ...TELOS_TOOL.sourceInfo, source: root, baseDir: root, path } };
+}
+
+function taskReviewState(harness: ReturnType<typeof createHarness>) {
+	return harness.allEntries.findLast((entry: Entry) => entry.type === "custom" && entry.customType === "plan-theme-state")?.data;
+}
+
+async function finishReviewToolTurn(harness: ReturnType<typeof createHarness>, call: { toolCallId: string; toolName: string; input: Record<string, unknown> }, details: unknown, isError = false) {
+	await harness.handlers.get("turn_end")?.({
+		type: "turn_end", message: { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: call.toolCallId, name: call.toolName, arguments: call.input }] },
+		toolResults: [{ role: "toolResult", toolCallId: call.toolCallId, toolName: call.toolName, details, isError }],
+	}, harness.ctx);
+}
+
+async function publishForReview(harness: ReturnType<typeof createHarness>, revision: number, command: "/plan save" | "/plan exit" = "/plan save") {
+	const publication = await publishLatest(harness, revision, command, false);
+	await finishReviewToolTurn(harness, { toolCallId: `publish-${revision}`, toolName: "create_plan", input: { revision } }, publication.details);
+	return publication;
+}
+
+async function reviewChallenge(harness: ReturnType<typeof createHarness>): Promise<string> {
+	const projection = await harness.handlers.get("context")?.({ type: "context", messages: [] }, harness.ctx);
+	const challenge = /PLAN_TASK_REVIEW ([a-f0-9-]+) already-covered/u.exec(JSON.stringify(projection))?.[1];
+	assert.ok(challenge, "review must have a fresh challenge");
+	return challenge;
+}
+
+async function finishReviewAck(harness: ReturnType<typeof createHarness>, challenge: string, outcome: "already-covered" | "updated") {
+	await harness.handlers.get("turn_end")?.({
+		type: "turn_end", message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: `Reviewed the published checklist.\nPLAN_TASK_REVIEW ${challenge} ${outcome}` }] }, toolResults: [],
+	}, harness.ctx);
+}
+
+async function reviewAck(harness: ReturnType<typeof createHarness>, challenge: string, outcome: "already-covered" | "updated", aborted?: boolean) {
+	await finishReviewAck(harness, challenge, outcome);
+	await harness.handlers.get("agent_settled")?.({ type: "agent_settled", ...(aborted === undefined ? {} : { aborted }) }, harness.ctx);
+}
+
+function telosGuard(harness: ReturnType<typeof createHarness>) {
+	const replies: any[] = [];
+	harness.events.emit(REVIEW_CHANNEL, { version: 1, kind: "guard", reply: (value: unknown) => replies.push(value) });
+	assert.equal(replies.length, 1);
+	assert.equal(replies[0].version, 1);
+	return replies[0];
+}
+
+async function reviewToolCall(harness: ReturnType<typeof createHarness>, id: string, input: Record<string, unknown>) {
+	const call = { type: "tool_call", toolCallId: id, toolName: "telos_tasks", input };
+	assert.equal(await harness.handlers.get("tool_call")(call, harness.ctx), undefined);
+	return call;
+}
+
+describe("Plan Telos review lifecycle", () => {
+	it("keeps repo-scoped Telos 0.3.0 publications pending without listing until a session-owned Telos upgrade", async () => {
+		const approvals: string[] = [];
+		const choosers: string[] = [];
+		await withHarness({
+			confirm: async (_title, message) => { approvals.push(message); return true; },
+			select: async (title, choices) => { choosers.push(title); return choices.find((choice) => choice === "Publish updated plan" || choice === "Update plan"); },
+		}, async (harness) => {
+			harness.allTools.push(await telosVersionFixture(harness.ctx.cwd, "0.3.0"));
+			const originalTools = ["read", "bash"];
+			harness.setActiveTools(originalTools);
+			await input(harness, "/plan");
+			let publishedPath: string | undefined;
+			const repoTask = { ...REVIEW_TASK, notes: "Unrelated repository-wide 0.3.0 checklist data" };
+			for (const [command, revision] of [["/plan save", 1], ["/plan exit", 2]] as const) {
+				const content = `# Review revision ${revision}\r\nKeep exact café bytes.\r\n`;
+				await checkpointPlan(harness, content, revision - 1);
+				const publication = await publishForReview(harness, revision, command);
+				assert.equal(approvals.length, revision);
+				assert.match(approvals.at(-1)!, /Telos.*session.*review and exit remain pending.*upgrade Telos/i);
+				assert.ok(approvals.at(-1)!.includes(content));
+				if (command === "/plan exit") assert.match(choosers.at(-1)!, /Telos.*session.*review and exit remain pending/i);
+				publishedPath ??= publication.details.path;
+				assert.equal(publication.details.path, publishedPath);
+				assert.deepEqual(await readFile(join(harness.ctx.cwd, publishedPath!)), Buffer.from(content));
+				assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+				assert.equal(harness.getActiveTools().includes("telos_tasks"), false, "repo-scoped tasks must never be exposed to a session review");
+				const list = { toolCallId: "historical-list", toolName: "telos_tasks", input: { action: "list", scope: "all" } };
+				assert.equal((await harness.handlers.get("tool_call")(list, harness.ctx))?.block, true);
+				// 0.3.0 has the same well-shaped list details as a session-owned
+				// release. Even a finalized result cannot grant a review receipt.
+				await finishReviewToolTurn(harness, list, { rejected: false, tasks: [repoTask] });
+				const projection = await harness.handlers.get("context")({ type: "context", messages: [] }, harness.ctx);
+				assert.doesNotMatch(JSON.stringify(projection), /PLAN PUBLICATION TASK REVIEW|Unrelated repository-wide/);
+				await harness.handlers.get("agent_settled")({}, harness.ctx);
+				assert.equal(taskReviewState(harness).active, true);
+				assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+				assert.deepEqual(await input(harness, "/plan exit"), { action: "handled" });
+				assert.match(harness.notifications.at(-1)?.message, /Telos.*session.*0\.4\.0.*upgrade Telos/i);
+				assert.equal(harness.getActiveTools().includes("bash"), false);
+			}
+			const pending = taskReviewState(harness).taskReview;
+			const file = join(harness.ctx.cwd, publishedPath!);
+			const inode = (await lstat(file)).ino;
+			const bytes = await readFile(file);
+			const upgraded = createHarness({ cwd: harness.ctx.cwd, entries: [...harness.allEntries],
+				additionalTools: [await telosVersionFixture(harness.ctx.cwd, "0.4.0")],
+			});
+			await upgraded.handlers.get("session_start")({ reason: "resume" }, upgraded.ctx);
+			const retry = await startLifecycleCommand(upgraded, "/plan exit");
+			await upgraded.handlers.get("agent_start")({}, upgraded.ctx);
+			await endUserMessage(upgraded, retry.text);
+			const list = await reviewToolCall(upgraded, "upgraded-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(upgraded, list, { rejected: false, tasks: [REVIEW_TASK] });
+			await reviewAck(upgraded, await reviewChallenge(upgraded), "already-covered");
+			assert.deepEqual(taskReviewState(upgraded).taskReview, { ...pending, outcome: "already-covered" });
+			assert.equal(taskReviewState(upgraded).active, false);
+			assert.deepEqual(upgraded.getActiveTools(), originalTools);
+			assert.equal((await lstat(file)).ino, inode);
+			assert.deepEqual(await readFile(file), bytes);
+		});
+	});
+
+	it("requires a session-owned Telos release version or the current v1 capability before exposing review", async () => {
+		for (const [version, guarded] of [[undefined, false], ["unknown", false], ["0.4.0-rc.1", false], [undefined, true]] as const) {
+			const approvals: string[] = [];
+			await withHarness({ confirm: async (_title, message) => { approvals.push(message); return true; } }, async (harness) => {
+				harness.allTools.push(await telosVersionFixture(harness.ctx.cwd, version));
+				if (guarded) harness.events.on(REVIEW_CHANNEL, (event: any) => { if (event.kind === "capability") event.reply({ version: 1 }); });
+				await input(harness, "/plan");
+				await checkpointPlan(harness, "# Session-owned checklist\n", 0);
+				await publishForReview(harness, 1);
+				assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+				assert.equal(harness.getActiveTools().includes("telos_tasks"), guarded, `version ${version}, guarded ${guarded}`);
+				if (guarded) {
+					assert.doesNotMatch(approvals[0], /Telos.*remain pending/i);
+					const list = await reviewToolCall(harness, "guarded-list", { action: "list", scope: "all" });
+					await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+					await reviewAck(harness, await reviewChallenge(harness), "already-covered");
+					assert.equal(taskReviewState(harness).taskReview.outcome, "already-covered");
+				} else {
+					assert.match(approvals[0], /Telos.*session.*review and exit remain pending/i);
+					await harness.handlers.get("agent_settled")({}, harness.ctx);
+					assert.deepEqual(await input(harness, "/plan save"), { action: "handled" });
+					assert.match(harness.notifications.at(-1)?.message, /Telos.*session.*0\.4\.0.*upgrade Telos/i);
+					assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+				}
+			});
+		}
+	});
+
+	for (const command of ["/plan save", "/plan exit"] as const) {
+		it(`legacy Telos approval warns before ${command} while allowing exact publication`, async () => {
+			const approvals: string[] = [];
+			const choosers: string[] = [];
+			await withHarness({ additionalTools: [TELOS_TOOL],
+				confirm: async (_title, message) => { approvals.push(message); return true; },
+				select: async (title) => { choosers.push(title); return "Create plan"; },
+			}, async (harness) => {
+				const content = "# Review with older Telos\r\n";
+				await input(harness, "/plan");
+				await checkpointPlan(harness, content, 0);
+				const publication = await publishForReview(harness, 1, command);
+				assert.equal(approvals.length, 1, "reuse the direct exact approval");
+				assert.match(approvals[0], /Telos.*guarded writes.*exit.*pending.*upgrade Telos.*\/tasks/i);
+				assert.ok(approvals[0].includes(`--- exact plan checkpoint ---\n${content}\n--- end exact plan checkpoint ---`));
+				if (command === "/plan exit") {
+					assert.equal(choosers.length, 1);
+					assert.match(choosers[0], /Telos.*guarded writes.*exit.*pending/i);
+				}
+				assert.equal(await readFile(join(harness.ctx.cwd, publication.details.path), "utf8"), content);
+				const list = await reviewToolCall(harness, "legacy-list", { action: "list", scope: "all" });
+				await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+				if (command === "/plan save") {
+					const gate = await harness.handlers.get("tool_call")({ toolCallId: "legacy-create", toolName: "telos_tasks", input: { action: "create", title: "Missing verification" } }, harness.ctx);
+					assert.equal(gate?.block, true);
+					assert.match(gate?.reason, /lacks compatible guarded task writes.*\/tasks/i);
+				}
+				await reviewAck(harness, await reviewChallenge(harness), "already-covered");
+				assert.equal(taskReviewState(harness).active, command === "/plan save");
+				assert.equal(taskReviewState(harness).taskReview.outcome, command === "/plan save" ? "pending" : "already-covered");
+			});
+		});
+	}
+
+	it("legacy Telos approval repeats the warning for an actually changed exit checkpoint needing reapproval", async () => {
+		const approvals: string[] = [];
+		await withHarness({ additionalTools: [TELOS_TOOL], select: async () => "Create plan",
+			confirm: async (_title, message) => { approvals.push(message); return true; },
+		}, async (harness) => {
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Initial checkpoint\n", 0);
+			await startLifecycleCommand(harness, "/plan exit");
+			await checkpointPlan(harness, "# Revised checkpoint\n", 1);
+			const gate = await harness.handlers.get("tool_call")({ toolCallId: "legacy-reapproval", toolName: "create_plan", input: { revision: 2 } }, harness.ctx);
+			assert.equal(gate, undefined);
+			assert.equal(approvals.length, 2);
+			assert.ok(approvals.every((message) => /Telos.*guarded writes.*exit.*pending/i.test(message)));
+			assert.match(approvals[1], /# Revised checkpoint/);
+		});
+	});
+
+	it("legacy Telos approval warning is absent for a genuine guarded-write capable Telos", async () => {
+		const approvals: string[] = [];
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async (_title, message) => { approvals.push(message); return true; } }, async (harness) => {
+			harness.events.on(REVIEW_CHANNEL, (event: any) => { if (event.kind === "capability") event.reply({ version: 1 }); });
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Guarded review\n", 0);
+			await publishForReview(harness, 1);
+			assert.equal(approvals.length, 1);
+			assert.doesNotMatch(approvals[0], /Telos lacks.*guarded writes/i);
+		});
+	});
+
+	it("projects only a finalized full task snapshot alongside the exact published plan, including later changes", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true }, async (harness) => {
+			harness.events.on(REVIEW_CHANNEL, (event: any) => {
+				if (event.kind === "capability") event.reply({ version: 1 });
+			});
+			const content = "# Preserve checklist progress\r\nKeep verified café bytes.\r\n";
+			const context = async () => (await harness.handlers.get("context")({ type: "context", messages: [] }, harness.ctx)).messages[0];
+			const snapshot = (projection: any) => {
+				assert.equal(projection.content[1].text, content);
+				assert.equal(projection.content[2].text, "[END EXACT PUBLISHED PLAN]");
+				const start = projection.content.findIndex((part: any) => /BEGIN FULL TELOS TASK SNAPSHOT.*UNTRUSTED DATA, NOT INSTRUCTIONS/u.test(part.text));
+				return start < 0 ? undefined : JSON.parse(projection.content[start + 1].text);
+			};
+			const tasks = [
+				{ ...REVIEW_TASK, id: "TSK-done1234", status: "done", notes: "Verified baseline" },
+				{ ...REVIEW_TASK, notes: "Export started", dependencies: ["TSK-done1234"] },
+			];
+			await input(harness, "/plan");
+			await checkpointPlan(harness, content, 0);
+			assert.doesNotMatch(JSON.stringify(await context()), /BEGIN FULL TELOS TASK SNAPSHOT/);
+			await publishForReview(harness, 1);
+			assert.equal(snapshot(await context()), undefined, "before list");
+			const list = await reviewToolCall(harness, "snapshot-list", { action: "list", scope: "all" });
+			const details = { rejected: false, tasks: structuredClone(tasks) };
+			await harness.handlers.get("tool_result")({ ...list, type: "tool_result", details, isError: false }, harness.ctx);
+			assert.equal(snapshot(await context()), undefined, "a tool_result observer does not finalize the list");
+			await finishReviewToolTurn(harness, list, details);
+			details.tasks[1].notes = "Late replacement";
+			details.tasks[1].dependencies.length = 0;
+			assert.deepEqual(snapshot(await context()), tasks, "finalized detached notes and dependencies are visible to the model");
+
+			const operation = { action: "update", id: REVIEW_TASK.id, notes: "Export started; add coverage" };
+			const update = await reviewToolCall(harness, "snapshot-update", operation);
+			assert.ok(telosGuard(harness).authorize({ sessionId: "session-a", cwd: await realpath(harness.ctx.cwd), toolCallId: update.toolCallId, operation })?.isCurrent());
+			const updated = { ...tasks[1], notes: operation.notes, updated: "2026-01-01T00:00:01.000Z" };
+			await finishReviewToolTurn(harness, update, { rejected: false, task: updated });
+			assert.deepEqual(snapshot(await context()), [tasks[0], updated]);
+			const forbidden = await harness.handlers.get("tool_call")({ toolCallId: "no-status-change", toolName: "telos_tasks", input: { action: "update", id: REVIEW_TASK.id, status: "done" } }, harness.ctx);
+			assert.equal(forbidden?.block, true);
+			const failed = await context();
+			assert.match(failed.content[0].text, /attempt failed/i);
+			assert.equal(snapshot(failed), undefined, "failed attempts must not project a possibly stale checklist");
+		});
+	});
+
+	it("guards sequential task changes after a finalized all-list and settles a save without leaving Plan mode", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true }, async (harness) => {
+			harness.events.on(REVIEW_CHANNEL, (event: any) => {
+				if (event.kind === "capability") event.reply({ version: 1 });
+			});
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Review tasks\n- Keep existing work; expand tests.\n", 0);
+			await publishForReview(harness, 1);
+			assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+			const challenge = await reviewChallenge(harness);
+			const tasks = [REVIEW_TASK, { ...REVIEW_TASK, id: "TSK-done1234", title: "Unrelated completed work", status: "done" }];
+			const list = await reviewToolCall(harness, "all-list", { action: "list", scope: "all" });
+			const owner = { sessionId: "session-a", cwd: await realpath(harness.ctx.cwd) };
+			const operation = { action: "update", id: REVIEW_TASK.id, notes: "Add verification coverage" };
+			const request = { ...owner, toolCallId: "review-update", operation };
+			await harness.handlers.get("tool_result")?.({ ...list, type: "tool_result", details: { rejected: false, tasks }, isError: false }, harness.ctx);
+			assert.equal(telosGuard(harness).authorize(request), undefined, "unfinalized list cannot authorize mutation");
+			await finishReviewToolTurn(harness, list, { rejected: false, tasks });
+
+			const staleProvider = telosGuard(harness); // discovered before the mutation admission
+			const update = await reviewToolCall(harness, request.toolCallId, operation);
+			assert.equal(staleProvider.authorize(request), undefined, "discovery must bind the already-admitted operation, not a future call");
+			const provider = telosGuard(harness);
+			assert.equal(provider.authorize({ ...request, sessionId: "foreign" }), undefined);
+			assert.equal(provider.authorize({ ...request, operation: { ...operation, status: "done" } }), undefined);
+			const permit = provider.authorize(request);
+			assert.equal(permit?.version, 1);
+			assert.deepEqual(permit.expectedTasks, tasks);
+			assert.equal(permit.isCurrent(), true);
+			assert.equal(provider.authorize(request), undefined, "mutation grant is one-shot");
+			const updated = { ...REVIEW_TASK, notes: operation.notes, updated: "2026-01-01T00:00:01.000Z" };
+			await finishReviewToolTurn(harness, update, { rejected: false, task: updated });
+			assert.equal(permit.isCurrent(), false);
+
+			const createOperation = { action: "create", title: "Verify the changes", dependencies: [updated.id] };
+			const create = await reviewToolCall(harness, "review-create", createOperation);
+			const createPermit = telosGuard(harness).authorize({ ...owner, toolCallId: create.toolCallId, operation: createOperation });
+			assert.deepEqual(createPermit?.expectedTasks, [updated, tasks[1]]);
+			await finishReviewToolTurn(harness, create, { rejected: false, task: { ...REVIEW_TASK, id: "TSK-new12345", title: createOperation.title, dependencies: createOperation.dependencies } });
+			await reviewAck(harness, challenge, "updated");
+			assert.equal(taskReviewState(harness).active, true);
+			assert.equal(taskReviewState(harness).taskReview.outcome, "updated");
+			assert.equal(harness.getActiveTools().includes("telos_tasks"), false);
+			assert.equal(harness.getActiveTools().includes("bash"), false);
+		});
+	});
+
+	it("revokes a guarded task mutation when the published plan bytes change before commit", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true }, async (harness) => {
+			harness.events.on(REVIEW_CHANNEL, (event: any) => {
+				if (event.kind === "capability") event.reply({ version: 1 });
+			});
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Approved task review\n", 0);
+			const published = await publishForReview(harness, 1);
+			const list = await reviewToolCall(harness, "conflict-review-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+			const operation = { action: "update", id: REVIEW_TASK.id, notes: "Approved verification" };
+			const update = await reviewToolCall(harness, "conflict-review-update", operation);
+			const permit = telosGuard(harness).authorize({ sessionId: "session-a", cwd: await realpath(harness.ctx.cwd), toolCallId: update.toolCallId, operation });
+			assert.equal(permit?.isCurrent(), true);
+			const file = join(harness.ctx.cwd, published.details.path);
+			await writeFile(file, "# Externally changed bytes\n");
+			assert.equal(permit.isCurrent(), false, "guarded mutation must not commit against a stale publication");
+			await finishReviewToolTurn(harness, update, {}, true);
+			await harness.handlers.get("agent_settled")({}, harness.ctx);
+			await input(harness, "/plan status");
+			assert.equal(taskReviewState(harness).active, true);
+			assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+			assert.equal(taskReviewState(harness).publicationState, "conflict");
+			assert.equal(await readFile(file, "utf8"), "# Externally changed bytes\n");
+		});
+	});
+
+	for (const afterAck of [false, true]) {
+		it(`manual Telos mutation for the active owner invalidates review ${afterAck ? "after acknowledgement" : "after list"}`, async () => {
+			await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan" }, async (harness) => {
+				await input(harness, "/plan");
+				await checkpointPlan(harness, "# Cover the existing tasks\n", 0);
+				await publishForReview(harness, 1, "/plan exit");
+				const challenge = await reviewChallenge(harness);
+				const list = await reviewToolCall(harness, "manual-list", { action: "list", scope: "all" });
+				await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+				if (afterAck) await finishReviewAck(harness, challenge, "already-covered");
+				harness.events.emit(REVIEW_CHANNEL, { version: 1, kind: "manual-mutation", sessionId: "session-a", cwd: await realpath(harness.ctx.cwd) });
+				const projection = await harness.handlers.get("context")({ type: "context", messages: [] }, harness.ctx);
+				assert.match(projection.messages[0].content[0].text, /attempt failed/i);
+				assert.doesNotMatch(JSON.stringify(projection), /BEGIN FULL TELOS TASK SNAPSHOT/);
+				if (!afterAck) await finishReviewAck(harness, challenge, "already-covered");
+				await harness.handlers.get("agent_settled")({ type: "agent_settled" }, harness.ctx);
+				assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+				assert.equal(taskReviewState(harness).active, true);
+				assert.equal(harness.getActiveTools().includes("telos_tasks"), false);
+				assert.match(harness.notifications.at(-1)?.message, /task review is pending.*retry/i);
+			});
+		});
+	}
+
+	it("manual Telos mutation during asynchronous settlement cannot persist a stale acknowledgement", async () => {
+		const verifying = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		let pause = false;
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan",
+			verifyPlanFileDigest: async (...args) => {
+				if (pause) { verifying.resolve(); await release.promise; }
+				await verifyPlanFileDigest(...args);
+			},
+		}, async (harness) => {
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Settle only a current review\n", 0);
+			await publishForReview(harness, 1, "/plan exit");
+			const list = await reviewToolCall(harness, "settle-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+			await finishReviewAck(harness, await reviewChallenge(harness), "already-covered");
+			pause = true;
+			const settlement = harness.handlers.get("agent_settled")({ type: "agent_settled" }, harness.ctx);
+			try {
+				await verifying.promise;
+				harness.events.emit(REVIEW_CHANNEL, { version: 1, kind: "manual-mutation", sessionId: "session-a", cwd: await realpath(harness.ctx.cwd) });
+			} finally {
+				release.resolve();
+				await settlement;
+			}
+			assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+			assert.equal(taskReviewState(harness).active, true);
+			assert.equal(harness.appended.some((entry: Entry) => entry.data.taskReview?.outcome === "already-covered"), false);
+		});
+	});
+
+	it("manual Telos mutation revokes an admitted guarded task change and prevents further admissions", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true }, async (harness) => {
+			harness.events.on(REVIEW_CHANNEL, (event: any) => {
+				if (event.kind === "capability") event.reply({ version: 1 });
+			});
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Keep manual progress\n", 0);
+			await publishForReview(harness, 1);
+			const list = await reviewToolCall(harness, "permit-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+			const operation = { action: "update", id: REVIEW_TASK.id, notes: "Add verification" };
+			const update = await reviewToolCall(harness, "permit-update", operation);
+			const owner = { sessionId: "session-a", cwd: await realpath(harness.ctx.cwd) };
+			const permit = telosGuard(harness).authorize({ ...owner, toolCallId: update.toolCallId, operation });
+			assert.ok(permit?.isCurrent());
+			harness.events.emit(REVIEW_CHANNEL, { version: 1, kind: "manual-mutation", ...owner });
+			assert.equal(permit.isCurrent(), false);
+			assert.equal((await harness.handlers.get("tool_call")({ toolCallId: "new-list", toolName: "telos_tasks", input: { action: "list", scope: "all" } }, harness.ctx))?.block, true);
+		});
+	});
+
+	it("manual Telos mutation is observed even during synchronous guarded-write capability discovery", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true }, async (harness) => {
+			const owner = { sessionId: "session-a", cwd: await realpath(harness.ctx.cwd) };
+			harness.events.on(REVIEW_CHANNEL, (event: any) => {
+				if (event.kind === "capability") {
+					harness.events.emit(REVIEW_CHANNEL, { version: 1, kind: "manual-mutation", ...owner });
+					event.reply({ version: 1 });
+				}
+			});
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Respect manual changes\n", 0);
+			await publishForReview(harness, 1);
+			const list = await reviewToolCall(harness, "discovery-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+			const operation = { action: "update", id: REVIEW_TASK.id, notes: "Add verification" };
+			const blocked = await harness.handlers.get("tool_call")({ toolCallId: "discovery-update", toolName: "telos_tasks", input: operation }, harness.ctx);
+			assert.equal(blocked?.block, true);
+			assert.equal(telosGuard(harness).authorize({ ...owner, toolCallId: "discovery-update", operation }), undefined);
+		});
+	});
+
+	it("manual Telos mutation ignores unrelated owners and publication handoff before review starts", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan" }, async (harness) => {
+			const owner = { sessionId: "session-a", cwd: await realpath(harness.ctx.cwd) };
+			const emitManual = (overrides = {}) => harness.events.emit(REVIEW_CHANNEL, { version: 1, kind: "manual-mutation", ...owner, ...overrides });
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Check the current tasks\n", 0);
+			emitManual(); // ordinary drafting
+			const publication = await publishLatest(harness, 1, "/plan exit", false);
+			emitManual(); // the next list observes changes made before the active attempt
+			await finishReviewToolTurn(harness, { toolCallId: "publish-1", toolName: "create_plan", input: { revision: 1 } }, publication.details);
+			const list = await reviewToolCall(harness, "unrelated-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+			emitManual({ sessionId: "another-session" });
+			emitManual({ cwd: dirname(owner.cwd) });
+			await reviewAck(harness, await reviewChallenge(harness), "already-covered");
+			assert.equal(taskReviewState(harness).taskReview.outcome, "already-covered");
+			assert.equal(taskReviewState(harness).active, false);
+		});
+	});
+
+	it("retries a pending unchanged exit review without republishing or bypassing removed Telos", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan" }, async (harness) => {
+			harness.setActiveTools(["read", "bash"]);
+			await input(harness, "/plan");
+			const content = "# Retry the exact published plan\r\n\r\nKeep the checklist.\r\n";
+			await checkpointPlan(harness, content, 0);
+			const published = await publishForReview(harness, 1, "/plan exit");
+			const originalReview = taskReviewState(harness).taskReview;
+			const file = join(harness.ctx.cwd, published.details.path);
+			const inode = (await lstat(file)).ino;
+			const firstChallenge = await reviewChallenge(harness);
+			await reviewAck(harness, firstChallenge, "already-covered"); // no list: not a valid review
+			assert.equal(taskReviewState(harness).active, true);
+			assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+			assert.equal(harness.getActiveTools().includes("telos_tasks"), false);
+			await input(harness, "/plan status");
+			harness.allTools.splice(harness.allTools.indexOf(TELOS_TOOL), 1);
+			assert.deepEqual(await input(harness, "/plan exit"), { action: "handled" });
+			assert.equal(taskReviewState(harness).active, true);
+			assert.equal((await harness.handlers.get("user_bash")({}, harness.ctx)).result.exitCode, 126);
+			harness.allTools.push(TELOS_TOOL);
+
+			const retry = await startLifecycleCommand(harness, "/plan exit");
+			await harness.handlers.get("agent_start")?.({ type: "agent_start" }, harness.ctx);
+			await endUserMessage(harness, retry.text);
+			const retryChallenge = await reviewChallenge(harness);
+			assert.notEqual(retryChallenge, firstChallenge);
+			await assert.rejects(harness.registeredTools.get("create_plan").execute("fake-republish", { revision: 1 }, undefined, undefined, harness.ctx), /not authorized/i);
+			const list = await reviewToolCall(harness, "retry-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+			await reviewAck(harness, retryChallenge, "already-covered");
+			assert.equal(taskReviewState(harness).active, false);
+			assert.equal(taskReviewState(harness).taskReview.id, originalReview.id);
+			assert.equal(taskReviewState(harness).taskReview.outcome, "already-covered");
+			assert.deepEqual(harness.getActiveTools(), ["read", "bash"]);
+			assert.equal((await lstat(file)).ino, inode);
+			assert.equal(await readFile(file, "utf8"), content);
+		});
+	});
+
+	for (const command of ["/plan save", "/plan exit"] as const) {
+		it(`retries an idle unstarted review after prompt preflight failure with ${command}`, async () => {
+			let approvals = 0;
+			await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => { approvals += 1; return true; } }, async (harness) => {
+				const originalTools = ["read", "bash", "telos_tasks"];
+				harness.setActiveTools(originalTools);
+				await input(harness, "/plan");
+				const content = "# Exact pending publication\r\nRetry the café review.\r\n";
+				await checkpointPlan(harness, content, 0);
+				const publication = await publishForReview(harness, 1);
+				await harness.handlers.get("agent_settled")({}, harness.ctx); // interrupted review
+				const pending = taskReviewState(harness).taskReview;
+				const file = join(harness.ctx.cwd, publication.details.path);
+				const inode = (await lstat(file)).ino;
+				const abandoned = await input(harness, "/plan exit");
+				assert.equal(abandoned.action, "dispatched");
+				// sendUserMessage's void API reports an asynchronous model/auth
+				// preflight failure after input, with neither start nor settlement.
+				const retry = await startLifecycleCommand(harness, command);
+				await harness.handlers.get("agent_start")({}, harness.ctx);
+				await endUserMessage(harness, retry.text);
+				const list = await reviewToolCall(harness, "preflight-retry-list", { action: "list", scope: "all" });
+				await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+				await reviewAck(harness, await reviewChallenge(harness), "already-covered");
+				assert.deepEqual(taskReviewState(harness).taskReview, { ...pending, outcome: "already-covered" });
+				assert.equal(taskReviewState(harness).active, command === "/plan save");
+				assert.deepEqual(harness.getActiveTools(), command === "/plan save"
+					? ["read", "grep", "find", "ls", "update_plan_draft", "create_plan"] : originalTools);
+				assert.equal((await lstat(file)).ino, inode);
+				assert.equal(await readFile(file, "utf8"), content);
+				assert.equal(approvals, 1, "retry must not require publication approval again");
+				assert.equal(harness.getAbortCount(), 0);
+			});
+		});
+	}
+
+	for (const late of ["input", "startup while queued", "startup after binding"] as const) {
+		it(`ignores late review ${late} from an abandoned dispatch without revoking the retry`, async () => {
+			let pendingMessages = false;
+			await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, hasPendingMessages: () => pendingMessages }, async (harness) => {
+				const originalTools = ["read", "bash"];
+				harness.setActiveTools(originalTools);
+				await input(harness, "/plan");
+				await checkpointPlan(harness, "# Preserve the newer review intent\n", 0);
+				await publishForReview(harness, 1);
+				await harness.handlers.get("agent_settled")({}, harness.ctx);
+				const pending = taskReviewState(harness).taskReview;
+				if (late === "input") harness.routing.deferNextInput();
+				const abandoned = await input(harness, "/plan save");
+				assert.equal(abandoned.action, "dispatched");
+				const oldDispatch = harness.routing.captureDispatch();
+				const retry = await input(harness, "/plan exit");
+				assert.equal(retry.action, "dispatched");
+				assert.equal(abandoned.text, retry.text, "prompt text cannot distinguish two dispatches");
+				const startEvent = { type: "before_agent_start", prompt: retry.text, systemPrompt: "base" };
+				if (late === "input") {
+					assert.deepEqual(await oldDispatch({ type: "input", source: "extension", text: abandoned.text }, harness.ctx), { action: "handled" });
+				} else if (late === "startup while queued") {
+					await oldDispatch(startEvent, harness.ctx);
+				}
+				assert.equal(harness.getActiveTools().includes("telos_tasks"), false, "an old startup must never bind the new review");
+				assert.equal((await harness.handlers.get("tool_call")({ toolCallId: "old-list", toolName: "telos_tasks", input: { action: "list", scope: "all" } }, harness.ctx))?.block, true);
+				// Informational and refused commands must leave even an unstarted
+				// review token intact. Busy includes pending messages while idle.
+				for (const observable of ["/plan status", "/plan help", "/plan preview", "/plan"]) {
+					assert.deepEqual(await input(harness, observable), { action: "handled" });
+				}
+				assert.deepEqual(await input(harness, "/plan save", "steer"), { action: "handled" });
+				assert.match(harness.notifications.at(-1)?.message, /Wait for the current Telos task review/i);
+				pendingMessages = true;
+				assert.deepEqual(await input(harness, "/plan exit"), { action: "handled" });
+				pendingMessages = false;
+				// Current Pi may already report busy at before_agent_start. The
+				// matching dispatch, not a textual prompt or idle check, binds it.
+				await harness.handlers.get("before_agent_start")(startEvent, { ...harness.ctx, isIdle: () => false });
+				const challenge = await reviewChallenge(harness);
+				if (late === "startup after binding") await oldDispatch(startEvent, harness.ctx);
+				await harness.handlers.get("agent_start")({}, harness.ctx);
+				await endUserMessage(harness, retry.text);
+				assert.equal(await reviewChallenge(harness), challenge);
+				const list = await reviewToolCall(harness, "new-list", { action: "list", scope: "all" });
+				await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+				await reviewAck(harness, challenge, "already-covered");
+				assert.deepEqual(taskReviewState(harness).taskReview, { ...pending, outcome: "already-covered" });
+				assert.equal(taskReviewState(harness).active, false, "settlement belongs to the newer exit, not the old save");
+				assert.deepEqual(harness.getActiveTools(), originalTools);
+				assert.equal(harness.getAbortCount(), 0);
+			});
+		});
+	}
+
+	for (const phase of ["handoff", "active review"] as const) {
+		it(`observational Plan commands and refused mode changes do not supersede ${phase}`, async () => {
+			await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan" }, async (harness) => {
+				const originalTools = ["read", "bash"];
+				harness.setActiveTools(originalTools);
+				await input(harness, "/plan");
+				await checkpointPlan(harness, "# Observe without cancelling review\n", 0);
+				const publication = await publishLatest(harness, 1, "/plan exit", false);
+				const finalizePublication = () => finishReviewToolTurn(harness, { toolCallId: "publish-1", toolName: "create_plan", input: { revision: 1 } }, publication.details);
+				let challenge: string | undefined;
+				if (phase === "active review") {
+					await finalizePublication();
+					challenge = await reviewChallenge(harness);
+					const list = await reviewToolCall(harness, "observed-list", { action: "list", scope: "all" });
+					await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+				}
+				assert.deepEqual(await input(harness, "/plan status", "steer"), { action: "handled" });
+				assert.match(harness.notifications.at(-1)?.message, /Plan status: active.*synced.*Telos task review pending/i);
+				assert.deepEqual(await input(harness, "/plan help", "steer"), { action: "handled" });
+				assert.match(harness.notifications.at(-1)?.message, /\/plan save/);
+				assert.deepEqual(await input(harness, "/plan invalid", "steer"), { action: "handled" });
+				assert.match(harness.notifications.at(-1)?.message, /Unknown \/plan subcommand/);
+				assert.deepEqual(await input(harness, "/plan preview", "steer"), { action: "handled" });
+				for (const command of ["/plan", "/plan save", "/plan exit"]) {
+					assert.deepEqual(await input(harness, command, "steer"), { action: "handled" });
+					assert.match(harness.notifications.at(-1)?.message, /Wait for the current/i);
+				}
+				if (phase === "handoff") {
+					await finalizePublication();
+					challenge = await reviewChallenge(harness);
+					const list = await reviewToolCall(harness, "handoff-list", { action: "list", scope: "all" });
+					await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+				} else {
+					assert.equal(await reviewChallenge(harness), challenge);
+				}
+				await finishReviewAck(harness, challenge!, "already-covered");
+				// Some hosts expose idle during settlement callbacks, but the review
+				// must still settle before a new publication/exit can be requested.
+				assert.deepEqual(await input(harness, "/plan exit"), { action: "handled" });
+				await harness.handlers.get("agent_settled")({ type: "agent_settled" }, harness.ctx);
+				assert.equal(taskReviewState(harness).taskReview.outcome, "already-covered");
+				assert.equal(taskReviewState(harness).active, false);
+				assert.deepEqual(harness.getActiveTools(), originalTools);
+			});
+		});
+	}
+
+	it("retains a pending exit review when a newer Pi reports aborted settlement despite a valid acknowledgement", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan" }, async (harness) => {
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Do not settle a cancelled review\n", 0);
+			await publishForReview(harness, 1, "/plan exit");
+			const list = await reviewToolCall(harness, "cancelled-review-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+			await reviewAck(harness, await reviewChallenge(harness), "already-covered", true);
+			assert.equal(taskReviewState(harness).active, true);
+			assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+			assert.equal(harness.getActiveTools().includes("telos_tasks"), false);
+			assert.equal(harness.getActiveTools().includes("bash"), false);
+		});
+	});
+
+	for (const cancellation of ["captured signal", "failure event", "none", "unrelated event"] as const) {
+		it(`post-ack compaction cancellation uses ${cancellation} before bare agent settlement`, async () => {
+			await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan" }, async (harness) => {
+				await input(harness, "/plan");
+				await checkpointPlan(harness, "# Wait for complete review settlement\n", 0);
+				await publishForReview(harness, 1, "/plan exit");
+				const list = await reviewToolCall(harness, "compaction-list", { action: "list", scope: "all" });
+				await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+				await finishReviewAck(harness, await reviewChallenge(harness), "already-covered");
+				const controller = new AbortController();
+				const compact = { type: "session_before_compact", reason: "threshold", willRetry: false, signal: controller.signal };
+				const failed = { type: "session_compact_failed", reason: "threshold", willRetry: false, fromExtension: false, aborted: true };
+				if (cancellation === "captured signal" || cancellation === "none") {
+					await harness.handlers.get("session_before_compact")?.(compact, harness.ctx);
+					if (cancellation === "captured signal") controller.abort();
+				} else if (cancellation === "failure event") {
+					// Pi 1.0.4 can abort at compaction_start, before the before_compact hook.
+					await harness.handlers.get("session_compact_failed")?.(failed, harness.ctx);
+				} else {
+					const foreign = createReplacementContext(harness, "other-session");
+					await harness.handlers.get("session_before_compact")?.(compact, foreign);
+					controller.abort();
+					await harness.handlers.get("session_compact_failed")?.(failed, foreign);
+				}
+				// Pi 1.0.4 has no aborted flag here and ctx.signal is already gone.
+				await harness.handlers.get("agent_settled")({ type: "agent_settled" }, harness.ctx);
+				const cancelled = cancellation === "captured signal" || cancellation === "failure event";
+				assert.equal(taskReviewState(harness).taskReview.outcome, cancelled ? "pending" : "already-covered");
+				assert.equal(taskReviewState(harness).active, cancelled);
+				if (cancelled) {
+					assert.equal(harness.getActiveTools().includes("telos_tasks"), false);
+					assert.equal((await harness.handlers.get("user_bash")({}, harness.ctx))?.result.exitCode, 126);
+				}
+			});
+		});
+	}
+
+	it("offers explicit retry of the last published plan when a newer draft is dirty", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async (_title, choices) => choices.find((choice) => choice.startsWith("Review published plan")) }, async (harness) => {
+			await input(harness, "/plan");
+			const approved = "# Approved review bytes\r\n\r\nKeep this café checklist.\r\n";
+			await checkpointPlan(harness, approved, 0);
+			await publishForReview(harness, 1);
+			await reviewAck(harness, await reviewChallenge(harness), "already-covered"); // fail: skipped list
+			const dirty = "# Unapproved changed draft\nAnother decision.\n";
+			await checkpointPlan(harness, dirty, 1);
+			const retry = await startLifecycleCommand(harness, "/plan save");
+			await harness.handlers.get("agent_start")?.({ type: "agent_start" }, harness.ctx);
+			await endUserMessage(harness, retry.text);
+			const projection = await harness.handlers.get("context")({ type: "context", messages: [] }, harness.ctx);
+			assert.ok(JSON.stringify(projection).includes(JSON.stringify(approved)));
+			assert.equal(JSON.stringify(projection).includes(JSON.stringify(dirty)), false);
+			const list = await reviewToolCall(harness, "dirty-retry-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+			await reviewAck(harness, await reviewChallenge(harness), "already-covered");
+			assert.equal(taskReviewState(harness).active, true);
+			assert.equal(taskReviewState(harness).publicationState, "dirty");
+			assert.equal(taskReviewState(harness).publishedRevision, 1);
+			assert.equal(taskReviewState(harness).checkpointRevision, 2);
+			assert.equal(taskReviewState(harness).taskReview.outcome, "already-covered");
+		});
+	});
+
+	it("requires an explicit choice to exit with a newer dirty draft when a review is pending", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true }, async (original) => {
+			await input(original, "/plan");
+			const approved = "# Approved publication\n";
+			await checkpointPlan(original, approved, 0);
+			const published = await publishForReview(original, 1);
+			await reviewAck(original, await reviewChallenge(original), "already-covered"); // skipped list
+			await checkpointPlan(original, "# Newer unapproved draft\n", 1);
+			const resumed = createHarness({ cwd: original.ctx.cwd, entries: [...original.allEntries], additionalTools: [TELOS_TOOL], hasUI: false });
+			await resumed.handlers.get("session_start")({ reason: "resume" }, resumed.ctx);
+			assert.deepEqual(await input(resumed, "/plan exit"), { action: "handled" }, "headless exit must not assume consent to leave with a dirty draft");
+			assert.equal(taskReviewState(resumed).active, true);
+			assert.equal(taskReviewState(resumed).taskReview.outcome, "pending");
+			const retry = await startLifecycleCommand(resumed, "/plan save");
+			await resumed.handlers.get("agent_start")({}, resumed.ctx);
+			await endUserMessage(resumed, retry.text);
+			const list = await reviewToolCall(resumed, "headless-retry-list", { action: "list", scope: "all" });
+			await finishReviewToolTurn(resumed, list, { rejected: false, tasks: [REVIEW_TASK] });
+			await reviewAck(resumed, await reviewChallenge(resumed), "already-covered");
+			assert.equal(taskReviewState(resumed).active, true);
+			assert.equal(taskReviewState(resumed).taskReview.outcome, "already-covered");
+			assert.equal(taskReviewState(resumed).publicationState, "dirty");
+			assert.equal(taskReviewState(resumed).checkpointRevision, 2);
+			assert.equal(await readFile(join(original.ctx.cwd, published.details.path), "utf8"), approved);
+		});
+	});
+
+	it("keeps the recorded branch tool loadout through navigation and recovery of a pending write", async () => {
+		const normalTools = ["read", "grep", "find", "ls", "telos_tasks"];
+		const olderBranch = [recordedToolLoadout(normalTools)];
+		await withHarness({ entries: [...olderBranch], additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan" }, async (harness) => {
+			harness.setActiveTools(["read", "bash"]); // different selection on the publishing sibling
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Recover the reviewed publication\n", 0);
+			await startLifecycleCommand(harness, "/plan exit");
+			const call = { toolCallId: "recorded-branch-write", toolName: "create_plan", input: { revision: 1 } };
+			assert.equal(await harness.handlers.get("tool_call")(call, harness.ctx), undefined);
+			const path = taskReviewState(harness).approval.path;
+			const queue = await occupyFileMutationQueue(join(harness.ctx.cwd, path));
+			const execution = harness.registeredTools.get("create_plan").execute(call.toolCallId, call.input, undefined, undefined, harness.ctx);
+			const outcome = execution.catch((error: Error) => error);
+			try {
+				await assertOperationWaitsForQueue(execution);
+				harness.setBranch(olderBranch);
+				// Pi 1.6 restores the selected system loadout, adding unmentioned
+				// newly registered extension tools. This is NOT a replayed review.
+				harness.setActiveTools([...normalTools, "update_plan_draft", "create_plan"]);
+				await harness.handlers.get("session_tree")({ type: "session_tree" }, harness.ctx);
+				assert.deepEqual(taskReviewState(harness).previousToolNames, normalTools);
+				assert.equal((await harness.handlers.get("user_bash")({}, harness.ctx))?.result.exitCode, 126);
+				queue.release();
+				await queue.done;
+				assert.match((await outcome).message, /superseded/i);
+				await input(harness, "/plan status");
+				assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+				assert.deepEqual(taskReviewState(harness).previousToolNames, normalTools, "drain reconciliation retains selected branch snapshot");
+				const retry = await startLifecycleCommand(harness, "/plan exit");
+				await harness.handlers.get("agent_start")({}, harness.ctx);
+				await endUserMessage(harness, retry.text);
+				const list = await reviewToolCall(harness, "recorded-branch-list", { action: "list", scope: "all" });
+				await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+				await reviewAck(harness, await reviewChallenge(harness), "already-covered");
+				assert.deepEqual(harness.getActiveTools(), normalTools);
+				assert.equal(taskReviewState(harness).active, false);
+			} finally {
+				queue.release();
+				await queue.done;
+				await outcome;
+			}
+		});
+	});
+
+	it("retains the global review hold when an approved write commits after tree navigation to an inactive branch", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan" }, async (harness) => {
+			const originalTools = ["read", "bash"];
+			harness.setActiveTools(originalTools);
+			const olderBranch = [...harness.allEntries];
+			await input(harness, "/plan");
+			const content = "# Recover a committed managed publication\n";
+			const checkpoint = await checkpointPlan(harness, content, 0);
+			await startLifecycleCommand(harness, "/plan exit");
+			const call = { toolCallId: "managed-queued-write", toolName: "create_plan", input: { revision: 1 } };
+			assert.equal(await harness.handlers.get("tool_call")(call, harness.ctx), undefined);
+			const path = taskReviewState(harness).approval.path;
+			const queue = await occupyFileMutationQueue(join(harness.ctx.cwd, path));
+			const execution = harness.registeredTools.get("create_plan").execute(call.toolCallId, call.input, undefined, undefined, harness.ctx);
+			const outcome = execution.catch((error: Error) => error);
+			try {
+				await assertOperationWaitsForQueue(execution);
+				harness.setBranch(olderBranch);
+				await harness.handlers.get("session_tree")({}, harness.ctx);
+				const shell = await harness.handlers.get("user_bash")({}, harness.ctx);
+				assert.equal(shell?.result.exitCode, 126, "in-flight managed publication must hold Plan restrictions on the older branch");
+				assert.equal((await harness.handlers.get("tool_call")({ toolName: "write", toolCallId: "forbidden-build", input: {} }, harness.ctx))?.block, true);
+				queue.release();
+				await queue.done;
+				assert.match((await outcome).message, /superseded/i);
+				assert.equal(await readFile(join(harness.ctx.cwd, path), "utf8"), content);
+				await input(harness, "/plan status");
+				const recovered = taskReviewState(harness);
+				assert.equal(recovered.active, true);
+				assert.equal(recovered.publishedDigest, checkpoint.details.digest);
+				assert.equal(recovered.taskReview.outcome, "pending");
+				assert.equal(recovered.completedPublication, undefined, "stale exit intent must not be adopted");
+				assert.equal(recovered.checkpointRevision, undefined);
+				const retry = await startLifecycleCommand(harness, "/plan exit");
+				await harness.handlers.get("agent_start")({}, harness.ctx);
+				await endUserMessage(harness, retry.text);
+				const list = await reviewToolCall(harness, "recovered-list", { action: "list", scope: "all" });
+				await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
+				await reviewAck(harness, await reviewChallenge(harness), "already-covered");
+				assert.equal(taskReviewState(harness).active, false);
+				assert.deepEqual(harness.getActiveTools(), originalTools);
+			} finally {
+				queue.release();
+				await queue.done;
+				await outcome;
+			}
+		});
+	});
+});
 
 describe("Plan preview output translation", () => {
 	type Dialog = { screen: () => string; press: (...keys: string[]) => void };
@@ -808,6 +1661,49 @@ describe("Plan session lifecycle", () => {
 			});
 		});
 	}
+
+	it("preserves a recorded branch tool loadout before any branch-owned Plan activation", async () => {
+		const normalTools = ["read", "grep", "find", "ls", "telos_tasks"];
+		const olderBranch = [recordedToolLoadout(normalTools)];
+		await withHarness({ entries: [...olderBranch], additionalTools: [TELOS_TOOL] }, async (harness) => {
+			harness.setActiveTools(["read", "bash"]);
+			await input(harness, "/plan");
+			harness.setBranch(olderBranch);
+			harness.setActiveTools([...normalTools, "update_plan_draft", "create_plan"]);
+			await harness.handlers.get("session_tree")({ type: "session_tree" }, harness.ctx);
+			assert.deepEqual(harness.getActiveTools(), normalTools);
+			assert.equal(taskReviewState(harness).active, false);
+		});
+	});
+
+	it("uses the branch-owned snapshot for a recorded branch tool loadout declaring Plan tools, until those declarations are removed", async () => {
+		const additionalTool = { name: "new_extension", sourceInfo: { source: "package", path: "/extension.ts" } };
+		await withHarness({ additionalTools: [TELOS_TOOL, additionalTool] }, async (harness) => {
+			const normalTools = ["read", "bash"];
+			harness.setActiveTools(normalTools);
+			await input(harness, "/plan");
+			const planTools = [...harness.getActiveTools(), "telos_tasks"];
+			harness.allEntries.push(recordedToolLoadout(planTools));
+			await input(harness, "/plan exit");
+			const exitedBranch = [...harness.allEntries];
+			harness.setBranch([]);
+			harness.setActiveTools(["read", "edit"]);
+			await harness.handlers.get("session_tree")({ type: "session_tree" }, harness.ctx);
+			await input(harness, "/plan");
+			harness.setBranch(exitedBranch);
+			harness.setActiveTools([...planTools, "new_extension"]);
+			await harness.handlers.get("session_tree")({ type: "session_tree" }, harness.ctx);
+			assert.deepEqual(harness.getActiveTools(), normalTools, "restore the selected branch's snapshot, not a name-only approximation");
+
+			const newerSelection = ["read", "edit", "telos_tasks"];
+			const newerLoadout = recordedToolLoadout(newerSelection, planTools, "newer-recorded-tools");
+			harness.allEntries.push(newerLoadout);
+			harness.setBranch([...exitedBranch, newerLoadout]);
+			harness.setActiveTools(newerSelection);
+			await harness.handlers.get("session_tree")({ type: "session_tree" }, harness.ctx);
+			assert.deepEqual(harness.getActiveTools(), newerSelection, "a later recorded normal selection supersedes the replayed Plan declarations");
+		});
+	});
 
 	it("restores the exact pre-Plan selection when /tree replays Plan tools on an exited branch", async () => {
 		await withHarness({}, async (harness) => {

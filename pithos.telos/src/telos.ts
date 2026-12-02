@@ -2,12 +2,13 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { formatArtifactList } from "./artifact";
+import { formatArtifactList, isMutatingOperation } from "./artifact";
 import { captureTaskSession, loadSessionTasks, runSessionOperation, releaseSessionTasks, EPHEMERAL_NOTICE, type TaskSession } from "./session-store";
 import { parseTasksCommand, TASKS_HELP } from "./commands";
 import { discoverCleanupCandidates, deleteCleanupCandidates, discardCleanupCandidates } from "./cleanup";
 import { activeTaskListText, showTaskList, taskFooterText } from "./ui";
 import { createPithosLogger, errorMetadata } from "./logging";
+import { notifyPlanReviewManualMutation, registerPlanReviewCapability, requestPlanReviewPermit, type PlanReviewPermit } from "./plan-review.ts";
 import {
 	TASK_PRIORITIES,
 	TASK_STATUSES,
@@ -48,6 +49,7 @@ type TaskToolParams = {
 export default function telos(pi: ExtensionAPI) {
 	const log = createPithosLogger();
 	log.info("extension.register");
+	const unsubscribePlanReview = registerPlanReviewCapability(pi.events);
 	const openViews = new Set<() => void>();
 	let updateFooter: ((tasks: Task[]) => void) | undefined;
 	pi.on("session_start", async (_event, ctx) => {
@@ -66,6 +68,7 @@ export default function telos(pi: ExtensionAPI) {
 		}
 	});
 	pi.on("session_shutdown", async (event, ctx) => {
+		unsubscribePlanReview?.();
 		updateFooter?.([]);
 		updateFooter = undefined;
 		for (const close of openViews) close();
@@ -89,12 +92,14 @@ export default function telos(pi: ExtensionAPI) {
 			const operation = operationFromToolParams(params as TaskToolParams);
 			log.info("tool.telos_tasks.start", { toolCallId, action: operation.action, id: "id" in operation ? operation.id : undefined });
 			try {
-			const result = await runOperation(captureTaskSession(ctx), operation, updateFooter);
-			log.info("tool.telos_tasks.complete", { toolCallId, durationMs: Date.now() - started, action: operation.action, rejected: result.rejected });
-			return {
-				content: [{ type: "text", text: result.text }],
-				details: summarizeResult(result),
-			};
+				const session = captureTaskSession(ctx);
+				const permit = requestPlanReviewPermit(pi.events, toolCallId, session, operation, _signal);
+				const result = await runOperation(session, operation, updateFooter, permit);
+				log.info("tool.telos_tasks.complete", { toolCallId, durationMs: Date.now() - started, action: operation.action, rejected: result.rejected });
+				return {
+					content: [{ type: "text", text: result.text }],
+					details: summarizeResult(result),
+				};
 			} catch (error) {
 				log.error("tool.telos_tasks.error", { toolCallId, durationMs: Date.now() - started, action: operation.action, error: errorMetadata(error) });
 				throw error;
@@ -132,7 +137,9 @@ export default function telos(pi: ExtensionAPI) {
 					return emitText(ctx, await activeTaskListText(session));
 				}
 				if (parsed.type === "cleanup") return await cleanupTasks(ctx);
-				const result = await runOperation(captureTaskSession(ctx), parsed.operation, updateFooter);
+				const session = captureTaskSession(ctx);
+				if (isMutatingOperation(parsed.operation)) notifyPlanReviewManualMutation(pi.events, session);
+				const result = await runOperation(session, parsed.operation, updateFooter);
 				log.info("command.tasks.complete", { sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.(), durationMs: Date.now() - started, action: parsed.operation.action, rejected: result.rejected });
 				return emitText(ctx, result.text, result.rejected ? "warning" : "info");
 			} catch (error) {
@@ -162,8 +169,8 @@ async function cleanupTasks(ctx: ExtensionCommandContext): Promise<string> {
 	}
 }
 
-async function runOperation(session: TaskSession, operation: TaskOperation, updateFooter?: (tasks: Task[]) => void): Promise<TaskOperationResult> {
-	const result = await runSessionOperation(session, operation);
+async function runOperation(session: TaskSession, operation: TaskOperation, updateFooter?: (tasks: Task[]) => void, permit?: PlanReviewPermit): Promise<TaskOperationResult> {
+	const result = await runSessionOperation(session, operation, permit);
 	updateFooter?.(result.artifact.tasks);
 	return session.ephemeral ? { ...result, text: `${result.text}\n\n${EPHEMERAL_NOTICE}` } : result;
 }
