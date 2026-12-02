@@ -13,6 +13,8 @@ import { completePlanSessionName, selectPlanSessionNameModel, createPlanSessionN
 // [x] Preserve names on all failures; cancel/discard rename, timeout, switch, shutdown.
 // [x] Publication only starts on first success; results/updates/recovery never replay names.
 // [x] Preserve a rename-away/back appended before delayed metadata events reach cancellation.
+// [x] Apply a descriptive published title locally when the scope has no eligible model.
+// [x] Leave generic, unsafe, or incomplete titles alone.
 const model = {
 	provider: "test", id: "cheap", reasoning: false, input: ["text"], maxTokens: 128,
 	cost: { input: 1, output: 1 },
@@ -93,7 +95,7 @@ function namingHarness(transport: PlanNameCompletionTransport) {
 	};
 	const ctx = {
 		sessionManager: { getSessionId: () => sessionId, getEntries: () => sessionManager.getEntries() },
-		scopedModels: [],
+		scopedModels: [] as { model: typeof model }[],
 		modelRegistry: {
 			getAvailable: () => [model],
 			getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "secret" }),
@@ -106,15 +108,89 @@ function namingHarness(transport: PlanNameCompletionTransport) {
 	};
 }
 
-it("starts a nonblocking one-shot request and applies its inferred name exactly once", async () => {
+it("names a reasoning-only scope from its published title without making a model request", async () => {
+	const codex = { ...model, provider: "openai-codex", id: "gpt-6.2-sol", reasoning: true, thinkingLevelMap: { off: null, minimal: "low" } };
+	const reasoning = [
+		{ ...codex, provider: "openai", id: "gpt-6-luna", thinkingLevelMap: { off: "none" } },
+		codex,
+		{ ...codex, id: "gpt-6.2-astra" },
+	];
+	let authCalls = 0;
+	let modelCalls = 0;
+	const harness = namingHarness(async () => {
+		modelCalls += 1;
+		return { stopReason: "stop", content: [{ type: "text", text: "unexpected-model-name" }] };
+	});
+	harness.ctx.scopedModels = reasoning.map((model) => ({ model }));
+	harness.ctx.modelRegistry.getAvailable = () => [model, ...reasoning];
+	harness.ctx.modelRegistry.getApiKeyAndHeaders = async () => {
+		authCalls += 1;
+		return { ok: true, apiKey: "test-key" };
+	};
+	harness.naming.start(harness.ctx as never, "\r\n# Plan: Fix CRLF translation, preview test portability, and the troubleshooting runbook\r\n\r\n## Goal\r\nMore details.");
+	assert.equal(harness.getName(), "neon-pager-reboot", "the local fallback must also defer the rename");
+	await flush();
+	assert.deepEqual(harness.changes, ["fix-crlf-translation-preview-test-portability"]);
+	harness.naming.start(harness.ctx as never, "# Plan: Replace old output formatting");
+	await flush();
+	assert.deepEqual(harness.changes, ["fix-crlf-translation-preview-test-portability"]);
+	assert.equal(authCalls, 0);
+	assert.equal(modelCalls, 0);
+});
+
+it("leaves the name unchanged for a generic title even when it could form a valid slug", async () => {
+	for (const title of ["Implement requested changes", "Make the required changes"]) {
+		const harness = namingHarness(async () => { throw new Error("no model available"); });
+		harness.ctx.modelRegistry.getAvailable = () => [];
+		harness.naming.start(harness.ctx as never, `# Plan: ${title}\n\n## Goal\nHighlight the selected Guild row.`);
+		await flush();
+		assert.deepEqual(harness.changes, [], title);
+	}
+});
+
+it("does not use empty, non-opening, or unsafe headings as titles", async () => {
+	for (const content of [
+		"# Goal:\n\n# Preserve remote preview state",
+		"## Preserve remote preview state",
+		"```markdown\n# Preserve remote preview state\n```",
+		"# Plan: Preserve remote preview state for all users [details](https://example.invalid/)",
+		"# Plan: Preserve remote\u001b preview state",
+	]) {
+		const harness = namingHarness(async () => { throw new Error("no model available"); });
+		harness.ctx.modelRegistry.getAvailable = () => [];
+		harness.naming.start(harness.ctx as never, content);
+		await flush();
+		assert.deepEqual(harness.changes, [], JSON.stringify(content));
+	}
+});
+
+it("keeps the local title name within 64 characters without cutting a word", async () => {
+	const harness = namingHarness(async () => { throw new Error("no model available"); });
+	harness.ctx.modelRegistry.getAvailable = () => [];
+	harness.naming.start(harness.ctx as never, `# Goal: Restore remote preview ${"configuration".repeat(4)}`);
+	await flush();
+	assert.deepEqual(harness.changes, ["restore-remote-preview"]);
+});
+
+it("does not derive a name from a title cut off by the 8,000-character limit", async () => {
+	const harness = namingHarness(async () => { throw new Error("no model available"); });
+	harness.ctx.modelRegistry.getAvailable = () => [];
+	const title = "# Plan: Preserve remote preview state".padEnd(8_000) + " [link](https://example.invalid/)\n";
+	harness.naming.start(harness.ctx as never, title);
+	await flush();
+	assert.deepEqual(harness.changes, []);
+});
+
+it("keeps model inference preferred over a usable title and applies it in background exactly once", async () => {
 	const response = deferred<{ stopReason: string; content: Array<{ type: string; text: string }> }>();
+	const content = "# Plan: Restore Guild selection styling\n\n## Goal\nHighlight the selected Guild row.";
 	let calls = 0;
 	const harness = namingHarness(async (_model, context) => {
 		calls += 1;
-		assert.equal(JSON.parse(context.messages[0].content[0].text).publishedPlan, "# Goal\nHighlight the selected Guild row.");
+		assert.equal(JSON.parse(context.messages[0].content[0].text).publishedPlan, content);
 		return response.promise;
 	});
-	assert.equal(harness.naming.start(harness.ctx as never, "# Goal\nHighlight the selected Guild row."), undefined);
+	assert.equal(harness.naming.start(harness.ctx as never, content), undefined);
 	harness.naming.start(harness.ctx as never, "different plan");
 	await flush();
 	assert.equal(calls, 1);
@@ -125,6 +201,16 @@ it("starts a nonblocking one-shot request and applies its inferred name exactly 
 	harness.naming.start(harness.ctx as never, "another plan");
 	await flush();
 	assert.equal(calls, 1);
+});
+
+it("keeps a manual rename made before the local title can apply", async () => {
+	const harness = namingHarness(async () => { throw new Error("no model available"); });
+	harness.ctx.modelRegistry.getAvailable = () => [];
+	harness.naming.start(harness.ctx as never, "# Plan: Restore remote preview state");
+	harness.rename("manual-session-name");
+	await flush();
+	assert.deepEqual(harness.changes, []);
+	assert.equal(harness.getName(), "manual-session-name");
 });
 
 it("cancels and discards stale completions on rename, timeout, session replacement, or shutdown", async (t) => {
@@ -235,25 +321,27 @@ it("preserves rename-away/back before delayed session_info_changed delivery", { 
 	}
 });
 
-it("preserves the existing name on unavailable auth/model, offline, invalid output, or provider failure without retry", async () => {
-	for (const failure of ["model", "auth", "offline", "invalid", "throw", "error"]) {
+it("does not fall back to a usable title after model failure or when offline", async () => {
+	for (const failure of ["registry", "auth", "offline", "offline-no-model", "invalid", "throw", "error"]) {
+		const content = "# Plan: Highlight selected Guild rows";
 		let calls = 0;
 		const harness = namingHarness(async () => {
 			calls += 1;
 			if (failure === "throw") throw new Error("provider failed");
 			return { stopReason: failure === "error" ? "error" : "stop", content: [{ type: "text", text: failure === "invalid" ? "Goal" : "guild-selected-row-highlight" }] };
 		});
-		if (failure === "model") harness.ctx.modelRegistry.getAvailable = () => [];
+		if (failure === "registry") harness.ctx.modelRegistry.getAvailable = () => { throw new Error("registry unavailable"); };
+		if (failure === "offline-no-model") harness.ctx.modelRegistry.getAvailable = () => [];
 		if (failure === "auth") harness.ctx.modelRegistry.getApiKeyAndHeaders = async () => ({ ok: false, apiKey: "" });
 		const previous = process.env.PI_OFFLINE;
 		try {
-			if (failure === "offline") process.env.PI_OFFLINE = "yes";
-			harness.naming.start(harness.ctx as never, "# Goal");
+			if (failure.startsWith("offline")) process.env.PI_OFFLINE = "yes";
+			harness.naming.start(harness.ctx as never, content);
 			await flush();
-			harness.naming.start(harness.ctx as never, "# Goal");
+			harness.naming.start(harness.ctx as never, content);
 			await flush();
 			assert.deepEqual(harness.changes, [], failure);
-			assert.equal(calls, ["model", "auth", "offline"].includes(failure) ? 0 : 1, failure);
+			assert.equal(calls, ["registry", "auth", "offline", "offline-no-model"].includes(failure) ? 0 : 1, failure);
 		} finally {
 			if (previous === undefined) delete process.env.PI_OFFLINE;
 			else process.env.PI_OFFLINE = previous;

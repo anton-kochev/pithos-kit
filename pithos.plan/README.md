@@ -294,11 +294,10 @@ is unresolved, Plan retains the hold until the saved destination can be verified
 
 ### Content-inferred session name
 
-After the first successful approved publication, Plan starts a nonblocking model
-request to infer a descriptive session name from the published content, for example
-`guild-selected-row-highlight`. It does not use the first heading or filename as
-the name. Only a complete response of 3–6 lowercase ASCII kebab-case words, at most
-64 characters, is accepted.
+After the first successful approved publication, Plan makes one nonblocking
+attempt to name the session from the published Markdown. A name must contain 3–6
+lowercase ASCII kebab-case words and be at most 64 characters, for example
+`guild-selected-row-highlight`.
 
 The request uses the cheapest authenticated, session-scoped, non-reasoning text
 model available through Pi. It sends **only the first 8,000 characters of the
@@ -309,14 +308,22 @@ the Pi 0.83 development runtime does not include this background usage in sessio
 totals. There is no prompt caching or retry, and a ten-second deadline includes
 credential resolution.
 
-Missing credentials/model, invalid output, provider or metadata failure, timeout,
-or `PI_OFFLINE=1`, `true`, or `yes` leaves the existing name unchanged. Manual or
-extension-provided renames while inference is pending cancel it and remain
-authoritative, even if the name is subsequently changed back. Session replacement,
-branch navigation, reload, and shutdown cancel/discard pending results. `/plan exit`
-itself does not cancel naming: it may finish after Plan mode has exited.
+If no eligible model is available, Plan instead uses a clearly descriptive plain
+ASCII `#` title at the start of the published Markdown, removing any `Plan:` or
+`Goal:` prefix. This uses the same input bound, makes no model request, and skips
+generic titles, titles containing markup or links, and incomplete titles. It does
+not use later headings or the filename.
 
-Updates, repeated saves, and restart recovery neither retry inference nor replay
+If a model was selected but credentials cannot be resolved, output is invalid,
+or the request fails or times out, Plan keeps the existing name without trying
+the title. Metadata failures leave the name unchanged, and `PI_OFFLINE=1`, `true`,
+or `yes` disables both naming paths. Manual or extension-provided renames while
+naming is pending cancel it and remain authoritative, even if the name is
+subsequently changed back. Session replacement, branch navigation, reload, and
+shutdown cancel/discard pending results. `/plan exit` itself does not cancel
+naming: it may finish after Plan mode has exited.
+
+Updates, repeated saves, and restart recovery neither retry naming nor replay
 old generated names. If the process stops between publication and naming, the
 current name is retained on recovery.
 

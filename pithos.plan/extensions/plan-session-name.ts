@@ -5,6 +5,12 @@ const MAX_PLAN_NAME_INPUT_CHARACTERS = 8_000;
 const MAX_PLAN_NAME_LENGTH = 64;
 const PLAN_NAME_OUTPUT_TOKENS = 32;
 const PLAN_NAME_TIMEOUT_MS = 10_000;
+const GENERIC_TITLE_WORDS = new Set([
+	"a", "an", "and", "as", "for", "of", "the", "this", "to", "with",
+	"bug", "bugs", "change", "changes", "feature", "fix", "fixes", "general", "goal",
+	"implement", "implementation", "improvement", "improvements", "make", "overview", "plan", "planning",
+	"project", "proposed", "requested", "required", "task", "title", "untitled", "update", "updates", "work",
+]);
 
 export interface PlanSessionNameModel {
 	provider: string;
@@ -28,6 +34,25 @@ export interface PlanNameCompletionTransport {
 		stopReason: string;
 		content: Array<{ type: string; text?: string }>;
 	}>;
+}
+
+function isValidPlanSessionName(name: string): boolean {
+	return name.length <= MAX_PLAN_NAME_LENGTH && /^[a-z0-9]+(?:-[a-z0-9]+){2,5}$/u.test(name);
+}
+
+function nameFromPublishedTitle(content: string, truncated: boolean): string | undefined {
+	// Use only a complete opening level-one heading, not a heading from later sections or examples.
+	const heading = /^\uFEFF?(?:[ \t]*\r?\n)* {0,3}#[ \t]+([^\r\n]*)/u.exec(content);
+	if (!heading || (truncated && heading[0].length === content.length)) return undefined;
+	const title = heading[1].replace(/[ \t]+$/u, "").replace(/^(?:plan|goal)[ \t]*:[ \t]*/iu, "");
+	if (!title || !/^[A-Za-z0-9][A-Za-z0-9 ,'-]*$/u.test(title)) return undefined;
+	const words = title.toLowerCase().replaceAll("'", "").split(/[ ,-]+/u, 6).filter(Boolean);
+	while (words.join("-").length > MAX_PLAN_NAME_LENGTH) words.pop();
+	// Require a concrete topic even after truncation; "implement requested changes" is valid syntax alone.
+	const topicWords = new Set(words.filter((word) => /[a-z]/u.test(word) && !GENERIC_TITLE_WORDS.has(word)));
+	if (topicWords.size < 2) return undefined;
+	const name = words.join("-");
+	return isValidPlanSessionName(name) ? name : undefined;
 }
 
 export async function completePlanSessionName(
@@ -57,7 +82,7 @@ export async function completePlanSessionName(
 	});
 	if (response.stopReason !== "stop" || response.content.some((part) => part.type !== "text")) return undefined;
 	const name = response.content.map((part) => part.text ?? "").join("\n").trim();
-	return name.length <= MAX_PLAN_NAME_LENGTH && /^[a-z0-9]+(?:-[a-z0-9]+){2,5}$/u.test(name) ? name : undefined;
+	return isValidPlanSessionName(name) ? name : undefined;
 }
 
 // Conservative token estimate for the 8,000-character data bound plus instructions.
@@ -127,6 +152,7 @@ export function createPlanSessionNaming(
 				return;
 			}
 			const publishedContent = content.slice(0, MAX_PLAN_NAME_INPUT_CHARACTERS);
+			const truncated = publishedContent.length < content.length;
 			const attempt: Attempt = {
 				controller: new AbortController(),
 				timer: setTimeout(cancel, PLAN_NAME_TIMEOUT_MS),
@@ -139,10 +165,16 @@ export function createPlanSessionNaming(
 			void (async () => {
 				try {
 					const model = selectPlanSessionNameModel(ctx.modelRegistry.getAvailable(), ctx.scopedModels);
-					if (!model) return;
-					const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
-					if (!auth.ok || !isCurrent()) return;
-					const name = await completePlanSessionName(model, auth, publishedContent, attempt.controller.signal, transport);
+					let name: string | undefined;
+					if (model) {
+						const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+						if (!auth.ok || !isCurrent()) return;
+						name = await completePlanSessionName(model, auth, publishedContent, attempt.controller.signal, transport);
+					} else {
+						// Keep the local rename deferred and subject to the same ownership checks.
+						await Promise.resolve();
+						name = nameFromPublishedTitle(publishedContent, truncated);
+					}
 					if (!name || !isCurrent()) return;
 					// Clear ownership before setSessionName emits our own metadata-change event.
 					pending = undefined;
