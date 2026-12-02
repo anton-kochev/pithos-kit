@@ -21,6 +21,7 @@
 
 - Follow TDD by default where it makes sense, especially for new behavior and bug fixes: write a focused failing test, implement the smallest change that passes it, then refactor. Use judgment for changes where a test-first approach adds little value, such as documentation, metadata, or purely mechanical edits.
 - Use sound judgment when delegating to subagents. Decide whether to delegate, which tasks to delegate, and how much work to delegate based on complexity, independence, and the value of focused expertise or parallel work. Keep straightforward work local when delegation would add unnecessary overhead. You remain responsible for the final result, not the subagent: review, integrate, and verify delegated work before treating it as complete.
+- Never leave users waiting silently for operations that take noticeable time (API requests, background tasks, translation, file processing, etc.). In both agent communication and extensions built here, communicate what is happening at the start and provide visible feedback while the operation runs. When exact progress is unknown, use indeterminate progress (a spinner or useful status updates) rather than fabricated percentages. Keep updates proportionate and avoid repetitive noise. Report completion, failure, or cancellation and clear the progress state.
 
 ## Validation
 
