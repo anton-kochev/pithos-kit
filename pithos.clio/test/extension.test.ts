@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-works/pi-ai';
 import { createAgentSession, DefaultResourceLoader, initTheme, ModelRuntime, SessionManager, SettingsManager, type AgentSession, type ExtensionContext, type ExtensionFactory, type ExtensionUIContext, type KeybindingsManager, type Theme } from '@earendil-works/pi-coding-agent';
-import { getKeybindings, type Component, type TUI } from '@earendil-works/pi-tui';
+import { Container, getKeybindings, stripTerminalSequences, TuiAltScreen, visibleWidth, type Component, type Terminal, type TUI } from '@earendil-works/pi-tui';
+import { createChatViewport } from '../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/chat-viewport.js';
 import clio from '../extensions/index.ts';
 import { Inbox } from '../src/inbox.ts';
 import { makeRepo } from './helpers.ts';
@@ -58,10 +59,13 @@ function reviewUi(rows = 24, select: ExtensionUIContext['select'] = async () => 
       hide() { const index = overlays.indexOf(entry); if (index >= 0) overlays.splice(index, 1); },
     } as ReturnType<TUI['showOverlay']>;
   };
-  const tui = { terminal, requestRender() {}, showOverlay } as TUI;
+  let redraws = 0;
+  let mounts = 0;
+  const tui = { terminal, requestRender() { redraws++; }, showOverlay } as TUI;
   const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text, bold: (text: string) => text } as Theme;
   type CustomOptions = Parameters<ExtensionUIContext['custom']>[1];
   const custom: ExtensionUIContext['custom'] = <T>(factory: (tui: TUI, theme: Theme, keys: KeybindingsManager, done: (result: T) => void) => View | Promise<View>, options?: CustomOptions) => new Promise<T>((resolve, reject) => {
+    mounts++;
     let closed = false;
     let view: View | undefined;
     const done = (result: T) => {
@@ -85,8 +89,82 @@ function reviewUi(rows = 24, select: ExtensionUIContext['select'] = async () => 
   return {
     ui: { custom, select, notify(message: string) { notifications.push(message); } }, terminal, notifications,
     draw: (width = 110) => focused()?.render(width).join('\n') ?? '',
+    isInline: () => inline !== undefined && focused() === inline,
+    get mounts() { return mounts; },
+    get redraws() { return redraws; },
     press: (key: string) => focused()?.handleInput?.(key),
+    resetInline() {
+      inline?.dispose?.();
+      inline = undefined;
+    },
     showOverlay: (title: string) => showOverlay({ render: () => [title], invalidate() {} }),
+  };
+}
+
+// Exercise Pi's pinned fullscreen layout and input routing, not only the component's raw rows.
+function fullscreenReviewUi(rows = 24) {
+  initTheme();
+  type View = Component & { dispose?(): void };
+  const noop = () => {};
+  let input = (_data: string) => {};
+  const terminal = {
+    rows, columns: 110, kittyProtocolActive: false,
+    start(onInput) { input = onInput; }, stop: noop, async drainInput() {}, write: noop,
+    moveBy: noop, hideCursor: noop, showCursor: noop, clearLine: noop, clearFromCursor: noop,
+    clearScreen: noop, setTitle: noop, setProgress: noop,
+  } satisfies Terminal;
+  const tui = new TuiAltScreen(terminal, false, undefined, { mouse: false });
+  const fixed = (...lines: string[]): Component => ({ render: () => lines, invalidate() {} });
+  const document = fixed('Transcript');
+  const pendingMessages = new Container();
+  const status = new Container();
+  const widgetsAbove = new Container();
+  widgetsAbove.addChild(fixed('Context usage', ''));
+  const widgetsBelow = new Container();
+  const footer = fixed('Working directory', 'Model', 'Clio background status');
+  const editorKeys: string[] = [];
+  const editor: Component = { ...fixed('Editor'), handleInput: key => { editorKeys.push(key); } };
+  const editorContainer = new Container();
+  editorContainer.addChild(editor);
+  const viewport = createChatViewport({ document, pendingMessages, status, widgetsAbove, editor: editorContainer, widgetsBelow, footer });
+  for (const child of [document, pendingMessages, status, widgetsAbove, editorContainer, widgetsBelow, footer]) tui.addChild(child);
+  tui.setLayoutRoot(viewport.root);
+  tui.setFocus(editor);
+  tui.start();
+  const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text, bold: (text: string) => text } as Theme;
+  type CustomOptions = Parameters<ExtensionUIContext['custom']>[1];
+  const custom: ExtensionUIContext['custom'] = <T>(factory: (tui: TUI, theme: Theme, keys: KeybindingsManager, done: (result: T) => void) => View | Promise<View>, options?: CustomOptions) => new Promise<T>((resolve, reject) => {
+    assert.notEqual(options?.overlay, true);
+    let closed = false;
+    let view: View | undefined;
+    const done = (result: T) => {
+      if (closed) return;
+      closed = true;
+      // Match Pi 1.0.3's inline custom completion, including its editor focus restoration.
+      editorContainer.clear();
+      editorContainer.addChild(editor);
+      tui.setFocus(editor);
+      tui.requestRender();
+      resolve(result);
+      view?.dispose?.();
+    };
+    Promise.resolve(factory(tui, theme, getKeybindings() as KeybindingsManager, done)).then(next => {
+      if (closed) next.dispose?.();
+      else {
+        view = next;
+        editorContainer.clear();
+        editorContainer.addChild(next);
+        tui.setFocus(next);
+        tui.requestRender();
+      }
+    }, reject);
+  });
+  return {
+    ui: { custom, select: async () => undefined, notify: noop }, tui, terminal, editor, editorKeys, editorContainer,
+    draw() { tui.renderNow(); return stripTerminalSequences(tui.getScreenLines().join('\n')); },
+    press: (key: string) => input(key),
+    addWidget: (...lines: string[]) => widgetsAbove.addChild(fixed(...lines)),
+    stop: () => tui.stop(),
   };
 }
 
@@ -106,25 +184,166 @@ function reviewTranslator(translate: TranslateSections): ExtensionFactory {
   };
 }
 
-test('review displays the translated visible edit but commits the original proposal and never adds either view to the session', { timeout: 15_000 }, async () => {
+test('fullscreen review keeps every action visible as widgets and status take dock space', { timeout: 15_000 }, async () => {
+  const ui = fullscreenReviewUi();
+  const repo = await start({ mode: 'tui', ui: ui.ui });
+  try {
+    const inbox = new Inbox(await repo.git.clioDir());
+    const newText = Array.from({ length: 40 }, (_, i) => `Step ${i + 1}.`).join('\n');
+    const item = await inbox.add('range', 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText: 'Intro.', newText, kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
+    const head = await repo.git.head();
+    let finished = false;
+    const command = repo.session.prompt('/clio review').finally(() => { finished = true; });
+    await until(() => ui.draw().includes('Clio inbox'));
+    assert.match(ui.draw(), /Commit it[\s\S]*Drop it[\s\S]*→ Skip[\s\S]*Stop/);
+    assert.match(ui.draw(), /Context usage[\s\S]*Clio background status/);
+    ui.addWidget('Extra widget 1', 'Extra widget 2', 'Extra widget 3', 'Extra widget 4');
+    assert.match(ui.draw(), /Commit it[\s\S]*Drop it[\s\S]*→ Skip[\s\S]*Stop/);
+    for (let i = 0; i < 15; i++) { ui.press(' '); ui.draw(); }
+    assert.match(ui.draw(), /… 1 more lines/);
+    assert.match(ui.draw(), /→ Skip[\s\S]*Stop/);
+    ui.terminal.rows = 12;
+    ui.press('\r'); // Resize arrived before the next render.
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(finished, false, 'do not confirm against a layout that no longer fits');
+    assert.match(ui.draw(), /Enlarge the terminal/);
+    ui.press('\r');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(finished, false, 'do not accept a confirmation when the controls cannot fit');
+    ui.press('\x1b');
+    await command;
+    assert.equal(ui.tui.getFocusedComponent(), ui.editor);
+    assert.deepEqual(await inbox.list(), [item]);
+    assert.equal(await repo.git.head(), head);
+    assert.deepEqual(repo.errors, []);
+  } finally {
+    ui.press('\x1b');
+    ui.stop();
+    repo.session.dispose();
+    await rm(repo.root, { recursive: true, force: true });
+  }
+});
+
+test('fullscreen review cancellation leaves a newer overlay interactive and restores the editor when it closes', { timeout: 15_000 }, async () => {
+  const ui = fullscreenReviewUi(28);
+  let requestSignal: AbortSignal | undefined;
+  let finish: (() => void) | undefined;
+  let other: ReturnType<TUI['showOverlay']> | undefined;
+  const translator = reviewTranslator((sections, signal) => {
+    requestSignal = signal;
+    return new Promise(resolve => { finish = () => resolve({ language: 'French', sections: sections.map(() => 'LATE TRANSLATION') }); });
+  });
+  const repo = await start({ mode: 'tui', ui: ui.ui, extensions: [translator] });
+  try {
+    const inbox = new Inbox(await repo.git.clioDir());
+    const item = await inbox.add('range', 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText: 'Intro.', newText: 'Revised.', kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
+    const head = await repo.git.head();
+    const command = repo.session.prompt('/clio review');
+    await until(() => ui.draw().includes('Translating review') && requestSignal !== undefined);
+    const overlayKeys: string[] = [];
+    const overlay: Component = {
+      render: () => ['Transcript search'], invalidate() {},
+      handleInput(key) { if (key === '\x1b') other?.hide(); else overlayKeys.push(key); },
+    };
+    other = ui.tui.showOverlay(overlay, { anchor: 'top-right', width: 32 });
+    assert.equal(ui.tui.getFocusedComponent(), overlay);
+    await repo.session.reload();
+    await command;
+    assert.equal(requestSignal?.aborted, true);
+    assert.match(ui.draw(), /Transcript search/);
+    assert.equal(ui.tui.getFocusedComponent(), overlay, 'cancelling the inline review must not steal overlay focus');
+    ui.press('x');
+    assert.deepEqual(overlayKeys, ['x']);
+    assert.deepEqual(ui.editorKeys, []);
+    // Reload can replace the editor while the search stays open. Restore the live slot, not a saved object.
+    const replacementKeys: string[] = [];
+    const replacement: Component = { render: () => ['Replacement editor'], invalidate() {}, handleInput: key => { replacementKeys.push(key); } };
+    ui.editorContainer.clear();
+    ui.editorContainer.addChild(replacement);
+    ui.press('\x1b');
+    assert.equal(ui.tui.getFocusedComponent(), replacement, 'closing the overlay must not restore a disposed review or editor');
+    ui.press('y');
+    assert.deepEqual(replacementKeys, ['y']);
+    assert.deepEqual(ui.editorKeys, []);
+    finish?.();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.doesNotMatch(ui.draw(), /Clio inbox|LATE TRANSLATION/);
+    assert.deepEqual(await inbox.list(), [item]);
+    assert.equal(await repo.git.head(), head);
+    assert.deepEqual(repo.errors, []);
+  } finally {
+    other?.hide();
+    ui.press('\x1b');
+    finish?.();
+    ui.stop();
+    repo.session.dispose();
+    await rm(repo.root, { recursive: true, force: true });
+  }
+});
+
+test('review shows the original inline and accepts actions without waiting for translation', async t => {
+  for (const action of ['commit', 'drop', 'skip', 'stop'] as const) {
+    await t.test(action, { timeout: 15_000 }, async () => {
+      const ui = reviewUi();
+      let requestSignal: AbortSignal | undefined;
+      let complete: (() => void) | undefined;
+      const translator = reviewTranslator((sections, signal) => {
+        requestSignal = signal;
+        return new Promise(resolve => { complete = () => resolve({ language: 'French', sections: sections.map(() => 'LATE TRANSLATION') }); });
+      });
+      const repo = await start({ mode: 'tui', ui: ui.ui, extensions: [translator] });
+      try {
+        const inbox = new Inbox(await repo.git.clioDir());
+        const item = await inbox.add('range', 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText: 'Intro.', newText: 'Revised.', kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
+        const head = await repo.git.head();
+        const command = repo.session.prompt('/clio review');
+        await until(() => ui.draw().includes('Translating review') && requestSignal !== undefined);
+        assert.match(ui.draw(), /README\.md · Needs approval[\s\S]*Why: Explain the change[\s\S]*- Intro\.[\s\S]*\+ Revised\./);
+        assert.match(ui.draw(), /Commit it[\s\S]*Drop it[\s\S]*→ Skip[\s\S]*Stop/);
+        assert.ok(ui.isInline(), 'review must not cover the transcript in an overlay');
+        if (action === 'commit' || action === 'drop') ui.press('\x1b[A');
+        if (action === 'commit') ui.press('\x1b[A');
+        if (action === 'stop') ui.press('\x1b[B');
+        ui.press('\r');
+        await command;
+        assert.equal(requestSignal?.aborted, true);
+        const redraws = ui.redraws;
+        complete?.();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(ui.redraws, redraws);
+        assert.equal(ui.draw(), '');
+        assert.deepEqual(await inbox.list(), action === 'commit' || action === 'drop' ? [] : [item]);
+        if (action === 'commit') assert.equal(await repo.git.run(['show', 'HEAD:README.md']), '# Guide\n\nRevised.\n');
+        else assert.equal(await repo.git.head(), head);
+        assert.deepEqual(repo.errors, []);
+      } finally {
+        ui.press('\x1b');
+        complete?.();
+        repo.session.dispose();
+        await rm(repo.root, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test('review replaces only the visible content in place, commits the original proposal and leaves the session unchanged', { timeout: 15_000 }, async () => {
   const ui = reviewUi(120);
   const submitted: Array<readonly string[]> = [];
   const promptTitles: string[] = [];
+  const discoveryKeys: string[][] = [];
   const dictionary: Record<string, string> = {
-    'Clio inbox': 'Boîte Clio',
-    'Translated reading copy': 'Copie traduite',
     'Needs approval': 'À approuver',
-    'Why: Safer upgrades': 'Pourquoi : mises à jour plus sûres',
-    'Removed text': 'Texte retiré',
-    'Added text': 'Texte ajouté',
+    'Safer upgrades': 'mises à jour plus sûres',
     'Intro.': 'Introduction.',
-    'Commit it': 'Valider',
   };
   const translator = reviewTranslator(async sections => {
     submitted.push(sections);
     return { language: 'French', sections: sections.map(text => dictionary[text] ?? text.replace('Back up before upgrading.', 'Sauvegardez avant la mise à jour.')) };
   });
-  const observe: ExtensionFactory = pi => { pi.on('ui_prompt_start', event => { if (event.title) promptTitles.push(event.title); }); };
+  const observe: ExtensionFactory = pi => {
+    pi.on('ui_prompt_start', event => { if (event.title) promptTitles.push(event.title); });
+    pi.events.on('pithos.translate.display', data => discoveryKeys.push(Object.keys(data as object).sort()));
+  };
   const t = await start({ mode: 'tui', ui: ui.ui, extensions: [translator, observe] });
   try {
     const inbox = new Inbox(await t.git.clioDir());
@@ -134,18 +353,19 @@ test('review displays the translated visible edit but commits the original propo
     const messages = structuredClone(t.session.messages);
     let finished = false;
     const command = t.session.prompt('/clio review').finally(() => { finished = true; });
-    await until(() => finished || ui.draw().includes('Copie traduite'));
-    assert.equal(submitted.length, 1, 'one display request for the item being reviewed');
-    assert.doesNotMatch(submitted[0].join('\n'), /NOT IN PREVIEW|README\.md/);
+    await until(() => finished || ui.draw().includes('À approuver'));
+    assert.deepEqual(submitted, [['Needs approval', 'Safer upgrades', 'Intro.', newText.split('\n').slice(0, 39).join('\n')]], 'send only visible prose, not paths, labels or omitted lines');
+    assert.deepEqual(discoveryKeys, [['reply', 'version']]);
     const dialog = ui.draw();
-    assert.match(dialog, /README\.md · Needs approval/);
-    assert.match(dialog, /- Intro\./);
-    assert.match(dialog, /\+ Back up before upgrading\./);
+    assert.ok(ui.isInline());
+    assert.match(dialog, /Clio inbox 1\/1/);
+    assert.match(dialog, /Translated · French/);
+    assert.match(dialog, /README\.md · À approuver/);
+    assert.match(dialog, /Why: mises à jour plus sûres/);
+    assert.match(dialog, /- Introduction\.[\s\S]*\+ Sauvegardez avant la mise à jour\./);
     assert.match(dialog, /… 1 more lines/);
-    assert.match(dialog, /À approuver/);
-    assert.match(dialog, /Pourquoi : mises à jour plus sûres/);
-    assert.match(dialog, /Texte retiré[\s\S]*Introduction\.[\s\S]*Texte ajouté[\s\S]*Sauvegardez avant la mise à jour\./);
-    assert.match(dialog, /Commit it · Valider/);
+    assert.match(dialog, /Commit it[\s\S]*Drop it[\s\S]*→ Skip[\s\S]*Stop/);
+    assert.doesNotMatch(dialog, /Translating review|Translated reading copy|Needs approval|Safer upgrades|- Intro\.|Back up before upgrading\.|NOT IN PREVIEW/);
     ui.press('\x1b[A');
     ui.press('\x1b[A');
     ui.press('\r');
@@ -164,13 +384,12 @@ test('review displays the translated visible edit but commits the original propo
   }
 });
 
-test('review scrolls the original and translated new-page preview and translates later items only after Skip', { timeout: 15_000 }, async () => {
+test('review scrolls new-page previews and ignores a skipped item’s late translation', { timeout: 15_000 }, async () => {
   const ui = reviewUi();
-  const submitted: string[] = [];
-  const translator = reviewTranslator(async sections => {
-    submitted.push(sections.join('\n'));
-    return { language: 'French', sections: sections.map(text => text === 'Drop it' ? 'Écarter' : text.replace('New proposal', 'Nouvelle proposition')) };
-  });
+  const requests: { sections: readonly string[]; signal: AbortSignal; complete(): void }[] = [];
+  const translator = reviewTranslator((sections, signal) => new Promise(resolve => {
+    requests.push({ sections, signal, complete: () => resolve({ language: 'French', sections: sections.map(text => text.replace('New proposal', 'Nouvelle proposition')) }) });
+  }));
   const t = await start({ mode: 'tui', ui: ui.ui, extensions: [translator] });
   try {
     const inbox = new Inbox(await t.git.clioDir());
@@ -185,28 +404,41 @@ test('review scrolls the original and translated new-page preview and translates
     const secondName = names.get(second.id)!;
     const head = await t.git.head();
     const command = t.session.prompt('/clio review');
-    await until(() => ui.draw().includes('Drop it · Écarter'));
-    assert.equal(submitted.length, 1);
-    assert.ok(submitted[0].includes(`New proposal ${firstName}`));
-    assert.ok(!submitted[0].includes(secondName));
-    assert.doesNotMatch(submitted[0], /Hidden|Removed text/);
+    await until(() => ui.draw().includes('Translating review') && requests.length === 1);
+    assert.equal(first.change.type, 'create');
+    assert.deepEqual(requests[0].sections, ['Needs approval', 'Provide instructions', first.change.create.content.split('\n').slice(0, 40).join('\n')]);
     const original = ui.draw();
     assert.ok(original.includes(`docs/${firstName}.md`));
     assert.ok(original.includes(`+ New proposal ${firstName}`));
     assert.ok(original.split('\n').length <= ui.terminal.rows);
-    const pages = [original];
-    for (let i = 0; i < 9; i++) {
-      ui.press('\x1b[6~');
-      pages.push(ui.draw());
-    }
-    assert.ok(pages.join('\n').includes(`Nouvelle proposition ${firstName}`));
-    assert.match(pages.join('\n'), /… 1 more lines/);
-    assert.doesNotMatch(pages.join('\n'), /Removed text|Hidden/);
-    ui.press('\r'); // Skip is the default in the translated dialog.
-    await until(() => ui.draw().includes('Clio inbox 2/2'));
-    assert.equal(submitted.length, 2);
-    assert.ok(submitted[1].includes(`New proposal ${secondName}`));
+    ui.press('\x1b[6~');
+    assert.doesNotMatch(ui.draw(), /New proposal/);
+    ui.press('\x1b[5~');
+    assert.ok(ui.draw().includes(`+ New proposal ${firstName}`));
+    for (let i = 0; i < 5; i++) { ui.press('\x1b[6~'); ui.draw(); }
+    assert.match(ui.draw(), /… 1 more lines/);
+    assert.equal(requests.length, 1, 'do not translate later items in advance');
+    ui.press('\r'); // Skip while the first request is still pending.
+    await until(() => ui.draw().includes('Clio inbox 2/2') && requests.length === 2);
+    assert.equal(requests[0].signal.aborted, true);
+    assert.ok(requests[1].sections.at(-1)?.startsWith(`New proposal ${secondName}\n`));
+    requests[0].complete();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(ui.draw().includes(`+ New proposal ${secondName}`));
+    assert.doesNotMatch(ui.draw(), /Translated ·|Nouvelle proposition/);
     ui.press('\x1b[A');
+    requests[1].complete();
+    await until(() => ui.draw().includes('Translated · French'));
+    const translated = ui.draw();
+    assert.ok(translated.includes(`+ Nouvelle proposition ${secondName}`));
+    assert.doesNotMatch(translated, /New proposal|Translating review/);
+    assert.match(translated, /→ Drop it/);
+    assert.equal(ui.mounts, 2, 'one view per item, not one view per language');
+    for (let i = 0; i < 5; i++) { ui.press(' '); ui.draw(); }
+    assert.match(ui.draw(), /… 1 more lines/);
+    assert.doesNotMatch(ui.draw(), /Hidden/);
+    for (let i = 0; i < 5; i++) { ui.press('b'); ui.draw(); }
+    assert.ok(ui.draw().includes(`+ Nouvelle proposition ${secondName}`));
     ui.press('\r'); // Drop the second item only.
     await command;
     assert.deepEqual((await inbox.list()).map(item => item.id), [first.id]);
@@ -214,12 +446,50 @@ test('review scrolls the original and translated new-page preview and translates
     assert.deepEqual(t.errors, []);
   } finally {
     ui.press('\x1b');
+    for (const request of requests) request.complete();
     t.session.dispose();
     await rm(t.root, { recursive: true, force: true });
   }
 });
 
-test('review falls back to original labels and never commits for an unknown selection', async t => {
+test('review keeps the current diff section and selected action when translation reflows preceding text', { timeout: 15_000 }, async () => {
+  const ui = reviewUi();
+  let complete: (() => void) | undefined;
+  const translator = reviewTranslator(sections => new Promise(resolve => {
+    complete = () => resolve({ language: 'French', sections: sections.map(text => text === 'Explain the change'
+      ? 'Explication longue. '.repeat(100).trim() : text.replaceAll('Step ', 'Étape ')) });
+  }));
+  const repo = await start({ mode: 'tui', ui: ui.ui, extensions: [translator] });
+  try {
+    const inbox = new Inbox(await repo.git.clioDir());
+    const newText = Array.from({ length: 30 }, (_, i) => `Step ${i + 1}.`).join('\n');
+    await inbox.add('range', 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText: 'Intro.', newText, kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
+    const command = repo.session.prompt('/clio review');
+    await until(() => ui.draw().includes('Translating review') && complete !== undefined);
+    ui.press('\x1b[6~');
+    ui.press('\x1b[A');
+    const firstVisibleStep = ui.draw().split('\n').find(line => line.trimStart().startsWith('+ Step '));
+    assert.ok(firstVisibleStep && !firstVisibleStep.includes('Step 1.'), 'start partway through the added text');
+    complete?.();
+    await until(() => ui.draw().includes('Translated · French'));
+    const firstVisibleTranslation = ui.draw().split('\n').find(line => line.trimStart().startsWith('+ Étape '));
+    assert.equal(firstVisibleTranslation?.trim(), firstVisibleStep.trim().replace('Step ', 'Étape '));
+    assert.match(ui.draw(), /→ Drop it/);
+    assert.equal(ui.mounts, 1);
+    assert.ok(ui.isInline());
+    ui.press('\x1b');
+    await command;
+    assert.equal((await inbox.list()).length, 1);
+    assert.deepEqual(repo.errors, []);
+  } finally {
+    ui.press('\x1b');
+    complete?.();
+    repo.session.dispose();
+    await rm(repo.root, { recursive: true, force: true });
+  }
+});
+
+test('review stays inline without a compatible translator and keeps the original picker outside the TUI', async t => {
   let requests = 0;
   const failedTranslator = reviewTranslator(async () => {
     requests++;
@@ -249,15 +519,24 @@ test('review falls back to original labels and never commits for an unknown sele
         let finished = false;
         const command = repo.session.prompt('/clio review').finally(() => { finished = true; });
         await until(() => finished || ui.draw().includes('→ Skip'));
-        if (!finished) ui.press('\x1b');
+        if (scenario.mode === 'rpc') {
+          assert.match(title, /README\.md · Needs approval[\s\S]*- Intro\.[\s\S]*\+ Revised\./);
+          assert.deepEqual(labels, ['Commit it', 'Drop it', 'Skip', 'Stop']);
+        } else {
+          assert.ok(ui.isInline());
+          assert.match(ui.draw(), /README\.md · Needs approval[\s\S]*- Intro\.[\s\S]*\+ Revised\./);
+          assert.match(ui.draw(), /Commit it[\s\S]*Drop it[\s\S]*→ Skip[\s\S]*Stop/);
+          assert.doesNotMatch(ui.draw(), /Translating review|Translated ·/);
+          assert.equal(title, '', 'must not open the original selector as a second view');
+          ui.press('\x1b');
+        }
         await command;
         assert.equal(requests - before, scenario.requests);
-        assert.match(title, /README\.md · Needs approval[\s\S]*- Intro\.[\s\S]*\+ Revised\./);
-        assert.deepEqual(labels, ['Commit it', 'Drop it', 'Skip', 'Stop']);
         assert.equal(await repo.git.head(), head);
         assert.deepEqual(await inbox.list(), [item]);
         assert.deepEqual(repo.errors, []);
       } finally {
+        ui.press('\x1b');
         repo.session.dispose();
         await rm(repo.root, { recursive: true, force: true });
       }
@@ -265,27 +544,39 @@ test('review falls back to original labels and never commits for an unknown sele
   }
 });
 
-test('provider failures and invalid labels keep an original preview open without reopening the picker', async t => {
-  for (const [name, translate] of [
+test('provider failures and invalid copies leave the original review and its selection intact', async t => {
+  const failures: [string, (sections: readonly string[]) => Awaited<ReturnType<TranslateSections>>][] = [
     ['provider error', () => { throw new Error('PRIVATE provider details'); }],
-    ['conflicting action label', (text: string) => text === 'Commit it' ? 'Drop it' : text],
-    ['multiline title', (text: string) => text === 'Clio inbox' ? 'Boîte\nInjected row' : text],
-  ] as const) {
-    await t.test(name, async () => {
+    ['no result', () => undefined],
+    ['missing section', sections => ({ language: 'French', sections: sections.slice(1) })],
+    ['blank section', sections => ({ language: 'French', sections: sections.map((_text, i) => i === 0 ? ' ' : 'Translated prose') })],
+    ['multiline language', sections => ({ language: 'French\nInjected row', sections: [...sections] })],
+    ['unsafe language', sections => ({ language: 'French\x1b[31m', sections: [...sections] })],
+  ];
+  for (const [name, respond] of failures) {
+    await t.test(name, { timeout: 15_000 }, async () => {
       let reopened = 0;
+      let complete: (() => void) | undefined;
       const ui = reviewUi(24, async () => { reopened++; return 'Stop'; });
-      const translator = reviewTranslator(async sections => ({ language: 'French', sections: sections.map(translate) }));
+      const translator = reviewTranslator(sections => new Promise((resolve, reject) => {
+        complete = () => { try { resolve(respond(sections)); } catch (error) { reject(error); } };
+      }));
       const repo = await start({ mode: 'tui', ui: ui.ui, extensions: [translator] });
       try {
         const inbox = new Inbox(await repo.git.clioDir());
         const item = await inbox.add('range', 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText: 'Intro.', newText: 'Revised.', kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
         const head = await repo.git.head();
-        let finished = false;
-        const command = repo.session.prompt('/clio review').finally(() => { finished = true; });
-        await until(() => finished || ui.draw().includes('→ Skip'));
+        const command = repo.session.prompt('/clio review');
+        await until(() => ui.draw().includes('Translating review') && complete !== undefined);
+        ui.press('\x1b[A');
+        complete?.();
+        await until(() => !ui.draw().includes('Translating review'));
         assert.equal(reopened, 0);
+        assert.equal(ui.mounts, 1);
+        assert.ok(ui.isInline());
         assert.match(ui.draw(), /README\.md · Needs approval[\s\S]*- Intro\.[\s\S]*\+ Revised\./);
-        assert.doesNotMatch(ui.draw(), /Translated reading copy|PRIVATE|Injected row/);
+        assert.match(ui.draw(), /→ Drop it/);
+        assert.doesNotMatch(ui.draw(), /Translated ·|Translated prose|PRIVATE|Injected row/);
         ui.press('\x1b');
         await command;
         assert.equal(await repo.git.head(), head);
@@ -293,6 +584,7 @@ test('provider failures and invalid labels keep an original preview open without
         assert.deepEqual(repo.errors, []);
       } finally {
         ui.press('\x1b');
+        complete?.();
         repo.session.dispose();
         await rm(repo.root, { recursive: true, force: true });
       }
@@ -301,7 +593,7 @@ test('provider failures and invalid labels keep an original preview open without
 });
 
 test('Escape and reload abort a pending review translation and ignore late results', async t => {
-  for (const cancel of ['escape', 'reload', 'reload with another overlay'] as const) {
+  for (const cancel of ['escape', 'reload', 'reload with another overlay', 'host reset before reload'] as const) {
     await t.test(cancel, { timeout: 15_000 }, async () => {
       let requestSignal: AbortSignal | undefined;
       let finish: (() => void) | undefined;
@@ -316,11 +608,19 @@ test('Escape and reload abort a pending review translation and ignore late resul
         const inbox = new Inbox(await repo.git.clioDir());
         const item = await inbox.add('range', 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText: 'Intro.', newText: 'Revised.', kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
         const head = await repo.git.head();
-        const command = repo.session.prompt('/clio review');
-        await until(() => requestSignal !== undefined && ui.draw().includes('Translating review'));
+        let finished = false;
+        const command = repo.session.prompt('/clio review').finally(() => { finished = true; });
+        await until(() => ui.draw().includes('Translating review') && requestSignal !== undefined);
         const other = cancel === 'reload with another overlay' ? ui.showOverlay('Transcript search') : undefined;
         if (cancel === 'escape') ui.press('\x1b');
-        else await repo.session.reload();
+        else {
+          if (cancel === 'host reset before reload') {
+            ui.resetInline(); // Pi can dispose its dialogs before session_shutdown, without calling done().
+            assert.equal(requestSignal?.aborted, true);
+          }
+          await repo.session.reload();
+        }
+        await until(() => finished, 2_000);
         await command;
         assert.equal(requestSignal?.aborted, true);
         finish?.();
@@ -373,9 +673,12 @@ test('Clio and Translate work together in either load order and follow output-of
       const entries = structuredClone(repo.manager.getEntries());
       let finished = false;
       const command = repo.session.prompt('/clio review').finally(() => { finished = true; });
-      await until(() => finished || ui.draw().includes('Translated reading copy'));
+      await until(() => finished || ui.draw().includes('Translated · French'));
       assert.match(request, /Back up first\./, repo.errors.join('\n'));
-      assert.match(ui.draw(), /Back up first\.[\s\S]*Sauvegardez d’abord\./);
+      assert.doesNotMatch(request, /README\.md|Clio inbox|Why:|Translated reading copy|Commit it|Drop it|Skip|Stop|Removed text|Added text/);
+      assert.ok(ui.isInline());
+      assert.match(ui.draw(), /\+ Sauvegardez d’abord\./);
+      assert.doesNotMatch(ui.draw(), /Back up first\./);
       ui.press('\x1b[B');
       ui.press('\r'); // Stop, without touching the item.
       await command;
@@ -384,7 +687,13 @@ test('Clio and Translate work together in either load order and follow output-of
       assert.equal(repo.faux.state.callCount, 1);
       assert.equal((await inbox.list()).length, 1);
       await repo.session.prompt('/translate output-off');
-      await repo.session.prompt('/clio review');
+      const originalReview = repo.session.prompt('/clio review');
+      await until(() => ui.draw().includes('→ Skip'));
+      assert.ok(ui.isInline());
+      assert.match(ui.draw(), /\+ Back up first\./);
+      assert.doesNotMatch(ui.draw(), /Translated ·|Translating review|Sauvegardez/);
+      ui.press('\x1b');
+      await originalReview;
       assert.equal(repo.faux.state.callCount, 1);
       assert.equal((await inbox.list()).length, 1);
       assert.deepEqual(repo.errors, []);
@@ -423,11 +732,13 @@ test('review does not send code cut by proposal boundaries or the 40-line previe
         await until(() => finished || ui.draw().includes('Expliquez le changement'));
         assert.match(request, /Explain the change/);
         assert.doesNotMatch(request, /PRIVATE_|HIDDEN_CODE_BOUNDARY|AFTER_EXISTING_EDIT|AFTER_NEW_PAGE/);
+        assert.match(ui.draw(), /Translated · French/);
+        assert.match(ui.draw(), /Why: Expliquez le changement/);
+        assert.doesNotMatch(ui.draw(), /Removed text|Added text|Explain the change/);
         if (scenario === 'stale edit') {
-          assert.match(ui.draw(), /- PRIVATE_STALE_COMMAND/);
-          assert.doesNotMatch(ui.draw(), /Removed text|Added text/);
+          assert.match(ui.draw(), /- PRIVATE_STALE_COMMAND[\s\S]*\+ PRIVATE_NEW_COMMAND/);
         } else {
-          assert.match(ui.draw(), scenario === 'edit' ? /Removed text[\s\S]*PRIVATE_OLD_COMMAND[\s\S]*Added text[\s\S]*PRIVATE_NEW_COMMAND/ : /Added text[\s\S]*PRIVATE_INLINE_END/);
+          assert.match(ui.draw(), scenario === 'edit' ? /- PRIVATE_OLD_COMMAND[\s\S]*\+ PRIVATE_NEW_COMMAND/ : /\+ PRIVATE_INLINE_END/);
         }
         ui.press('\x1b');
         await command;
@@ -438,6 +749,91 @@ test('review does not send code cut by proposal boundaries or the 40-line previe
         await rm(repo.root, { recursive: true, force: true });
       }
     });
+  }
+});
+
+test('review translates an edit excerpt only when the normalized match is unique and unredacted', async t => {
+  for (const scenario of [
+    { name: 'stale', document: 'Different text.\n', eligible: false },
+    { name: 'ambiguous', document: 'Intro.\nNext.\nIntro.\nNext.\n', eligible: false },
+    { name: 'redacted context', document: 'Intro.\nNext.\n\napi_key: fixture-only\n', eligible: false },
+    { name: 'normalized match', document: 'Intro.\r\nNext.\r\n', eligible: true },
+  ]) {
+    await t.test(scenario.name, { timeout: 15_000 }, async () => {
+      const ui = reviewUi(40);
+      const submitted: (readonly string[])[] = [];
+      const oldText = 'Intro.\nNext.';
+      const newText = 'Revised.\nNew details.';
+      const dictionary: Record<string, string> = {
+        'Needs approval': 'À approuver', 'Explain the change': 'Expliquez le changement',
+        [oldText]: 'Introduction.\nSuite.', [newText]: 'Révisé.\nNouveaux détails.',
+      };
+      const translator = reviewTranslator(async sections => {
+        submitted.push(sections);
+        return { language: 'French', sections: sections.map(text => dictionary[text] ?? text) };
+      });
+      const repo = await start({ mode: 'tui', ui: ui.ui, extensions: [translator] });
+      try {
+        await repo.write('README.md', scenario.document);
+        const inbox = new Inbox(await repo.git.clioDir());
+        const item = await inbox.add('range', 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText, newText, kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
+        const command = repo.session.prompt('/clio review');
+        await until(() => ui.draw().includes('Translated · French'));
+        assert.deepEqual(submitted, [['Needs approval', 'Explain the change', ...(scenario.eligible ? [oldText, newText] : [])]]);
+        assert.match(ui.draw(), /README\.md · À approuver[\s\S]*Why: Expliquez le changement/);
+        if (scenario.eligible) {
+          assert.match(ui.draw(), /- Introduction\.[\s\S]*- Suite\.[\s\S]*\+ Révisé\.[\s\S]*\+ Nouveaux détails\./);
+          assert.doesNotMatch(ui.draw(), /- Intro\.|\+ Revised\./);
+        } else {
+          assert.match(ui.draw(), /- Intro\.[\s\S]*- Next\.[\s\S]*\+ Revised\.[\s\S]*\+ New details\./);
+        }
+        ui.press('\x1b');
+        await command;
+        assert.deepEqual(await inbox.list(), [item]);
+        assert.deepEqual(repo.errors, []);
+      } finally {
+        ui.press('\x1b');
+        repo.session.dispose();
+        await rm(repo.root, { recursive: true, force: true });
+      }
+    });
+  }
+});
+
+test('translated review escapes terminal controls and remains bounded and cancellable on resize', { timeout: 15_000 }, async () => {
+  const ui = reviewUi(40);
+  const translator = reviewTranslator(async sections => ({
+    language: 'French', sections: sections.map(text => text === 'Revised.' ? `Révisé. \x1b[31m\u202e新しい説明\nक${'\u093e'.repeat(40)}` : text),
+  }));
+  const repo = await start({ mode: 'tui', ui: ui.ui, extensions: [translator] });
+  try {
+    const inbox = new Inbox(await repo.git.clioDir());
+    const item = await inbox.add('range', 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText: 'Intro.', newText: 'Revised.', kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
+    const head = await repo.git.head();
+    const command = repo.session.prompt('/clio review');
+    await until(() => ui.draw().includes('Translated · French'));
+    assert.match(ui.draw(), /\+ Révisé\. ⟦U\+001B⟧\[31m⟦U\+202E⟧新しい説明/);
+    assert.doesNotMatch(ui.draw(), /\x1b|\u202e/);
+    ui.terminal.rows = 20;
+    const lines = ui.draw(24).split('\n');
+    assert.ok(lines.length <= ui.terminal.rows);
+    const pages = [lines];
+    for (let i = 0; i < 5; i++) { ui.press(' '); pages.push(ui.draw(24).split('\n')); }
+    assert.ok(pages.flat().every(line => visibleWidth(line) <= 24));
+    assert.match(lines.join('\n'), /→ Skip/);
+    ui.terminal.rows = 8;
+    assert.match(ui.draw(), /Enlarge the terminal/);
+    ui.press('\r');
+    assert.ok(ui.isInline(), 'a blind confirmation in a too-small terminal must not close the review');
+    ui.press('\x1b');
+    await command;
+    assert.equal(await repo.git.head(), head);
+    assert.deepEqual(await inbox.list(), [item]);
+    assert.deepEqual(repo.errors, []);
+  } finally {
+    ui.press('\x1b');
+    repo.session.dispose();
+    await rm(repo.root, { recursive: true, force: true });
   }
 });
 
