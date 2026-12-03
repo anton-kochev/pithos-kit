@@ -152,6 +152,46 @@ it("bridges stable multiowner Plan holds across empty periods and registry gener
   assert.throws(() => registries[1].start(input), /shut down/);
 });
 
+it("observes quiescence without acquiring a Plan lease or calling transition hooks", async () => {
+ let before = 0, after = 0;
+ const authority = new GuildExecutionAuthority(() => new BackgroundRunRegistry(() => {}), {
+  beforePlanHold() { before++; return true; }, afterPlanHold() { after++; },
+ });
+ const owner = authority.activate(); const gate = deferred();
+ try {
+  assert.equal(authority.isQuiescent(owner), true);
+  assert.deepEqual([before, after], [0, 0]);
+  const hold = authority.planParticipant.tryAcquire({});
+  assert.equal(hold.kind, "held");
+  assert.equal(authority.isQuiescent(owner), false);
+  if (hold.kind === "held") hold.lease.release();
+  assert.equal(authority.isQuiescent(owner), true);
+  const run = authority.runExclusive(owner, () => gate.promise);
+  assert.equal(authority.isQuiescent(owner), false);
+  gate.resolve(); await run;
+  assert.equal(authority.isQuiescent(owner), true);
+  assert.deepEqual([before, after], [1, 1]);
+  await authority.retire(owner);
+  assert.equal(authority.isQuiescent(owner), false);
+ } finally { gate.resolve(); await authority.shutdown(); }
+});
+
+it("does not strand an inaccessible Plan lease when phase invalidation fails", async () => {
+ let fail = true;
+ const authority = new GuildExecutionAuthority(() => new BackgroundRunRegistry(() => {}), {
+  afterPlanHold() { if (fail) throw new Error("Phase invalidation failed"); },
+ });
+ const owner = authority.activate();
+ try {
+  assert.equal(authority.planParticipant.tryAcquire({}).kind, "unavailable");
+  assert.equal(await authority.runExclusive(owner, () => "still available"), "still available");
+  fail = false;
+  const hold = authority.planParticipant.tryAcquire({});
+  assert.equal(hold.kind, "held");
+  if (hold.kind === "held") hold.lease.release();
+ } finally { await authority.shutdown(); }
+});
+
 it("wakes observational waits on retirement, rejects stale delivery, and preserves acquired cancel joins", async (t) => {
   const cleanup = deferred();
   let aborted = false;

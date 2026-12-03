@@ -107,6 +107,11 @@ const result = options => ({ role: options.role, profile: options.profile, task:
   status: "cancelled", output: "in-process gate released", exitCode: 0, stderr: "", activity: "Cancelled",
   usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 } });
 const settle = promise => promise.then(value => ({ value }), error => ({ error: String(error) }));
+// The in-process runner intentionally returns cancellation, even on admitted runs.
+const assertCancelledTool = response => {
+  assert.equal(response.error, undefined);
+  assert.equal(response.value?.details?.status, "cancelled");
+};
 const counts = control => ({ calls: control.calls, captures: control.captures,
   bindings: control.bindings, unbinds: control.unbinds, agentStarts: control.agentStarts });
 const planEntries = session => session.sessionManager.getBranch()
@@ -253,7 +258,7 @@ async function treeCase(order, name) {
       assert.deepEqual(snapshot(), held, "generic busy refusal preserves Plan and Guild state");
       checkpoints.push({ point: "cleanup-held-generic-busy", ...snapshot() });
       hold.release.resolve();
-      assert.equal((await bounded(active, "active drain")).error, undefined);
+      assertCancelledTool(await bounded(active, "active drain"));
       assert.equal((await bounded(navigation, "held navigation")).cancelled, false);
       await bounded(session.waitForIdle(), "navigation idle");
       assertSelected(target);
@@ -288,10 +293,10 @@ async function treeCase(order, name) {
       assert.equal(next.options.signal.aborted, false);
       checkpoints.push({ point: "fresh-owner-coordinator-busy", ...snapshot(), aborted: next.options.signal.aborted });
       next.release.resolve();
-      assert.equal((await bounded(nextRun, "fresh owner drain")).error, undefined);
+      assertCancelledTool(await bounded(nextRun, "fresh owner drain"));
     } else {
       control.run = async options => result(options);
-      assert.equal((await bounded(execute("attach-stable-participant"), "short Guild")).error, undefined);
+      assertCancelledTool(await bounded(execute("attach-stable-participant"), "short Guild"));
       await prompt("/plan");
       assert.equal(inspect().phase, "active");
       assert.equal(persistedActive(session), true);
@@ -341,7 +346,7 @@ async function treeCase(order, name) {
       assert.equal(control.activations, 1);
       await prompt("fresh roundtrip intent", order === "guild-first" ? "rpc" : "interactive");
       assert.equal(control.activations, 2);
-      assert.equal((await bounded(execute("roundtrip-reopened"), "roundtrip Guild")).error, undefined);
+      assertCancelledTool(await bounded(execute("roundtrip-reopened"), "roundtrip Guild"));
       assert.equal(control.calls, 2);
       assert.equal(observations[0].phase, "active");
       assert.equal(observations[0].leaf, activeLeaf);
@@ -386,7 +391,7 @@ async function treeCase(order, name) {
   passed++;
 }
 
-// Interactive pin list: held direct admission; native progress/focus; real theme
+// Interactive pin list: held blocking admission; native theme; real theme
 // entry; active veto; native no-publication selector; exact restoration/reopen.
 class ProbeTerminal {
   columns = 100;
@@ -414,7 +419,7 @@ class ProbeTerminal {
 }
 
 async function interactiveCase(order) {
-  const name = "interactive-plan-and-direct-guild";
+  const name = "interactive-plan-and-blocking-guild";
   const errors = [], pending = [];
   const terminal = new ProbeTerminal();
   const release = deferred(), entered = deferred();
@@ -490,13 +495,18 @@ async function interactiveCase(order) {
     assert.equal(initial.phase, "inactive");
     assert.deepEqual(initial.tools, ["guild_handover"]);
     control.run = async options => { runOptions = options; entered.resolve(); await release.promise; return result(options); };
-    const held = command("/guild-handover coder/general provider-free Plan UI gate");
-    await bounded(entered.promise, "direct runner entry");
+    const tool = session.extensionRunner.getToolDefinition("guild_handover");
+    const execute = id => {
+      const operation = settle(tool.execute(id, input, undefined, undefined, ctx));
+      pending.push(operation);
+      return operation;
+    };
+    const held = execute("held-ui");
+    await bounded(entered.promise, "blocking runner entry");
     await new Promise(resolve => setTimeout(resolve, 50));
-    assert.match(terminal.output, /Guild Relay/);
+    assert.match(terminal.output, /Guild/);
     assert.match(terminal.output, /coder\/general/);
-    assert.match(terminal.output, /F6 \/ Enter inspect/);
-    assert.notEqual(screen.getFocusedComponent(), editor);
+    assert.equal(screen.getFocusedComponent(), editor);
     assert.equal(ctx.isIdle(), true, "coordinator busy, not generic agent busy");
     const busy = snapshot();
     const busyOutput = terminal.output.length;
@@ -505,7 +515,7 @@ async function interactiveCase(order) {
     assert.deepEqual(snapshot(), busy);
     assert.equal(runOptions.signal.aborted, false);
     release.resolve();
-    assert.equal((await bounded(held, "direct drain")).error, undefined);
+    assertCancelledTool(await bounded(held, "blocking drain"));
     assert.equal(screen.getFocusedComponent(), editor);
     await prompt("/plan");
     assert.equal(inspect().phase, "active");
@@ -528,9 +538,8 @@ async function interactiveCase(order) {
     const beforeVeto = counts(control);
     const lifecycle = () => session.sessionManager.getEntries().filter(entry => entry.type === "custom_message");
     const beforeMessages = structuredClone(lifecycle());
-    const vetoOutput = terminal.output.length;
-    await prompt("/guild-handover coder/general active Plan must veto");
-    await expectNotice(vetoOutput, "Guild handover failed: Guild handover is unavailable because Plan mode is active.");
+    const veto = await bounded(execute("active-plan-ui"), "active Plan UI veto");
+    assert.match(veto.error ?? "", /Plan mode is active/);
     assert.deepEqual(counts(control), beforeVeto);
     assert.deepEqual(lifecycle(), beforeMessages);
     const exit = command("/plan exit");
@@ -560,7 +569,7 @@ async function interactiveCase(order) {
     assert.equal(screen.getFocusedComponent(), editor);
     assert.equal(planEntries(session).at(-1).data.publishedPath, undefined);
     control.run = async options => result(options);
-    await prompt("/guild-handover coder/general reopened Plan UI gate");
+    assertCancelledTool(await bounded(execute("reopened-ui"), "reopened Guild"));
     assert.equal(control.calls, beforeVeto.calls + 1);
     assert.equal(control.captures, beforeVeto.captures + 1);
     assert.equal(control.bindings, beforeVeto.bindings + 1);
@@ -590,8 +599,7 @@ async function interactiveCase(order) {
       "Plan reconciliation is blocked", "Plan finalization could not be dispatched"]) {
       assert.ok(!output.includes(marker.replace(/\s+/gu, "")), `unexpected terminal failure: ${marker}`);
     }
-    const allowedVeto = "Guild handover failed: Guild handover is unavailable because Plan mode is active.".replace(/\s+/gu, "");
-    assert.ok(!output.replaceAll(allowedVeto, "").includes("Guildhandoverfailed:"), "unexpected Guild failure notification");
+    assert.ok(!output.includes("Guildhandoverfailed:"), "unexpected Guild failure notification");
     assert.deepEqual(errors, []);
     assert.equal(control.agentStarts, 0);
     assert.equal(control.shutdowns, 1);
@@ -686,7 +694,7 @@ for (const order of ["guild-first", "plan-first"]) {
     } catch (error) { busyFailures.push(String(error)); }
     finally {
       release.resolve();
-      if (active) assert.equal((await bounded(active, "held runner drain")).error, undefined);
+      if (active) assertCancelledTool(await bounded(active, "held runner drain"));
       if (persistedActive(session)) await command("/plan exit");
     }
     if (!busyFailures.length) passed++;
@@ -715,7 +723,7 @@ for (const order of ["guild-first", "plan-first"]) {
       assert.equal(inspect().phase, "inactive");
       assert.equal(persistedActive(session), false);
       assert.deepEqual(session.getActiveToolNames(), before.tools);
-      assert.equal((await bounded(settle(tool.execute("reopened", input, undefined, undefined, ctx)), "reopened Guild")).error, undefined);
+      assertCancelledTool(await bounded(settle(tool.execute("reopened", input, undefined, undefined, ctx)), "reopened Guild"));
       reopened = snapshot();
       assert.equal(reopened.calls, drained.calls + 1);
       assert.equal(reopened.captures, drained.captures + 1);

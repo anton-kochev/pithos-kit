@@ -290,7 +290,7 @@ test("rejects hidden mode overrides and copies practices without caller array me
  try {
   assert.throws(() => admission.start(owner, Object.defineProperty({ ...input }, "mode", { value: "standalone" }), context));
   let reads = 0;
-  const practices = [{ get id() { reads++; return "tdd"; }, policy: "required" }];
+  const practices = [{ get id() { reads++; return "tdd"; }, policy: "required", phase: "red" }];
   Object.defineProperty(practices, "map", { get() { return assert.fail("caller map invoked"); } });
   const run = admission.start(owner, { ...input, practices }, context);
   await authority.wait(owner, run.id, 1000);
@@ -324,7 +324,7 @@ test("admits every canonical target and rejects invalid pairs and non-coder TDD 
   const before = discoveries;
   for (const invalid of [
    {...input, role: "writer", profile: "typescript"}, {...input, profile: "unknown"},
-   ...GUILD_ROLES.filter(role => role !== "coder").map(role => ({...input, role, profile: "general", practices: [{id: "tdd", policy: "required"}]})),
+   ...GUILD_ROLES.filter(role => role !== "coder").map(role => ({...input, role, profile: "general", practices: [{id: "tdd", policy: "required", phase: "red"}]})),
   ]) assert.throws(() => admission.start(owner, invalid, context));
   assert.equal(discoveries, before);
  } finally { await authority.shutdown(); }

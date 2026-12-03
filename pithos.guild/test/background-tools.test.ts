@@ -180,7 +180,7 @@ test("background admission supports every canonical target and keeps TDD coder-o
   await execute(f, "guild_start", input);
   assert.deepEqual(admitted.at(-1), {...input, practices: []});
  }
- const required = {role: "coder", profile: "go", task: "Implement Go behavior", practices: [{id: "tdd", policy: "required"}]};
+ const required = {role: "coder", profile: "go", task: "Implement Go behavior", practices: [{id: "tdd", policy: "required", phase: "red"}]};
  await execute(f, "guild_start", required);
  assert.deepEqual(admitted.at(-1), required);
  for (const input of [
@@ -274,11 +274,11 @@ test("strict schemas allow only canonical role/profile inputs, bounded identitie
  const accepts = (name: string, args: unknown) => Check(f.definitions.get(name)!.parameters, args);
  for (const role of ["coder", "reviewer", "explorer", "architect"]) assert.ok(accepts("guild_start", {role, profile: "typescript", task: "work"}));
  assert.ok(accepts("guild_start", {role: "writer", profile: "general", task: "work"}));
- assert.ok(accepts("guild_start", {role: "coder", profile: "general", task: "work", practices: [{id: "tdd", policy: "required"}]}));
+ assert.ok(accepts("guild_start", {role: "coder", profile: "general", task: "work", practices: [{id: "tdd", policy: "required", phase: "red"}]}));
  for (const args of [
   {role: "writer", profile: "typescript", task: "work"}, {role: "coder", profile: "alias", task: "work"},
   {member: "typescript-coder", task: "work"}, {role: "coder", profile: "general", task: "work", extra: 1},
-  {role: "reviewer", profile: "general", task: "work", practices: [{id: "tdd", policy: "required"}]},
+  {role: "reviewer", profile: "general", task: "work", practices: [{id: "tdd", policy: "required", phase: "red"}]},
  ]) { assert.equal(accepts("guild_start", args), false); await assert.rejects(execute(f, "guild_start", args), /unavailable/); }
  assert.equal(calls, 0);
  for (const runId of ["", " ", "\0", "x".repeat(257)]) assert.equal(accepts("guild_cancel", {runId}), false);

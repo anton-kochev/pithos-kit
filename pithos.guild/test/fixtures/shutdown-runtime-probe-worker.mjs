@@ -226,8 +226,9 @@ for (const name of ["before-switch-veto", "replacement-drain", "cleanup-fault-co
         let freshCalls = 0;
         registrations[1].run = async options => { freshCalls++; return result(options); };
         const fresh = runtime.session.extensionRunner;
-        await bounded(fresh.getToolDefinition("guild_handover").execute("fresh", input, undefined, undefined,
+        const freshResult = await bounded(fresh.getToolDefinition("guild_handover").execute("fresh", input, undefined, undefined,
           fresh.createContext()), "fresh registered tool");
+        assert.equal(freshResult.details.status, "cancelled");
         assert.equal(freshCalls, 1);
       }
       if (control.failCleanup) {
@@ -337,17 +338,15 @@ try {
     return result(options);
   };
   const original = runtime.session;
-  command = settle(original.prompt("/guild-handover coder/general provider-free UI cleanup gate"));
-  await bounded(entered.promise, "direct command runner entry");
+  command = settle(original.extensionRunner.getToolDefinition("guild_handover").execute("ui-held", input, undefined, undefined, oldContext));
+  await bounded(entered.promise, "blocking tool runner entry");
   await delay(50);
   assert.match(terminal.output, /coder\/general/, "native progress must render the target");
-  assert.match(terminal.output, /Guild Relay/);
-  assert.match(terminal.output, /F6 \/ Enter inspect/, "actual custom progress, not just dashboard");
-  assert.notEqual(observedTui.getFocusedComponent(), editor, "native custom progress owns focus");
+  assert.match(terminal.output, /Guild/);
+  assert.equal(observedTui.getFocusedComponent(), editor);
   const oldEntries = structuredClone(original.sessionManager.getEntries());
   const lifecycle = oldEntries.filter(entry => entry.type === "custom_message");
-  assert.equal(lifecycle.length, 1);
-  assert.equal(lifecycle[0].details.status, "started", "real lifecycle message persisted in memory");
+  assert.equal(lifecycle.length, 0);
   let finished = false;
   replacement = settle(runtime.newSession()).then(value => { finished = true; return value; });
   await bounded(aborted.promise, "UI shutdown abort");
@@ -356,7 +355,7 @@ try {
   assert.equal(runtime.session, original);
   assert.equal(registrations.length, 1);
   assert.equal(oldContext.cwd, process.cwd());
-  assert.equal(observedTui.getFocusedComponent(), editor, "owned dialog closed before host reset");
+  assert.equal(observedTui.getFocusedComponent(), editor, "blocking dashboard does not steal editor focus");
   assert.equal(oldContext.ui.getEditorText(), "old-draft");
   release.resolve();
   assert.deepEqual(await bounded(replacement, "UI replacement"), { value: { cancelled: false } });
@@ -370,7 +369,9 @@ try {
   const before = structuredClone(runtime.session.sessionManager.getEntries());
   runOptions.onUpdate({ output: "stale UI update", usage: { turns: 2 } });
   runOptions.onEvent({ type: "agent_end", messages: [] });
-  assert.equal((await bounded(command, "old direct command tail")).error, undefined);
+  const execution = await bounded(command, "old blocking tool tail");
+  assert.equal(execution.error, undefined);
+  assert.equal(execution.value?.details?.status, "cancelled");
   await delay(25);
   assert.equal(fresh.ui.getEditorText(), "new-draft");
   assert.deepEqual(runtime.session.sessionManager.getEntries(), before, "no old publication into replacement");
@@ -398,7 +399,7 @@ log({ phase: "case", case: "interactive-smoke", status: uiFailure ? "failed" : "
   failure: uiFailure, events, starts: terminal.starts, stops: terminal.stops,
   terminalBytes: Buffer.byteLength(terminal.output), registrations: registrations.length,
   errorCount: uiErrors.length, errors: uiErrors });
-// Reset-first pin: public command reload, native dialog disposal, local settlement,
+// Reset-first pin: public command reload, native widget reset, local settlement,
 // held shutdown, fresh registration on the same session, and stale draft/publication.
 async function resetBeforeShutdown(variant = "normal") {
   const terminal = new ProbeTerminal();
@@ -442,12 +443,11 @@ async function resetBeforeShutdown(variant = "normal") {
     control.failCleanup = variant === "cleanup-fault";
     const ctx = control.context;
     let screen;
-    // Native reset disposes dialogs before widgets. This public widget observes
-    // that boundary and writes a new draft; native custom/done are never wrapped.
+    // Observe native reset through public widget disposal and write a new draft.
     ctx.ui.setWidget("reset-first-observer", activeTui => {
       screen = activeTui;
       return { render: () => [], invalidate() {}, dispose() {
-        events.push("reset-after-dialog");
+        events.push("reset-widget");
         ctx.ui.setEditorText("reset-draft");
       } };
     });
@@ -466,29 +466,23 @@ async function resetBeforeShutdown(variant = "normal") {
       }
       return result(options);
     };
-    command = settle(original.prompt("/guild-handover coder/general reset-first cleanup gate"));
+    command = settle(oldRunner.getToolDefinition("guild_handover").execute("reset-held", input, undefined, undefined, ctx));
     await bounded(entered.promise, "reset-first runner entry");
-    // Self-deadlining polling, not a detached loop raced against a timeout.
-    const deadline = performance.now() + 1500;
-    while (!terminal.output.includes("F6 / Enter inspect") && performance.now() < deadline) await delay(10);
-    assert.match(terminal.output, /F6 \/ Enter inspect/);
-    assert.match(terminal.output, /Guild Relay/);
-    assert.notEqual(screen.getFocusedComponent(), editor);
+    await delay(50);
+    assert.match(terminal.output, /Guild/);
+    assert.equal(screen.getFocusedComponent(), editor);
     assert.equal(original.isStreaming, false);
     assert.equal(original.isCompacting, false);
     const entries = structuredClone(original.sessionManager.getEntries());
-    assert.equal(entries.filter(entry => entry.type === "custom_message").length, 1);
-    const lifecycle = entries.find(entry => entry.type === "custom_message");
-    assert.equal(lifecycle.details.status, "started");
+    assert.equal(entries.filter(entry => entry.type === "custom_message").length, 0);
     let reloadFinished = false;
     reloadCommand = settle(original.prompt("/shutdown-probe-reload"))
       .then(value => { reloadFinished = true; return value; });
     await bounded(shutdown.promise, "reset-first shutdown entry");
-    assert.ok(events.indexOf("reset-after-dialog") < events.indexOf("shutdown-entry"));
+    assert.ok(events.indexOf("reset-widget") < events.indexOf("shutdown-entry"));
     assert.deepEqual(shutdownDrafts, ["reset-draft"]);
-    assert.equal((await bounded(command, "reset-first owned local settlement")).error, undefined);
     await delay(25);
-    assert.equal(ctx.ui.getEditorText(), "reset-draft", "revoked native done must not restore old-draft");
+    assert.equal(ctx.ui.getEditorText(), "reset-draft", "retired Guild must not restore old-draft");
     assert.equal(aborts, 1);
     assert.equal(runOptions.signal.aborted, true);
     assert.equal(reloadFinished, false);
@@ -499,6 +493,9 @@ async function resetBeforeShutdown(variant = "normal") {
     assert.deepEqual(errors, [], "no cleanup error before release");
     assert.deepEqual(original.sessionManager.getEntries(), entries, "no end publication before cleanup release");
     release.resolve();
+    const execution = await bounded(command, "reset-first blocking settlement");
+    if (variant === "cleanup-fault") assert.match(execution.error ?? "", /scripted-trace-cleanup-failure/);
+    else assert.equal(execution.value.details.status, "cancelled");
     assert.equal((await bounded(reloadCommand, "reset-first reload completion")).error, undefined);
     assert.equal(runtime.session, original, "reload retains AgentSession");
     assert.notEqual(original.extensionRunner, oldRunner);
@@ -525,8 +522,9 @@ async function resetBeforeShutdown(variant = "normal") {
     let freshCalls = 0;
     registrations[1].run = async options => { freshCalls++; return result(options); };
     const freshRunner = original.extensionRunner;
-    await bounded(freshRunner.getToolDefinition("guild_handover").execute("fresh", input,
+    const freshResult = await bounded(freshRunner.getToolDefinition("guild_handover").execute("fresh", input,
       undefined, undefined, freshRunner.createContext()), "reset-first fresh tool");
+    assert.equal(freshResult.details.status, "cancelled");
     assert.equal(freshCalls, 1);
   } catch (error) { failure = error.stack ?? String(error); }
   finally {
@@ -552,7 +550,7 @@ async function resetBeforeShutdown(variant = "normal") {
   log({ phase: "case", case: variant === "normal" ? "reset-before-shutdown" : `reset-before-shutdown-${variant}`, status: failure ? "failed" : "passed",
     failure, events, shutdownDrafts, aborts, registrations: registrations.length, errors,
     starts: terminal.starts, stops: terminal.stops,
-    seam: "public widget disposal observer writes reset-draft after native dialog disposal; in-process runner gate" });
+    seam: "public widget disposal observer writes reset-draft after native widget reset; in-process runner gate" });
   return !failure;
 }
 for (const variant of ["normal", "late-rejection", "cleanup-fault"]) {

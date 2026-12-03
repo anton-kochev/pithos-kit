@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Check } from "typebox/value";
@@ -15,8 +16,8 @@ export function backgroundCapability(options?: BackgroundOptions): BackgroundCap
 }
 export const SUBMIT_TOOL = "guild_submit_result";
 export const PROTOCOL = "guild/2";
-export const LIMITS = Object.freeze({ task: 32 * 1024, input: 40 * 1024, envelope: 48 * 1024, result: 48 * 1024, string: 2048, list: 32, id: 128, line: 1024 * 1024, stdout: 16 * 1024 * 1024, stderr: 64 * 1024 });
-export interface GuildPractice { id: "tdd"; policy: "required" }
+export const LIMITS = Object.freeze({ task: 32 * 1024, input: 40 * 1024, envelope: 48 * 1024, result: 48 * 1024, tddCheck: 8 * 1024, string: 2048, list: 32, id: 128, line: 1024 * 1024, stdout: 16 * 1024 * 1024, stderr: 64 * 1024 });
+export type GuildPractice = { id: "tdd"; policy: "required" } & ({phase: "red"} | {phase: "green"; redRunId: string; check: TddCheck});
 export interface GuildInput { role: GuildRole; profile: GuildProfile; task: string; taskSummary?: string; practices: GuildPractice[] }
 function exactKeys(value: unknown, required: string[], optional: string[] = []): asserts value is Record<string, unknown> {
  if (!value || typeof value !== "object" || Array.isArray(value) || required.some(key => !Object.hasOwn(value, key)) || Object.keys(value).some(key => !required.includes(key) && !optional.includes(key))) throw new Error("Invalid Guild object keys");
@@ -33,14 +34,21 @@ export function validateInput(value: unknown): GuildInput {
  createGuildTarget(value.role, value.profile);
  const practices = Object.hasOwn(value, "practices") ? value.practices : [];
  if (!Array.isArray(practices) || practices.length > 1 || (practices.length && value.role !== "coder")) throw new Error("Invalid Guild practices");
- for (const practice of practices) {
-  exactKeys(practice, ["id", "policy"]);
+ const canonicalPractices = Array.from(practices, (practice): GuildPractice => {
+  exactKeys(practice, ["id", "policy", "phase"], ["redRunId", "check"]);
   if (practice.id !== "tdd" || practice.policy !== "required") throw new Error("Invalid Guild practice");
- }
+  if (practice.phase === "red") {
+   exactKeys(practice, ["id", "policy", "phase"]);
+   return {id: "tdd", policy: "required", phase: "red"};
+  }
+  exactKeys(practice, ["id", "policy", "phase", "redRunId", "check"]);
+  if (practice.phase !== "green" || !validText(practice.redRunId, LIMITS.id)) throw new Error("Invalid GREEN binding");
+  return {id: "tdd", policy: "required", phase: "green", redRunId: practice.redRunId, check: validateTddCheck(practice.check)};
+ });
  if (!value.task.trim() || value.task.includes("\0") || Buffer.byteLength(value.task) > LIMITS.task) throw new Error("Invalid Guild task or task byte limit exceeded");
  const taskSummary = value.taskSummary;
  if (Object.hasOwn(value, "taskSummary") && (typeof taskSummary !== "string" || !taskSummary.trim() || taskSummary.includes("\0") || Buffer.byteLength(taskSummary) > 512)) throw new Error("Invalid Guild taskSummary or summary byte limit exceeded");
- const input: GuildInput = {role: value.role, profile: value.profile, task: value.task, ...(typeof taskSummary === "string" ? {taskSummary} : {}), practices: practices.map(() => ({id: "tdd", policy: "required"}))};
+ const input: GuildInput = {role: value.role, profile: value.profile, task: value.task, ...(typeof taskSummary === "string" ? {taskSummary} : {}), practices: canonicalPractices};
  if (Buffer.byteLength(JSON.stringify(input)) > LIMITS.input) throw new Error("Guild input byte limit exceeded");
  return input;
 }
@@ -55,7 +63,7 @@ export function buildTask(input: Omit<GuildInput, "practices"> & { practices?: G
  const {runId, taskId, ...publicInput} = input;
  // Display metadata must never become child instructions or envelope fields.
  const {taskSummary: _summary, ...canonical} = validateInput(publicInput);
- if ([runId, taskId].some(id => typeof id !== "string" || !id.trim() || Buffer.byteLength(id) > LIMITS.id)) throw new Error("Invalid Guild run/task identity");
+ if ([runId, taskId].some(id => !validText(id, LIMITS.id))) throw new Error("Invalid Guild run/task identity");
  const task: GuildTask = {protocol: PROTOCOL, version: 2, runId, taskId, ...canonical};
  if (Buffer.byteLength(JSON.stringify(task)) > LIMITS.envelope) throw new Error("Guild envelope byte limit exceeded");
  return task;
@@ -71,11 +79,38 @@ const list = <T extends ReturnType<typeof Type.String> | ReturnType<typeof Type.
 const object = Type.Object;
 const exact = { additionalProperties: false };
 const observation = object({command: text, outcome: StringEnum(["expected-failure", "passed"] as const), exitCode: Type.Integer({minimum: 0, maximum: 255}), observed: text, evidence: Type.Array(text, {minItems: 1, maxItems: 4})}, exact);
-const tddCycle = object({behavior: text, test: text, red: observation, green: observation}, exact);
-const tddCompliance = object({id: StringEnum(["tdd"] as const), policy: StringEnum(["required"] as const), status: StringEnum(["satisfied", "blocked"] as const), reason: text, cycles: Type.Array(tddCycle, {maxItems: 8}), limitations: list(text)}, exact);
+const stubSchema = object({path: text, symbol: text, reason: text}, exact);
+export const checkSchema = object({
+ behavior: text,
+ test: Type.String({maxLength: LIMITS.string, description: "Named test case and protected section when colocated with production code"}),
+ paths: Type.Array(text, {minItems: 1, maxItems: LIMITS.list, description: "Explicit accepted test file paths"}),
+ fixtures: list(text), stubs: list(stubSchema), command: text, cwd: text,
+ configuration: Type.String({maxLength: LIMITS.string, description: "Build/test configuration and relevant overrides; no secrets"}),
+}, exact);
+// Provider-facing schemas describe the common shape; host validators enforce conditional keys.
+export const practiceSchema = object({id: StringEnum(["tdd"] as const), policy: StringEnum(["required"] as const), phase: StringEnum(["red", "green"] as const), redRunId: Type.Optional(text), check: Type.Optional(checkSchema)}, exact);
+export type TddCheck = Static<typeof checkSchema>;
+export function validText(value: unknown, max: number = LIMITS.string): value is string {
+ return typeof value === "string" && !!value.trim() && !value.includes("\0") && Buffer.byteLength(value) <= max;
+}
+export function validateTddCheck(value: unknown): TddCheck {
+ if (!Check(checkSchema, value)) throw new Error("Invalid TDD check");
+ const check = structuredClone(value);
+ if (!Check(checkSchema, check) || ![check.behavior, check.test, check.command, check.cwd, check.configuration, ...check.paths, ...check.fixtures, ...check.stubs.flatMap(stub => [stub.path, stub.symbol, stub.reason])].every(v => validText(v))) throw new Error("Invalid TDD check");
+ // RED evidence becomes part of the next input. Leave room for GREEN's task
+ // and envelope instead of accepting an immutable check that cannot be sent.
+ if (Buffer.byteLength(JSON.stringify(check)) > LIMITS.tddCheck) throw new Error("TDD check byte limit exceeded (8 KiB); narrow to one behavior");
+ return check;
+}
+function phaseCompliance(phase: "red" | "green") {
+ const common = {id: StringEnum(["tdd"] as const), policy: StringEnum(["required"] as const), phase: StringEnum([phase]), reason: text, limitations: list(text)};
+ return object({...common, status: StringEnum(["satisfied", "blocked"] as const), check: Type.Optional(checkSchema), observation: Type.Optional(object({...observation.properties, outcome: StringEnum([phase === "red" ? "expected-failure" : "passed"]), exitCode: Type.Integer({minimum: phase === "red" ? 1 : 0, maximum: phase === "red" ? 255 : 0})}, exact))}, exact);
+}
 export type TddObservation = Static<typeof observation>;
-export type TddCycle = Static<typeof tddCycle>;
-export type TddCompliance = Static<typeof tddCompliance>;
+type ComplianceShape = Static<ReturnType<typeof phaseCompliance>>;
+export type TddCompliance = Omit<ComplianceShape, "status" | "check" | "observation"> & (
+ {status: "satisfied"; check: TddCheck; observation: TddObservation} | {status: "blocked"}
+);
 const payloads = {
  explorer: object({ observations: list(object({ reference: text, observation: text }, exact)), unknowns: list(text) }, exact),
  architect: object({ decisions: list(text), contracts: list(text), handoff: list(text) }, exact),
@@ -88,11 +123,11 @@ export function resultSchema(task: GuildTask) {
   protocol: StringEnum([PROTOCOL] as const), version: Type.Integer({minimum: 2, maximum: 2}),
   runId: Type.String({ enum: [task.runId] }), taskId: Type.String({ enum: [task.taskId] }),
   role: Type.String({ enum: [task.role] }), profile: Type.String({ enum: [task.profile] }),
-  taskOutcome: StringEnum(["succeeded", "blocked"] as const), compliance: Type.Array(tddCompliance, {minItems: task.practices.length, maxItems: task.practices.length}),
+  taskOutcome: StringEnum(["succeeded", "blocked"] as const), compliance: Type.Array(phaseCompliance(task.practices[0]?.phase ?? "red"), {minItems: task.practices.length, maxItems: task.practices.length}),
   summary: text, blockers: list(text), limitations: list(text), payload: payloads[task.role],
  }, exact);
 }
-export type GuildReport = Omit<Static<ReturnType<typeof resultSchema>>, "version"> & {version: GuildTask["version"]};
+export type GuildReport = Omit<Static<ReturnType<typeof resultSchema>>, "version" | "compliance"> & {version: GuildTask["version"]; compliance: TddCompliance[]};
 export function validateResult(value: unknown, task: GuildTask): GuildReport {
  if (!Check(resultSchema(task), value)) throw new Error("Invalid Guild result schema or identity");
  if (Buffer.byteLength(JSON.stringify(value)) > LIMITS.result) throw new Error("Guild result byte limit exceeded");
@@ -101,7 +136,7 @@ export function validateResult(value: unknown, task: GuildTask): GuildReport {
   if (part && typeof part === "object") for (const child of Object.values(part)) checkBytes(child);
  };
  checkBytes(value);
- const report = value as GuildReport;
+ const report = value;
  if (task.role === "writer") {
   const payload = report.payload as Static<typeof payloads.writer>;
   if ((report.taskOutcome === "succeeded" && !payload.artifacts.length)
@@ -111,14 +146,18 @@ export function validateResult(value: unknown, task: GuildTask): GuildReport {
  }
  if (report.blockers.some(blocker => !blocker.trim()) || (report.taskOutcome === "blocked" ? !report.blockers.length : report.blockers.length > 0 || report.compliance.some(claim => claim.status !== "satisfied"))) throw new Error("Inconsistent Guild task outcome and blockers/compliance");
  for (const claim of report.compliance) {
-  if (claim.status === "blocked" && !claim.reason.trim()) throw new Error("Blocked TDD requires a reason");
-  if (claim.status === "satisfied" && (claim.reason !== "" || !claim.cycles.length)) throw new Error("Satisfied TDD requires completed cycles and empty reason");
-  for (const cycle of claim.cycles) {
-   if (![cycle.behavior, cycle.test, cycle.red.command, cycle.red.observed, cycle.green.command, cycle.green.observed, ...cycle.red.evidence, ...cycle.green.evidence].every(value => value.trim())) throw new Error("TDD cycle strings must be nonblank");
-   if (cycle.red.outcome !== "expected-failure" || cycle.red.exitCode === 0 || cycle.green.outcome !== "passed" || cycle.green.exitCode !== 0 || cycle.red.command !== cycle.green.command) throw new Error("TDD requires same-command expected red failure and passing green");
+  const keys = ["id", "policy", "phase", "reason", "limitations", "status"];
+  exactKeys(claim, claim.status === "blocked" ? keys : [...keys, "check", "observation"]);
+  if (claim.status === "blocked") {
+   if (!validText(claim.reason)) throw new Error("Blocked TDD requires a reason");
+   continue;
   }
+  const check = validateTddCheck(claim.check);
+  const practice = task.practices[0];
+  if (claim.reason !== "" || report.taskOutcome !== "succeeded" || !claim.observation || claim.observation.command !== check.command || ![claim.observation.observed, ...claim.observation.evidence].every(v => validText(v))) throw new Error("Invalid satisfied TDD phase observation");
+  if (practice.phase === "green" && !isDeepStrictEqual(check, practice.check)) throw new Error("GREEN must use accepted RED check");
  }
- return report;
+ return report as GuildReport;
 }
 export function hasIdentityMismatch(args: unknown, task: GuildTask): boolean {
  return args !== null && typeof args === "object" && ["protocol", "version", "runId", "taskId", "role", "profile"].some(key => Object.hasOwn(args, key) && (args as Record<string, unknown>)[key] !== task[key as keyof GuildTask]);
@@ -129,7 +168,8 @@ export function childTools(role: GuildRole, capability?: BackgroundCapability): 
  return [...GUILD_ROLE_DEFINITIONS[role].tools, SUBMIT_TOOL, ...(capability ? [ASK_TOOL] : [])];
 }
 export function renderReport(report: GuildReport): string {
- return ["Guild report — child-reported claims (not host-verified)", report.summary,
+ const phase = report.compliance[0]?.phase;
+ return ["Guild report — child-reported claims (not host-verified)", ...(phase ? [`${phase.toUpperCase()} phase report only; not behavior completion. Parent review is separate from collection.`] : []), report.summary,
   `\n## taskOutcome\n${report.taskOutcome}`, `\n## compliance\n${JSON.stringify(report.compliance)}`,
   ...Object.entries(report.payload).map(([key, value]) => `\n## ${key}\n${typeof value === "string" ? value : JSON.stringify(value, null, 2)}`),
   `\n## blockers\n${JSON.stringify(report.blockers)}`, `\n## limitations\n${JSON.stringify(report.limitations)}`].join("\n");

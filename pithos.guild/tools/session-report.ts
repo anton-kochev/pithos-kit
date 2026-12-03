@@ -216,6 +216,12 @@ function analyzeSession(file: string, header: Json, entries: Json[], diagnostics
 	return { handovers, parentCost };
 }
 
+function phaseCompliance(details: Json): string | undefined {
+ const claim = Array.isArray(details.report?.compliance) ? details.report.compliance.find((item: Json) => item?.id === "tdd") : undefined;
+ if ((claim?.phase === "red" || claim?.phase === "green") && (claim.status === "satisfied" || claim.status === "blocked")) return `${claim.phase}:${claim.status}`;
+ return undefined;
+}
+
 function record(input: {
 	file: string; header: Json; details: Json; args: Json; entry: "tool" | "direct"; runId?: string; status: string;
 	childCost?: number; outputBytes?: number; rework?: boolean; traces: Map<string, HandoverTrace>;
@@ -224,7 +230,7 @@ function record(input: {
 	const role = details.role ?? args.role;
 	const profile = details.profile ?? args.profile;
 	const target = typeof role === "string" && typeof profile === "string" ? `${role}/${profile}` : String(details.member ?? args.member ?? "unknown");
-	const tdd = Array.isArray(details.report?.compliance) ? details.report.compliance.find((item: Json) => item?.id === "tdd")?.status : undefined;
+	const tdd = phaseCompliance(details);
 	const trace = input.runId ? input.traces.get(input.runId) : undefined;
 	const turns = details.usage?.turns;
 	return omitUndefined({
@@ -376,7 +382,7 @@ function backgroundRecords(file: string, header: Json, entries: Json[], traces: 
 			entry: "background" as const, runId: identity.runId, taskId: identity.taskId, originEntryId: admission.id,
 			target: `${identity.role}/${identity.profile}`, status: details.status ?? "unknown",
 			taskOutcome: details.report?.taskOutcome,
-			tdd: details.report?.compliance?.find((item: Json) => item.id === "tdd")?.status,
+			tdd: phaseCompliance(details),
 			admissionToTerminalMs: Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : undefined,
 			durationMs: trace?.startedAt !== undefined && trace.endedAt !== undefined ? trace.endedAt - trace.startedAt : undefined,
 			childCost: isCount(native) ? native : undefined,
@@ -422,7 +428,7 @@ export function formatReport(report: SessionReport): string {
 	section("By entry", summary.byEntry);
 	section("By status", summary.byStatus);
 	section("Task outcome", summary.byTaskOutcome);
-	section("TDD compliance (child-reported)", summary.byTdd);
+	section("TDD phase compliance (child-reported; not parent acceptance)", summary.byTdd);
 	lines.push("", "Duration");
 	row("Measured", summary.durationMs.count);
 	if (summary.durationMs.median !== undefined) row("Median / p90", `${seconds(summary.durationMs.median)} / ${seconds(summary.durationMs.p90!)}`);

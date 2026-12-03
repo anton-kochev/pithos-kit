@@ -10,7 +10,7 @@ const rolePayload = {
  reviewer: {scope: [], findings: [], verdict: 'Approve'},
  writer: {artifacts: [{path: 'draft.md', description: 'Scripted artifact claim'}], sources: [], checks: []},
 };
-const report = {...header, taskOutcome: practices.length ? 'blocked' : 'succeeded', compliance: practices.length ? [{id: 'tdd', policy: 'required', status: 'blocked', reason: 'Scripted, no task tests', cycles: [], limitations: []}] : [], summary: 'Scripted report', blockers: practices.length ? ['Fixture'] : [], limitations: [], payload: text === 'question-coder-report' ? rolePayload.coder : rolePayload[task.role]};
+const report = {...header, taskOutcome: practices.length ? 'blocked' : 'succeeded', compliance: practices.length ? [{id: 'tdd', policy: 'required', phase: 'red', status: 'blocked', reason: 'Scripted, no task tests', limitations: []}] : [], summary: 'Scripted report', blockers: practices.length ? ['Fixture'] : [], limitations: [], payload: text === 'question-coder-report' ? rolePayload.coder : rolePayload[task.role]};
 const submit = () => {
  emit({type: 'message_end', message: {role: 'assistant', content: [{type: 'toolCall', name: 'guild_submit_result', id: 'submit', arguments: report}], usage: {input: 3}}});
  emit({type: 'tool_execution_start', toolName: 'guild_submit_result', toolCallId: 'submit', args: report});

@@ -384,7 +384,13 @@ function copyReport(value: BackgroundTerminalResult, identity: LedgerIdentity): 
  if (Buffer.byteLength(JSON.stringify(value)) > 65536) throw new Error("Terminal byte limit");
  // Revalidate stored report shape, not execution authority or truth of child claims.
  const task = buildTask({role: identity.role, profile: identity.profile, runId: identity.runId, taskId: identity.taskId,
-  task: "Restored observation, not an execution request", practices: value.report?.compliance.map(item => ({id: item.id, policy: item.policy})) ?? []});
+  task: "Restored observation, not an execution request", practices: value.report?.compliance.map(item => {
+   const practice = {id: item.id, policy: item.policy};
+   if (item.phase === "red") return {...practice, phase: "red" as const};
+   return {...practice, phase: "green" as const, redRunId: "observation-only", check: item.status === "satisfied" ? item.check : {
+    behavior: "unknown", test: "unknown", paths: ["unknown"], fixtures: [], stubs: [], command: "unknown", cwd: "unknown", configuration: "unknown",
+   }};
+  }) ?? []});
  const projected = projectBackgroundResult({...value, errorMessage: value.diagnostic} as GuildRoleRunResult, task);
  if (!isDeepStrictEqual(projected, value)) throw new Error("Noncanonical terminal DTO");
  return projected;

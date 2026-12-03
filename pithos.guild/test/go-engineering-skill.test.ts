@@ -37,7 +37,7 @@ describe("Guild go-engineering skill", () => {
     }
     const readme = readFileSync(resolve(guildRoot, "README.md"), "utf8");
     assert.match(readme, /\/skill:go-engineering/);
-    assert.match(readme, /\/guild-handover coder\/go/);
+    assert.match(readme, /Ask the main agent to use coder\/go/);
     assert.match(readme, /profile: "go"[\s\S]*id: "tdd"/);
   });
 

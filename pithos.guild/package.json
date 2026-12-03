@@ -68,11 +68,6 @@
         "summary": "List the Guild roster, inspect background status, or request cancellation and join cleanup."
       },
       {
-        "name": "guild-handover",
-        "usage": "/guild-handover [role/profile | legacy-alias] [task]",
-        "summary": "Delegate a blocking task directly from the interactive TUI."
-      },
-      {
         "name": "commit",
         "usage": "/commit [instructions]",
         "summary": "Create a context-scoped Conventional Commit with confirmation."
@@ -129,6 +124,10 @@
       }
     ],
     "tools": [
+      {
+        "name": "guild_review_phase",
+        "summary": "Review a collected required-TDD phase without launching another worker."
+      },
       {
         "name": "guild_handover",
         "summary": "Run a blocking handover to an isolated Guild role/profile target; prefer guild_start for background work."
@@ -242,7 +241,8 @@
     "src",
     "LICENSE",
     "NOTICE.md",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "test": "node --import tsx --test test/*.test.ts",

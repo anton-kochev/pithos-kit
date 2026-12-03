@@ -84,6 +84,17 @@ describe("Guild TDD skill", () => {
     assert.match(verification, /report[\s\S]*(?:failure|unable|could not|not run)/iu);
   });
 
+  it("requires delegated RED to run the named runtime test and limits compile-only RED to compile-time contracts", () => {
+    const delegated = section(readFileSync(skillPath, "utf8"), "Delegated required TDD");
+    const coder = readFileSync(resolve(guildRoot, "agents/roles/coder.md"), "utf8");
+    const parent = readFileSync(resolve(guildRoot, "src/tdd-phase.ts"), "utf8");
+    for (const text of [delegated, coder, parent]) {
+      assert.match(text, /runtime behavior[\s\S]*run(?:s)? the named test/iu);
+      assert.match(text, /compile-only RED[\s\S]*only[\s\S]*compile-time contract/iu);
+      assert.match(text, /(?:block|refuse acceptance)[\s\S]*(?:cannot|unavailable)/iu);
+    }
+  });
+
   it("documents pragmatic exceptions and distinguishes pinning from driving", () => {
     const skill = readFileSync(skillPath, "utf8");
     const exceptions = section(skill, "When to flex (and when to skip)");

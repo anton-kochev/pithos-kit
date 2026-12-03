@@ -16,7 +16,7 @@ import { LiveTranscriptStore } from "../src/live-transcript.ts";
 
 const fixture = fileURLToPath(new URL("./fixtures/background-child.mjs", import.meta.url));
 const seam = { invocation: (args: string[]) => ({ command: process.execPath, args: [fixture, ...args] }), limits: { command: 2000, handshake: 3000, run: 8000, question: 4000, eof: 1000, term: 500, kill: 1000 } };
-const input = { role: "coder", profile: "typescript", task: "Work", practices: [{ id: "tdd", policy: "required" }] };
+const input = { role: "coder", profile: "typescript", task: "Work", practices: [{ id: "tdd", policy: "required", phase: "red" }] };
 const context = () => ({ cwd: process.cwd(), projectTrusted: false, getBranch: () => [] });
 const standalone = { PITHOS_GUILD_PLAN_MODE: "standalone" };
 const silent = { emit() {} };
@@ -177,7 +177,7 @@ test("three asking children retain their PIDs and a queued fourth keeps its admi
    assert.ok(Date.now() < deadline, "all three children must ask");
    await new Promise(resolve => setImmediate(resolve));
   }
-  const raw = { ...input, task: "Work", practices: [{ id: "tdd", policy: "required" }] };
+  const raw = { ...input, task: "Work", practices: [{ id: "tdd", policy: "required", phase: "red" }] };
   const ctx = { ...context(), model: "original/model", thinkingLevel: "high", onEvent: observe };
   const fourth = runtime.start(owner, raw, ctx);
   assert.equal(fourth.status, "queued");
@@ -201,7 +201,7 @@ test("three asking children retain their PIDs and a queued fourth keeps its admi
   assert.equal(new Set([...results.map(result => result.taskId), (runtime.status(owner, fourth.id).result as any).taskId]).size, 4);
   const queued = captures.find(c => c.envelope.runId === fourth.id);
   assert.equal(queued.envelope.task, "Work");
-  assert.deepEqual(queued.envelope.practices, [{ id: "tdd", policy: "required" }]);
+  assert.deepEqual(queued.envelope.practices, [{ id: "tdd", policy: "required", phase: "red" }]);
   assert.equal(optionsSeen[3].cwd, process.cwd());
   assert.equal(queued.args[queued.args.indexOf("--model") + 1], "original/model");
   assert.equal(queued.args[queued.args.indexOf("--thinking") + 1], "high");
@@ -371,7 +371,7 @@ test("synchronous observer errors and accidental promise rejection cannot fail t
  const runtime = createGuildBackgroundRuntime({ bus: silent, parentEnvironment: standalone, runner: options => { retained.push(options); return runBackgroundGuildRoleForTest(options, seam); } });
  let owner = runtime.activate(), oldEvents = 0, newEvents = 0, updates = 0;
  try {
-  assert.deepEqual(Object.keys(runtime).sort(), ["activate", "isCurrent", "start", "status", "list", "reply", "wait", "collect", "release", "cancel", "retire", "shutdown", "planParticipant", "runExclusive", "sendUpdate"].sort());
+  assert.deepEqual(Object.keys(runtime).sort(), ["activate", "isCurrent", "isQuiescent", "start", "status", "list", "reply", "wait", "collect", "release", "cancel", "retire", "shutdown", "planParticipant", "runExclusive", "sendUpdate"].sort());
   assert.ok(Object.isFrozen(owner));
   const first = runtime.start(owner, input, { ...context(), onEvent() { oldEvents++; throw Error("observer"); }, onUpdate() { updates++; return Promise.reject(Error("accidental async observer")); } });
   await runtime.wait(owner, first.id, 5000);

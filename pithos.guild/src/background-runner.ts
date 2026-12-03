@@ -71,7 +71,7 @@ async function run(options: RunBackgroundGuildRoleOptions, seam: TestSeam): Prom
   if (childChannel.hasSubscribers) {childId = randomUUID(); publish({type: "start"});}
   const cores = await loadGuildSkillCores(seam.packageRoot ?? packageRoot, task.role, task.practices);
   result.selectedSkills = cores.map(core => core.receipt);
-  const prompts = await writeGuildRoleSystemPrompts(task.role, task.profile, cores);
+  const prompts = await writeGuildRoleSystemPrompts(task.role, task.profile, cores, options.phaseContext);
   directory = prompts.directory;
   const taskFile = join(directory, "task.json");
   await fs.writeFile(taskFile, JSON.stringify(task), {mode: 0o600});

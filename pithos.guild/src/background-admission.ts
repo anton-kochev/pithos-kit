@@ -74,7 +74,7 @@ export function createGuildBackgroundAdmission<C = undefined>({ authority, bus, 
      const practices = copy.practices;
      const length = practices.length;
      if (length > 1) throw new Error("Invalid Guild practices.");
-     copy.practices = length ? [copyFields(practices[0], ["id", "policy"])] : [];
+     copy.practices = length ? [copyFields(practices[0], ["id", "policy", "phase", "redRunId", "check"])] : [];
     }
     const canonical = validateInput(copy);
     const readiness = discoverPlan(bus, planBoundaryFor(mode, readPersistedPlanState(context)), authority.planParticipant);

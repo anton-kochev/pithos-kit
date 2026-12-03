@@ -76,7 +76,18 @@ export class GuildExecutionAuthority<C = undefined> {
       }
     } });
     this.holds.set(owner, lease);
-    this.mutation++;
+    const committed = ++this.mutation;
+    let notified = false;
+    this.acquiringPlan = true;
+    try {
+      this.options.afterPlanHold?.(scope?.owner);
+      notified = true;
+    } catch { /* The caller must not lose access to an installed lease. */ }
+    finally { this.acquiringPlan = false; }
+    if (!notified || committed !== this.mutation || this.scope !== scope || this.state !== state) {
+      lease.release();
+      return { kind: "unavailable", reason: "Plan posthold refused." };
+    }
     return { kind: "held", lease };
   }
 
@@ -84,7 +95,7 @@ export class GuildExecutionAuthority<C = undefined> {
    * It must not retain a production bypass; resources not returned remain its responsibility.
    */
   constructor(private readonly createRegistry: () => BackgroundRunRegistry<C>,
-    private readonly options: { beforePlanHold?: (owner: GuildOwner | undefined) => boolean } = {}) {}
+    private readonly options: { beforePlanHold?: (owner: GuildOwner | undefined) => boolean; afterPlanHold?: (owner: GuildOwner | undefined) => void } = {}) {}
 
   activate(): GuildOwner {
     if (this.state !== "inactive") throw new Error(`Authority is ${this.state}.`);
@@ -127,6 +138,7 @@ export class GuildExecutionAuthority<C = undefined> {
   private isClosed(): boolean { return this.state === "closed"; }
 
   isCurrent(owner: GuildOwner): boolean { return this.state === "active" && this.scope?.owner === owner; }
+  isQuiescent(owner: GuildOwner): boolean { return this.isCurrent(owner) && !this.holds.size && this.scope!.registry.isQuiescent(); }
   private require(owner: GuildOwner): Scope<C> {
     if (!this.isCurrent(owner)) throw new Error(this.isClosed() ? "Guild owner has shut down." : "Invalid or stale Guild owner.");
     return this.scope!;

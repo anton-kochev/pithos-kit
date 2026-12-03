@@ -128,7 +128,7 @@ it("treats present wrong protocol or version as fatal before schema repair", () 
 it("instructs the child to report required TDD as claims without waivers", () => {
  const h = harness();
  const prompt = h.emit("before_agent_start", {systemPrompt: "base"}).systemPrompt;
- for (const field of ["taskOutcome", "compliance", "cycles", "limitations", "blocked", "same exact command", "preimplementation", "not host-certified", "Host role/tools/protocol"]) assert.ok(prompt.includes(field), field);
+ for (const field of ["taskOutcome", "compliance", "observation", "limitations", "blocked", "same accepted check", "assigned phase", "not host-certified", "Host role/tools/protocol"]) assert.ok(prompt.includes(field), field);
  assert.deepEqual({minimum: h.tool.parameters.properties.version.minimum, maximum: h.tool.parameters.properties.version.maximum}, {minimum: 2, maximum: 2});
  assert.doesNotMatch(JSON.stringify(h.tool.parameters), /"(?:anyOf|oneOf|const)"\s*:/);
  assert.ok(h.tool.parameters.required.includes("compliance"));

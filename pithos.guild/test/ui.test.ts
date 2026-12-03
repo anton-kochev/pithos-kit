@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import {
-  createGuildHandoverProgress,
   createGuildPanel,
   renderGuildCall,
   renderGuildLifecycleMessage,
@@ -18,6 +17,14 @@ const theme = {
   bold: (text: string) => text,
   inverse: (text: string) => `\x1b[7m${text}\x1b[27m`,
 } as any;
+
+it("labels completed TDD handovers as phase reports rather than accepted behavior", () => {
+ for (const phase of ["red", "green"]) {
+  const rendered = renderGuildResult({content: [{type: "text", text: "Phase observation"}], details: {role: "coder", profile: "general", status: "completed", taskOutcome: "succeeded", practices: [{id: "tdd", policy: "required", phase}]}}, {expanded: false}, theme).render(100).join("\n");
+  assert.match(rendered, new RegExp(`${phase.toUpperCase()} phase reported`));
+  assert.doesNotMatch(rendered, /✓ Completed/);
+ }
+});
 
 describe("Guild visual presentation", () => {
   it("renders canonical queued and running entries distinctly with balanced half-row edges", () => {
@@ -227,46 +234,6 @@ describe("Guild visual presentation", () => {
     assert.ok(cancelled.split("\n").length <= 5);
   });
 
-  it("renders animated live activity and exposes cancellable progress", () => {
-    let renders = 0;
-    const progress = createGuildHandoverProgress({
-      role: "architect",
-      profile: "dotnet",
-      source: "package",
-      phase: "queued",
-      task: "Explore the repository and report any .NET artifacts",
-      startedAt: Date.now(),
-    }, {
-      requestRender: () => { renders += 1; },
-    } as any, theme, {
-      matches: (data: string, binding: string) => data === "escape" && binding === "tui.select.cancel",
-    } as any);
-
-    try {
-      const initial = progress.render(180);
-      assert.ok(initial.every((line) => visibleWidth(line) <= 110));
-      assert.match(initial.join("\n"), /Guild Relay.*\[○ Queued\s+00:00\]/);
-      assert.match(initial.join("\n"), /architect\/dotnet.*package.*read-only/i);
-      assert.match(initial.join("\n"), /Request.*Explore the repository/);
-      assert.match(initial.join("\n"), /Starting handover.*cancel/);
-      assert.ok(initial.length <= 5);
-      assert.doesNotMatch(initial.join("\n"), /USER|MISSION|◇|◆|openai-codex/);
-
-      progress.update({ phase: "running", activity: "Scanning repository", activityTool: "find", turns: 2 });
-      const active = progress.render(100).join("\n");
-      assert.match(active, /Guild Relay.*\[● Running\s+00:00\]/);
-      assert.match(active, /Scanning repository/);
-      assert.match(active, /find · 2 turns/);
-      assert.ok(renders > 0);
-
-      progress.handleInput("escape");
-      assert.equal(progress.signal.aborted, true);
-      assert.match(progress.render(100).join("\n"), /Cancelling/);
-    } finally {
-      progress.dispose();
-    }
-  });
-
   it("uses color and spacing instead of bold direct-handover chrome", () => {
     const lightweightTheme = {
       ...theme,
@@ -290,21 +257,10 @@ describe("Guild visual presentation", () => {
       lightweightTheme,
     ).render(90));
 
-    const progress = createGuildHandoverProgress({
-      role: "architect",
-      profile: "typescript",
-      source: "package",
-      task: "Inspect repository",
-      startedAt: Date.now(),
-    }, { requestRender: () => undefined } as any, lightweightTheme, { matches: () => false } as any);
-    try {
-      assert.doesNotThrow(() => progress.render(90));
-    } finally {
-      progress.dispose();
-    }
+
   });
 
-  it("renders legacy persisted identities, calls, and progress options as compatibility fallbacks", () => {
+  it("renders legacy persisted identities and calls as compatibility fallbacks", () => {
     const legacyDetails = {
       member: "dotnet-architect",
       memberSource: "builtin",
@@ -330,18 +286,7 @@ describe("Guild visual presentation", () => {
     assert.match(call, /Guild.*dotnet-architect/);
     assert.match(call, /Resume history/);
 
-    const progress = createGuildHandoverProgress({
-      member: "dotnet-architect",
-      memberSource: "builtin",
-      role: "architect",
-      task: "Resume in-flight handover",
-      startedAt: Date.now(),
-    }, { requestRender: () => undefined } as any, theme, { matches: () => false } as any);
-    try {
-      assert.match(progress.render(100).join("\n"), /dotnet-architect.*built-in.*read-only/i);
-    } finally {
-      progress.dispose();
-    }
+
   });
 
   it("renders canonical calls and expandable completion cards without legacy member fields", () => {
@@ -408,29 +353,6 @@ it("keeps compact edges and an inline selection hint while fullscreen dashboard 
  assert.equal(panel.handleMouse!({type: "wheel", button: "none", y: 2} as any), undefined);
 });
 
-it("direct inspection opens/back/scroll without abort, and disposal releases each viewer", () => {
- let opens = 0; let disposals = 0; let inputs = 0;
- const progress = createGuildHandoverProgress({role: "coder", profile: "typescript", source: "package", task: "Work", startedAt: 0,
-  createInspection: () => {opens++; return {render: () => ["detail"], invalidate() {}, handleInput() {inputs++;}, dispose() {disposals++;}};},
- }, {requestRender() {}}, theme, {matches: (data: string) => data === "escape"});
- try {
-  assert.match(progress.render(100).join("\n"), /F6.*Enter.*inspect/);
-  for (const key of ["\x1b[17~", "\r"]) {
-   progress.handleInput(key); assert.deepEqual(progress.render(100), ["detail"]);
-   progress.update({activity: "Updated while inspecting", turns: 3});
-   progress.handleInput("\x1b[A"); assert.equal(progress.signal.aborted, false);
-   progress.handleInput("escape"); assert.equal(progress.signal.aborted, false);
-   assert.match(progress.render(100).join("\n"), /Updated while inspecting/);
-  }
-  progress.handleInput("\r"); progress.handleInput("\x1b[17~");
-  assert.equal(disposals, 3); assert.equal(inputs, 2);
-  progress.handleInput("\r"); progress.dispose(); progress.dispose();
-  assert.equal(opens, 4); assert.equal(disposals, 4); assert.equal(progress.signal.aborted, false);
- } finally { progress.dispose(); }
- const cancellable = createGuildHandoverProgress({role: "coder", profile: "general", source: "package", task: "Work", startedAt: 0}, {requestRender() {}}, theme, {matches: () => true});
- cancellable.handleInput("escape"); assert.equal(cancellable.signal.aborted, true); cancellable.dispose();
-});
-
 it("shows code-comments receipts by ID only in tool and direct results", () => {
  const details = {status: "completed", taskOutcome: "succeeded", role: "coder", profile: "typescript", output: "Done", selectedSkills: [
   {id: "tdd", source: "package", path: "private/tdd", bytes: 12, sha256: "privatehash"},
@@ -445,36 +367,4 @@ it("shows code-comments receipts by ID only in tool and direct results", () => {
    assert.doesNotMatch(text, /private\/|privatehash|unrecognized/);
   }
  }
-});
-
-it("disposed handover progress ignores late updates without requesting render", () => {
-  let renders = 0;
-  const progress = createGuildHandoverProgress({
-    role: "coder", profile: "typescript", source: "package", task: "Work", startedAt: Date.now(),
-  }, { requestRender() { renders++; } }, theme, { matches: () => false });
-  try {
-    progress.dispose();
-    const before = renders;
-    progress.update({ activity: "Late result", phase: "running", turns: 4 });
-    assert.equal(renders, before);
-    assert.doesNotMatch(progress.render(100).join("\n"), /Late result/);
-  } finally {
-    progress.dispose();
-  }
-});
-
-it("handover cancellation does not request render after reentrant disposal", () => {
-  let renders = 0;
-  const progress = createGuildHandoverProgress({
-    role: "coder", profile: "typescript", source: "package", task: "Work", startedAt: Date.now(),
-  }, { requestRender() { renders++; } }, theme, { matches: () => true });
-  try {
-    progress.signal.addEventListener("abort", () => progress.dispose(), { once: true });
-    const before = renders;
-    progress.handleInput("escape");
-    assert.equal(progress.signal.aborted, true);
-    assert.equal(renders, before);
-  } finally {
-    progress.dispose();
-  }
 });

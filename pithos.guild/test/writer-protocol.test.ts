@@ -19,7 +19,7 @@ it("admits writer/general only at every input and task envelope boundary", () =>
   assert.throws(() => buildTask({...input, profile, runId: "r", taskId: "t"}), /unsupported/i);
   assert.throws(() => validateTask({...task(), profile}), /unsupported/i);
  }
- assert.throws(() => validateInput({...input, practices: [{id: "tdd", policy: "required"}]}), /practices/i);
+ assert.throws(() => validateInput({...input, practices: [{id: "tdd", policy: "required", phase: "red"}]}), /practices/i);
  assert.deepEqual(childTools("writer"), ["read", "grep", "find", "ls", "git_read", "edit", "write", "guild_submit_result"]);
 });
 

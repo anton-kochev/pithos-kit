@@ -95,7 +95,7 @@ Atlas documents its own command with `/pithos help`. Every other public package 
 ```text
 /ask --help
 /tasks --help
-/guild-handover --help
+/guild --help
 /plan --help
 ```
 

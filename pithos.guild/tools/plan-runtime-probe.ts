@@ -110,7 +110,7 @@ async function main() {
     assert.deepEqual(cases.map(record => [record.order, record.case]),
       ["guild-first", "plan-first"].flatMap(order =>
         ["busy-entry", "active-veto-and-reopen", "held-navigation-and-fresh-owner",
-          "branch-roundtrip-reconciliation", "interactive-plan-and-direct-guild"].map(name => [order, name])));
+          "branch-roundtrip-reconciliation", "interactive-plan-and-blocking-guild"].map(name => [order, name])));
     for (const core of cases) assert.equal(core.status, "passed", JSON.stringify(core));
     assert.equal(records.at(-1)?.phase, "summary");
     assert.equal(records.at(-1)?.passed, 10);

@@ -28,11 +28,11 @@ for (const path of ["agents/roles/reviewer.md", "skills/code-review-standards/SK
 
 it("both parent entry points carry the review brief and gap-closure contract", () => {
   const source = read("src/guild.ts");
-  const help = source.slice(source.indexOf("const GUILD_HANDOVER_HELP"), source.indexOf("const GUILD_HANDOVER_PARAMETERS"));
+  const background = read("src/background-tools.ts").split("\n").find(line => line.includes("For guild_start reviewer")) ?? "";
   const guidelines = source.slice(source.indexOf("promptGuidelines:"), source.indexOf("parameters: GUILD_HANDOVER_PARAMETERS"));
-  for (const text of [help, guidelines, read("README.md")]) {
+  for (const text of [background, guidelines, read("README.md")]) {
     for (const contract of [/original requirement/i, /verbatim/i, /user constraints and decisions/i,
-      /implementer assumptions/i, /scope and comparison/i, /plan[^\n]*optional/i,
+      /implementer assumptions/i, /scope and comparison/i, /plan[^\n]*optional|optional plan/i,
       /verification evidence and limitations/i, /explicit local (?:file )?paths/i,
       /read (?:them|those files)/i, /secrets/i, /another review/i, /limited review as complete/i]) {
       assert.match(text, contract);

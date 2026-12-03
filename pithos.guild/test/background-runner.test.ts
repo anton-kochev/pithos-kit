@@ -29,7 +29,7 @@ test("background RPC completes only after handshake, report, settlement, exit an
 for (const role of ["coder", "reviewer"] as const) test(`Go background ${role} uses its profile and unchanged role cores/tools`, {timeout: 8000}, async () => {
  let args: string[] = [], prompt = "";
  const result = await runBackgroundGuildRoleForTest({...options, role, profile: "go",
-  ...(role === "coder" ? {practices: [{id: "tdd" as const, policy: "required" as const}]} : {}),
+  ...(role === "coder" ? {practices: [{id: "tdd" as const, policy: "required" as const, phase: "red" as const}]} : {}),
   onEvent(event) {
    if (event.type !== "fixture") return;
    args = event.args as string[];
@@ -141,7 +141,7 @@ test('question timeout replies unavailable without joining a permanently abandon
 
 test('canonical practices, model, thinking, trust and fixed skill selection are inherited', {timeout: 8000}, async () => {
  let args: string[] = [];
- const result = await runBackgroundGuildRoleForTest({...options, model: 'selected/model', thinkingLevel: 'high', practices: [{id: 'tdd', policy: 'required'}], onEvent(event) {if (event.type === 'fixture') args = event.args as string[];}}, seam);
+ const result = await runBackgroundGuildRoleForTest({...options, model: 'selected/model', thinkingLevel: 'high', practices: [{id: 'tdd', policy: 'required', phase: 'red'}], onEvent(event) {if (event.type === 'fixture') args = event.args as string[];}}, seam);
  assert.equal(result.status, 'completed', result.errorMessage);
  assert.equal(result.report?.taskOutcome, 'blocked');
  assert.deepEqual(result.selectedSkills?.map(skill => skill.id), ['tdd', 'code-comments']);

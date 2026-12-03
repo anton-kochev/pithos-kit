@@ -138,6 +138,10 @@ export interface BackgroundObserver {
 }
 
 export interface GuildBackgroundContext extends BackgroundAdmissionContext {
+ reservePhase?(admission: BackgroundAdmissionObservation): string | undefined;
+ phaseContext?(): string | undefined;
+ rejectPhase?(runId: string): void;
+ collectPhase?(runId: string, report: import("./protocol.ts").GuildReport | undefined, signal?: AbortSignal): "reviewable" | "invalidated" | undefined;
  /** Effectful host validation runs before Plan reads/discovery. Public adapters supply both guards. */
  validateCurrent?(): boolean;
  /** Trusted host predicate: read-only, with no coordination, UI, persistence or observable mutation.
@@ -166,9 +170,10 @@ type Binding = Readonly<Omit<GuildBackgroundContext, "getBranch" | "observation"
 }>;
 
 /** Explicitly activated composition shared by blocking registration and internal background admission. */
-export function createGuildBackgroundRuntime({ bus, parentEnvironment, runner = runBackgroundGuildRole, limits, onChange, onEvent, onUpdate, onRunStart, beforePlanHold }: {
+export function createGuildBackgroundRuntime({ bus, parentEnvironment, runner = runBackgroundGuildRole, limits, onChange, onEvent, onUpdate, onRunStart, beforePlanHold, afterPlanHold }: {
  bus: CoordinationBus;
  beforePlanHold?: (owner: GuildOwner | undefined) => boolean;
+ afterPlanHold?: (owner: GuildOwner | undefined) => void;
  parentEnvironment?: { readonly PITHOS_GUILD_PLAN_MODE?: unknown };
  runner?: typeof runBackgroundGuildRole;
  limits?: BackgroundLimits;
@@ -223,7 +228,7 @@ export function createGuildBackgroundRuntime({ bus, parentEnvironment, runner = 
     if (!current()) throw new Error("Invalid or stale Guild owner.");
    }
    const result = await runner({
-    ...request.input, runId: request.id, taskId: binding.taskId,
+    ...request.input, phaseContext: binding.phaseContext?.(), runId: request.id, taskId: binding.taskId,
     cwd: binding.cwd, model: binding.model, thinkingLevel: binding.thinkingLevel, projectTrusted: binding.projectTrusted,
     signal: request.signal,
     onReady(control) {
@@ -266,7 +271,7 @@ export function createGuildBackgroundRuntime({ bus, parentEnvironment, runner = 
   beforeSchedule: request => request.context.beforeSchedule(request.id, request.input),
   onTerminal: (snapshot, binding) => binding.onTerminal(snapshot),
   onChange: (change, binding) => binding.onChange(change),
- }), { beforePlanHold });
+ }), { beforePlanHold, afterPlanHold });
  let starting = false;
  const captureGuard = { reentered: false };
  async function dispatchUpdate(id: string, state: Updates, update: { updateId: string; text: string }) {
@@ -300,6 +305,7 @@ export function createGuildBackgroundRuntime({ bus, parentEnvironment, runner = 
   activate: () => authority.activate(),
   runExclusive: <T>(owner: GuildOwner, operation: (signal: AbortSignal) => T | PromiseLike<T>, signal?: AbortSignal, onPhase?: ConcurrentRunQueueOptions["onPhase"]) => authority.runExclusive(owner, operation, signal, onPhase),
   isCurrent: (owner: GuildOwner) => authority.isCurrent(owner),
+  isQuiescent: (owner: GuildOwner) => authority.isQuiescent(owner),
   start(owner: GuildOwner, input: unknown, context: GuildBackgroundContext) {
    if (starting || checking) { captureGuard.reentered = true; throw new Error("Reentrant background capture."); }
    starting = true;
@@ -335,9 +341,11 @@ export function createGuildBackgroundRuntime({ bus, parentEnvironment, runner = 
     let admitted: BackgroundAdmissionObservation, token: unknown;
     let metadata: BackgroundRunMetadata;
     let admittedPlan: PlanReadiness | undefined;
+    let phaseContext: string | undefined;
     const binding: Binding = Object.freeze({ owner, taskId, cwd: context.cwd, model: context.model,
      thinkingLevel: context.thinkingLevel, projectTrusted: context.projectTrusted, onEvent: context.onEvent, onUpdate: context.onUpdate,
      get metadata() { return metadata; },
+     phaseContext: () => phaseContext,
      checkCurrent: assertFinalCurrent,
      check() {
       if (checking) { captureGuard.reentered = true; throw new Error("Reentrant background control."); }
@@ -367,6 +375,7 @@ export function createGuildBackgroundRuntime({ bus, parentEnvironment, runner = 
        if (readiness.kind === "blocked") throw new Error(`Plan admission blocked: ${readiness.reason}`);
        admittedPlan = readiness;
        if (reserve) token = reserve(admitted);
+       phaseContext = context.phaseContext?.();
        if (readPersistedPlanState(branch) !== "inactive" || !revalidatePlan(readiness)) throw new Error("Plan changed during reservation.");
       }
       assertFinalCurrent();

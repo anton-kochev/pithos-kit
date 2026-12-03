@@ -2,7 +2,7 @@
 
 A standalone bounded Guild with stable exploration, architecture, implementation, review, and writing roles; reusable general, front-end, Angular, TypeScript, .NET, Rust, and Go profiles; and technical discovery, delivery planning, content-craft, repository-aware Go engineering, Clean Architecture, CQRS, code-review, code-comments, Conventional Commit, and test-driven development guidance for [pi](https://github.com/earendil-works/pi-mono).
 
-The extension adds agent-callable `guild_handover` and controlled `create_commit` tools, plus interactive `/guild-handover` and `/commit` commands. Every handover names a canonical `role/profile`, starts an isolated ephemeral pi process with package-controlled prompts and a role-owned hard tool allowlist, and inherits the parent session's active provider, model, thinking level, working directory, and project-trust decision.
+The extension adds agent-callable `guild_handover` and `guild_review_phase` tools and the controlled `create_commit` tool, plus interactive `/guild` and `/commit` commands. Every handover names a canonical `role/profile`, starts an isolated ephemeral pi process with package-controlled prompts and a role-owned hard tool allowlist, and inherits the parent session's active provider, model, thinking level, working directory, and project-trust decision.
 
 ## At a glance
 
@@ -10,15 +10,9 @@ Guild hands **one focused task** to an isolated child: choose a role for its per
 
 On a qualified host, **use `guild_start` for normal delegation across all roles**, including `writer/general`: **three occupied slots and eight pending starts**, in the parent's working directory. Admission returns immediately rather than waiting for child completion. The main agent can continue independent work or finish its turn and handle another user request while children keep running. Children can ask the parent for clarification and continue in the same process after an answer. Background controls and automatic parent notices remain subject to runtime qualification, Plan protection, and explicit result collection.
 
-`guild_handover` and `/guild-handover` remain **explicitly blocking** alternatives: they wait for completion and serialize children. They are also available on hosts without background capabilities, but are not a background fallback. A live dashboard or a separate child process does not mean the parent is free.
+`guild_handover` remains an **explicitly blocking** alternative: it waits for completion and serializes children. It is also available on hosts without background capabilities, but is not a background fallback. A live dashboard or a separate child process does not mean the parent is free.
 
-For example, in Pi's interactive TUI:
-
-```text
-/guild-handover explorer/typescript Find where user input is validated and cite relevant files.
-```
-
-Or ask the main agent, “Use explorer/typescript to find the validation path and report the evidence.” The child can inspect but not edit; for an implementation, delegate a separate coder task with scope and acceptance criteria. See [Usage](#usage) for coder, reviewer, and required-TDD examples.
+Ask the main agent, “Use explorer/typescript to find the validation path and report the evidence.” The child can inspect but not edit; for an implementation, delegate a separate coder task with scope and acceptance criteria. See [Usage](#usage) for coder, reviewer, and required-TDD examples.
 
 ## Install
 
@@ -92,7 +86,7 @@ There are 29 supported role/profile pairs: all 28 engineering pairs plus `writer
 Use `writer/general` for technical or nontechnical writing. General does not mean nontechnical: put domain and topic requirements in the brief rather than selecting a technology profile. Supply the audience, purpose, format, voice/tone, length, source material, explicit output path, and acceptance criteria. For example:
 
 ```text
-/guild-handover writer/general Write a 900-word article for junior developers about database indexes. Use docs/index-notes.md as the factual source. Save to docs/articles/indexes.md. Use an approachable tone, explain the limits of analogies, and flag gaps rather than inventing evidence.
+Ask the main agent to use writer/general: Write a 900-word article for junior developers about database indexes. Use docs/index-notes.md as the factual source. Save to docs/articles/indexes.md. Use an approachable tone, explain the limits of analogies, and flag gaps rather than inventing evidence.
 ```
 
 Writer requires an explicit destination in the task. If it is absent, unsafe, outside scope, or would overwrite conflicting content without authorization, the child should report blocked instead of choosing a path. Existing assigned documents may be revised when authorized; preserve unrelated edits. This is prompt guidance, not host-enforced path confinement or a filesystem sandbox. The host validates the report, not the existence, accuracy, or ownership of reported artifacts.
@@ -148,7 +142,7 @@ Use `pi config` or `pi config -l` to disable this resource, then run `/reload`. 
 
 ### Independent review workflow
 
-Review is independent scrutiny of original needs, plan/design, and implementation, not a plan-conformance stamp. A plan is optional. Parent and direct-command callers supply a self-contained brief in the existing task field; children do not inherit the conversation or ambient context files. Preserve material requirements rather than substituting an author's checklist. Use explicit local file paths for longer context and instruct the child to read those files; disclose inaccessible references, omit unrelated context and secrets.
+Review is independent scrutiny of original needs, plan/design, and implementation, not a plan-conformance stamp. A plan is optional. Parent callers supply a self-contained brief in the existing task field; children do not inherit the conversation or ambient context files. Preserve material requirements rather than substituting an author's checklist. Use explicit local file paths for longer context and instruct the child to read those files; disclose inaccessible references, omit unrelated context and secrets.
 
 Reusable review brief:
 
@@ -167,7 +161,7 @@ Assess context sufficiency; retain supported findings and disclose unassessed di
 No-plan existing-code example:
 
 ```text
-/guild-handover reviewer/typescript Review src/cache.ts at HEAD for resource cleanup against its public contract; no feature request or written plan exists. Read src/cache.ts and test/cache.test.ts. Objective: identify leaks on cancellation. User decision: preserve the public API. Implementer assumption: cancellation always follows initialization. Scope is these paths at HEAD, not working-tree changes. Verification: no commands run; inspect tests, do not claim execution. Report missing essential context rather than inventing intent.
+Ask the main agent to use reviewer/typescript: Review src/cache.ts at HEAD for resource cleanup against its public contract; no feature request or written plan exists. Read src/cache.ts and test/cache.test.ts. Objective: identify leaks on cancellation. User decision: preserve the public API. Implementer assumption: cancellation always follows initialization. Scope is these paths at HEAD, not working-tree changes. Verification: no commands run; inspect tests, do not claim execution. Report missing essential context rather than inventing intent.
 ```
 
 For a change review, replace the scope with the exact comparison and include the original request, for example: `Original requirement: "Cancellation must release the worker even before startup completes." Read docs/cancellation-contract.md and review src/worker.ts and test/worker.test.ts against HEAD, including staged and unstaged changes. Plan: none. User constraint: preserve the API. Author assumption: startup cannot fail. Verification: npm test passed per supplied author log docs/review/test-output.txt; read it, treat it as supplied evidence, not your own execution.` Use real scoped paths and evidence, not these illustrative names.
@@ -207,7 +201,7 @@ TDD previously shipped with the retired `@pithos-kit/skills` package and then At
 Use `explorer/go`, `architect/go`, `coder/go`, or `reviewer/go` for delegated Go work. These targets have the same role-owned tools and isolation as other engineering profiles; `writer/go` is not supported. The compact profile inspects actual module, workspace, toolchain, dependency, and build evidence rather than assuming newer Go APIs or a framework.
 
 ```text
-/guild-handover coder/go Reproduce the cancellation bug in internal/worker with a focused test, fix it, and run the relevant checks. Preserve the public API.
+Ask the main agent to use coder/go: Reproduce the cancellation bug in internal/worker with a focused test, fix it, and run the relevant checks. Preserve the public API.
 /skill:go-engineering [task context]
 ```
 
@@ -216,7 +210,7 @@ The parent-discoverable `go-engineering` skill supplies a common baseline for se
 TDD applies directly to Go. The skill reuses Guild's language-neutral `tdd` methodology and adds Go test idioms and version-aware tooling. To require TDD for a delegated coder, use the existing explicit practice option:
 
 ```text
-guild_handover({ role: "coder", profile: "go", task: "Implement the scoped behavior with tests and verification", practices: [{ id: "tdd", policy: "required" }] })
+guild_handover({ role: "coder", profile: "go", task: "Write and run one failing test for the scoped behavior; stop at RED", practices: [{ id: "tdd", policy: "required", phase: "red" }] })
 ```
 
 DDD is conditional on meaningful domain complexity. Guidance uses idiomatic Go types, package boundaries, and invariant ownership, with explicit zero-value and aliasing contracts. It does not require repositories for every entity, CQRS, event sourcing, microservices, or .NET-style layers.
@@ -284,7 +278,7 @@ guild_start({ role: "explorer", profile: "typescript", taskSummary: "Locate inpu
 guild_start({ role: "writer", profile: "general", task: "Revise docs/guide.md for senior engineers using docs/accepted-design.md. Keep the existing format and length; cover the accepted API changes without inventing claims. Edit only docs/guide.md." })
 ```
 
-Both `guild_start` and `guild_handover` accept an optional parent-written `taskSummary`: one short objective sentence for display, without an extra model call. The full `task` remains authoritative and reaches the child unchanged; `taskSummary` never enters the strict child task envelope. Summaries must be nonblank, NUL-free strings of at most **512 UTF-8 bytes** (oversized or invalid values are rejected). Multiline summaries are accepted but whitespace is collapsed for display; terminal controls are removed and the sentence is capped at 80 terminal columns. If omitted, or empty after sanitization, the display falls back to a shortened task preview—not a semantic summary. Existing callers and manual handovers need no new field.
+Both `guild_start` and `guild_handover` accept an optional parent-written `taskSummary`: one short objective sentence for display, without an extra model call. The full `task` remains authoritative and reaches the child unchanged; `taskSummary` never enters the strict child task envelope. Summaries must be nonblank, NUL-free strings of at most **512 UTF-8 bytes** (oversized or invalid values are rejected). Multiline summaries are accepted but whitespace is collapsed for display; terminal controls are removed and the sentence is capped at 80 terminal columns. If omitted, or empty after sanitization, the display falls back to a shortened task preview—not a semantic summary. The summary is optional, including for phase assignments.
 
 After admission, continue independent work or finish the parent turn. Do not immediately poll or wait merely because a child is running. Keep parent/child edits in separate scopes; there are no file locks or worktrees. On a qualified continuation host, a question or terminal notice brings the parent back when safe, with user input taking priority. A terminal notice is not a collected or verified report: call `guild_wait` with `timeoutMs: 0` to collect it, then verify the claims. Without automatic continuation, use `/guild status` or a fresh user request to inspect and collect work; do not promise an automatic follow-up.
 
@@ -292,21 +286,22 @@ For explicitly blocking delegation, or on hosts without background tools, use th
 
 ```text
 guild_handover({ role: "explorer", profile: "typescript", task: "Locate input validation and cite relevant files" })
-guild_handover({ role: "coder", profile: "typescript", task: "...scope and acceptance criteria...", practices: [{ id: "tdd", policy: "required" }] })
+guild_handover({ role: "coder", profile: "typescript", task: "Write one failing test for the accepted behavior and stop", practices: [{ id: "tdd", policy: "required", phase: "red" }] })
 ```
 
-Delegate directly from the interactive TUI:
+The direct `/guild-handover` command has been removed. Ask the main agent to delegate. Only coder can request required TDD; omission and `[]` mean no requirement. Tool arguments share strict validation: exact keys, nonblank/NUL-free task, task <=32 KiB UTF-8, canonical input <=40 KiB, host envelope <=48 KiB. Accepted practices are copied before queue admission.
 
-```text
-/guild-handover
-/guild-handover architect/typescript
-/guild-handover coder/typescript Implement validation and run the tests
-/guild-handover typescript-coder Implement validation and run the tests
-/guild-handover --json {"role":"coder","profile":"typescript","task":"Implement validation","practices":[{"id":"tdd","policy":"required"}]}
-/guild-handover --help
-```
+### Parent-reviewed delegated TDD
 
-With no target, the command opens a role picker followed by a supported-profile picker; choosing writer automatically selects general without a redundant profile picker. With no task for a coder, it asks **No requirement** or **TDD required** before opening the multiline editor; other roles open the editor directly. Selection/editor cancellation creates no handover. `--json` must be the leading standalone option followed by one complete canonical JSON object, with no trailing data. Other command tasks (including embedded `--json` or TDD text) remain literal and never select practices. Only coder can request required TDD; omission and `[]` mean no requirement. Tool arguments, direct JSON and editor input share strict validation: exact keys, nonblank/NUL-free task, task <=32 KiB UTF-8, canonical input <=40 KiB, host envelope <=48 KiB. Accepted practices are copied before queue admission. The command waits for the main agent to become idle and applies the same Plan-mode gate, inherited trust decision, queue, tools, and child runner as the agent tool. Direct execution is intentionally TUI-only.
+Required TDD has one workflow: one behavior, RED, parent review, GREEN (including optional small production refactoring), parent review. One slice can be open per live Guild owner. The old phase-less required practice is no longer supported. The parent can do small fixes locally instead of delegating.
+
+1. Start a fresh coder with `phase: "red"`. For runtime behavior it writes one focused test, compiles and runs the named case, and stops at its intended failure. Add minimal declarations or throw-only stubs if needed to run the test (in .NET, `throw new NotImplementedException()`); no implementation logic. Compile-only RED is acceptable only for a deliberate compile-time contract. If the runtime test cannot run, report blocked.
+2. Collect the actual report (`guild_wait` for background work). Compare the changes with the phase's starting state, including staged, unstaged and untracked files, inspect the assertions and stubs, and independently reproduce the intended failure. Verify the runner actually selected the named test. If any evidence is missing or the test is wrong, request changes or stop.
+3. Call `guild_review_phase({runId, decision: {verdict: "accept", evidence, check}})` with the returned host run ID, the parent's verification evidence and the exact reviewed check. The check contains `behavior`, `test` (named case and protected section for mixed files), explicit test file `paths`, `fixtures`, `stubs` (each `{path, symbol, reason}`), `command`, `cwd` and `configuration` (including relevant non-secret overrides). Its serialized size is capped at 8 KiB to leave room for the GREEN assignment. Use `request-changes` or `stop` with a `reason` instead when acceptance is not justified. Retry the rejected phase with a fresh coder. To abandon an accepted RED or pending retry, call `stop` on the current run ID, reconcile the files and begin a fresh RED.
+4. Start another fresh coder with `practices: [{id: "tdd", policy: "required", phase: "green", redRunId: runId, check}]`. The same accepted check and profile must be used. The coder replaces stubs and implements only that behavior, preserving accepted tests, fixtures and runner configuration. A gap in the test goes back to the parent. A successful RED report alone never permits GREEN.
+5. Collect GREEN, inspect the changes against the accepted RED state, rerun the same named test and the relevant broader checks, and accept GREEN via `guild_review_phase` only if the behavior is verified. Then choose the next behavior. Review never starts another child automatically.
+
+The gate tracks a live parent scope, not a durable workflow. A terminal notice, cancelled wait or historical report does not grant review authority. Plan entry, retirement and workspace changes can revoke an open slice. Collection may still return a report and its one-time usage even when the phase is invalidated; that observation does not permit GREEN. On blocking-only hosts without the qualified semantic interrupt capability, Guild also watches the active parent operation's abort signal when available. A normal completed parent turn does not revoke an accepted RED. Idle interrupts without an observable signal or lifecycle event cannot be detected reliably on those hosts. Interrupted work may leave failing tests and stubs in the shared working directory; reconcile actual files before starting fresh. Parent acceptance records an attestation, not host-certified execution or filesystem confinement.
 
 List the fixed package roles, profiles, permissions, and aliases without launching a child:
 
@@ -315,7 +310,7 @@ List the fixed package roles, profiles, permissions, and aliases without launchi
 /guild --help
 ```
 
-Both commands also accept `-h`; help returns before idle waits, UI prompts, admission checks, or child execution. Task input remains free-form. New child completions must use the exact result protocol below; prose alone is never a successful completion.
+The roster command also accepts `-h`; help returns before idle waits, UI prompts, admission checks, or child execution. Task input remains free-form. New child completions must use the exact result protocol below; prose alone is never a successful completion.
 
 ### Background tools and manual controls
 
@@ -354,7 +349,7 @@ A semantic application interrupt, including Escape dispatched to the native inte
 
 ## Live transparency
 
-On the blocking path, accepted handovers are serialized, across all roles and both blocking entry paths, as exclusive operations through one shared process-local scheduler. Their FIFO waiting backlog remains unbounded, preserving existing blocking admission rather than imposing a new overflow limit. The compact dashboard distinguishes queued, running, waiting and stopping work. Each run has a compact metadata row and its own short task sentence. Sentences are sanitized single lines capped at 80 terminal columns (including the ellipsis), then clipped to available panel width. Model settings and tools remain hidden; the original delegated task is unchanged:
+On the blocking agent-tool path, accepted handovers are serialized across all roles as exclusive operations through one shared process-local scheduler. Their FIFO waiting backlog remains unbounded, preserving existing blocking admission rather than imposing a new overflow limit. The compact dashboard distinguishes queued, running, waiting and stopping work. Each run has a compact metadata row and its own short task sentence. Sentences are sanitized single lines capped at 80 terminal columns (including the ellipsis), then clipped to available panel width. Model settings and tools remain hidden; the original delegated task is unchanged:
 
 ```text
 Guild · 1 occupied · 1 queued · 0 waiting · 0 stopping
@@ -384,15 +379,15 @@ The dashboard has no inspector modal or global F6 binding. Its component and sel
 
 Compatibility: inspected installed Pi 1.0.4's public `ctx.ui.setWidget` component factory, `ctx.ui.onTerminalInput` unsubscribe/`{consume: true}` contract, component-local mouse coordinates and `matchesKey`/keybindings APIs. One lightweight observer exists while the widget is mounted, including when panel navigation is inactive; activation/return and ticker updates do not re-register it. Rebuilds dispose the old observer; widget cleanup/shutdown dispose it and detail subscriptions. Stale listeners and cleared widget factories are inert.
 
-Activation and continued capture are guarded by public `TUI.hasOverlay()`, Guild direct-progress ownership, and an isolated structural check of the runtime-public `getFocusedComponent()` capability (omitted from the declared TUI interface). Only focused editors exposing CustomEditor's public text/app-action/extension-shortcut hooks are eligible; dialog/progress owners release capture and receive input unchanged. Missing focus capability or unsupported replacement editors disable keyboard activation rather than risk intercepting dialogs. A foreign custom screen deliberately exposing the same editor hooks cannot be distinguished through these public capabilities. It does not call `setFocus`, replace the editor, or access private runtime fields. Check `/hotkeys` for user/extension conflicts.
+Activation and continued capture are guarded by public `TUI.hasOverlay()`, and an isolated structural check of the runtime-public `getFocusedComponent()` capability (omitted from the declared TUI interface). Only focused editors exposing CustomEditor's public text/app-action/extension-shortcut hooks are eligible; dialog/progress owners release capture and receive input unchanged. Missing focus capability or unsupported replacement editors disable keyboard activation rather than risk intercepting dialogs. A foreign custom screen deliberately exposing the same editor hooks cannot be distinguished through these public capabilities. It does not call `setFocus`, replace the editor, or access private runtime fields. Check `/hotkeys` for user/extension conflicts.
 
 The transcript store is memory-only and session-local, independent of `PITHOS_GUILD_TRACE`. It retains at most 256 KiB of strings and 500 entries per run, with individual strings capped at 16 KiB and displayed tasks at 4 KiB and optional summaries at 512 bytes; up to 10 completed runs/2 MiB of completed content are retained, subject to a global 64-run/4 MiB string budget. Limits include stored identifiers and metadata strings, not the entire JavaScript heap. Evictions and truncation of active transcripts are visible; completed snapshots are retained privately for diagnostics, not as dashboard rows. All retained transcripts clear on shutdown, reload, or session replacement. Viewing does not add transcript history to parent model context or tool-result details, create session files, or make extra model requests. Repository/tool output may still contain secrets: anyone viewing the terminal can see that content, and the live view is a bounded excerpt, not a complete saved child session.
 
-Agent-invoked handovers use that aggregate dashboard. A direct `/guild-handover` uses a width-capped cancellable card with canonical identity, package source, permission level, queue state, elapsed time, turns, and real child-tool activity. On that card, **F6** or **Enter** opens its own transcript; **Esc** or **F6** returns to progress without cancelling. Back on the progress card, **Esc/Ctrl+C** cancels as before. Completion, failure, or cancellation closes the direct live view and renders the terminal report. Completed reports render as Markdown; a valid blocked task is transport-completed with a warning **Blocked** treatment and retained report (not a tool error). Failures receive diagnostics; cancellations use a compact terminal treatment. Details include requested practices, task outcome and host-selected skill receipts; ordinary rendering shows only selected skill IDs.
+Agent-invoked handovers use that aggregate dashboard. Completed reports render as Markdown; successful TDD phase reports are labelled **RED phase reported** or **GREEN phase reported**, not accepted behaviors. A valid blocked task is transport-completed with a warning **Blocked** treatment and retained report (not a tool error). Failures receive diagnostics; cancellations use a compact terminal treatment. Details include requested practices, task outcome and host-selected skill receipts; ordinary rendering shows only selected skill IDs.
 
-While its registration and dialog remain current, each direct handover records one hidden user-initiated `started` event and exactly one correlated `completed`, `failed`, or `cancelled` event with `triggerTurn: false`. A blocked task remains `completed` with explicit `taskOutcome: blocked`. Reports and diagnostics are delimited as task data rather than instructions. Picker/editor cancellation creates no lifecycle event. When the final run stops, the entire dashboard automatically disappears: widget, footer status, ticker, controller and input observer clear immediately, even with selected/expanded detail, a nonempty draft or changed focus ownership. No Esc is needed; stale callbacks cannot consume subsequent editor input. Terminal shutdown fences handover callbacks and publication before aborting execution, then independently cleans up UI and joins owned execution cleanup.
+When the final run stops, the entire dashboard automatically disappears: widget, footer status, ticker, controller and input observer clear immediately, even with selected/expanded detail, a nonempty draft or changed focus ownership. No Esc is needed; stale callbacks cannot consume subsequent editor input. Terminal shutdown fences handover callbacks and publication before aborting execution, then independently cleans up UI and joins owned execution cleanup.
 
-For handovers, `session_shutdown` permanently closes that registration: saved entry points cannot restart work, and shutdown joins accepted execution tails, not arbitrary command promises. Native idle waits, pickers and editors are fenced on resumption, not cancelled or drained. A direct custom dialog closes once during owned shutdown cleanup only if it has not already been host-disposed; host disposal revokes its saved `done` callback and settles Guild’s local wait without waiting for the native custom promise. Late completion cannot use that callback to restore an old draft. A started command may therefore have no terminal lifecycle message after shutdown or host disposal. Native same-session tree retirement and fresh-intent rearm are connected as described below. These guarantees do not prevent the host itself from mounting an arbitrarily delayed custom factory or extend to `create_commit`; semantic interrupt support is conditional as described above, and deterministic doubles and Pi 1.4.0 source inspection are not full Pi-runtime certification.
+For handovers, `session_shutdown` permanently closes that registration: saved entry points cannot restart work, and shutdown joins accepted execution tails and owned cleanup. Native same-session tree retirement and fresh-intent rearm are connected as described below. These guarantees do not extend to `create_commit`; semantic interrupt support is conditional as described above, and deterministic doubles and Pi 1.4.0 source inspection are not full Pi-runtime certification.
 
 Serialization covers all blocking Guild handovers within one extension runtime. Cancellation of queued work never launches a child; cancellation of active work holds the scheduler until the child process terminates and cleanup finishes. Children share the parent's working directory; Guild creates no worktrees. Separate Pi processes and external tools remain outside this guarantee. Guild remains independent of Pi's native specialist facility and does not observe its lifecycle or messages.
 
@@ -402,7 +397,7 @@ Background UI delivery uses fair batches of at most eight items/8 KiB, with over
 
 Only the first top-level `guild_wait` collection can return known native child usage, with a persisted correlated receipt. Repeats are informational without attribution; nested waits are blocked before claiming. Unknown usage is not measured zero. Durable claims are at-most-once, **not crash-atomic exactly-once credit**: a lost tool return may never be credited. An interrupted restored observation explicitly collected by wait is cancelled with unknown usage.
 
-Agent-invoked blocking handovers return the child's token usage and cost to Pi, so they count in the footer, `/session`, and session totals. Usage is omitted when any child turn lacks a complete breakdown. Direct `/guild-handover` runs keep usage in their lifecycle details only, because Pi does not let extensions add usage to custom messages.
+Agent-invoked blocking handovers return the child's token usage and cost to Pi, so they count in the footer, `/session`, and session totals. Usage is omitted when any child turn lacks a complete breakdown.
 
 Children run without their own session files. Set `PITHOS_GUILD_TRACE=1` to record each child transcript locally as `<session dir>/guild/<session id>/<child id>.jsonl`: a header with run, role/profile and parent-session correlation, finalized child events (streaming `message_update` events are dropped), stderr, and an end record. Only the exact environment value `1` enables recording. Files are private (`0600`, directories `0700`), with a 16 MiB content budget plus truncation/end-record metadata overhead; overflow writes a `truncated` marker and keeps the end record. Traces contain raw repository content and tool output. Recording failures are logged and never affect the handover.
 
@@ -426,7 +421,7 @@ rust-coder → coder/rust
 code-reviewer → reviewer/general
 ```
 
-Aliases cannot change prompts, profiles, or role tool ceilings, and no sunset is promised. Direct commands accept aliases visibly; resumed old `{ member, task }` tool calls are normalized before the strict canonical schema is validated.
+Aliases cannot change prompts, profiles, or role tool ceilings. Old `{ member, task }` blocking tool calls are normalized before the strict canonical schema is validated; there is no direct command route.
 
 Guild no longer reads `~/.pi/agent/agents` or `.pi/agents` and has no user/global configuration layer. The migration does not delete those directories or their files, and arbitrary prompt overrides are not converted. Repository guidance may remain in `AGENTS.md`, but Guild children do not inherit ambient context files; delegated tasks must be self-contained or explicitly ask the child to inspect relevant repository guidance. The fixed reviewer core, coder code-comments core, writer content-craft core, and explicitly required coder TDD core are injected into their respective child prompts; other ambient skills and profile-selected resources remain unavailable.
 
@@ -441,7 +436,7 @@ Each Guild target runs with:
 - `--no-extensions`, `--no-skills`, `--no-prompt-templates`, and `--no-context-files`, with one explicit absolute local `--extension`: package-owned `src/child-protocol.ts` for blocking print/JSON children, or `src/background-child-protocol.ts` for retained background RPC children;
 - no recursive Guild delegation and no user/project member, system-prompt, append-prompt, skill, extension, template, or context-file discovery.
 
-The tool and direct command both fail closed while Plan mode is active or indeterminate. The inherited trust decision controls `--approve` versus `--no-approve`; it does not expand role tools. Only coder has shell access, so this remains guardrail-oriented delegation rather than a filesystem sandbox. Task input stays free-form; completion is structured.
+The blocking tool fails closed while Plan mode is active or indeterminate. The inherited trust decision controls `--approve` versus `--no-approve`; it does not expand role tools. Only coder has shell access, so this remains guardrail-oriented delegation rather than a filesystem sandbox. Task input stays free-form; completion is structured.
 
 Blocking Guild handovers do not support parent–child clarification exchanges. Blocking children run in print/JSON mode with stdin ignored: the parent cannot send follow-up instructions to the running child, and the child has no ask-parent/reply operation. Live transcripts are observational, not a messaging channel. Supply essential context before delegation; if missing information blocks the task, the child reports blockers and the parent can supply that information in a new handover, not resume the same child. The same-child corrective opportunity described below repairs result submission only, not missing task context.
 
@@ -449,9 +444,9 @@ Cancellation terminates the child process and waits for shutdown and owned clean
 
 ## Exact completion protocol
 
-One host builder binds `guild/2` version 2 to a run ID, unique task ID, canonical role/profile, and original task text. It does not infer scope, acceptance criteria, or write leases from prose. Blocking agent tools, direct commands, and editor input share the blocking runner; background tools use the retained RPC runner. Both paths use host-owned `completed`, `failed`, or `cancelled` outcomes. Legacy persisted prose reports remain displayable, but cannot complete a new handover.
+One host builder binds `guild/2` version 2 to a run ID, unique task ID, canonical role/profile, and original task text. It does not infer scope, acceptance criteria, or write leases from prose. Blocking agent tools use the blocking runner; background tools use the retained RPC runner. Both paths use host-owned `completed`, `failed`, or `cancelled` outcomes. Legacy persisted prose reports remain displayable, but cannot complete a new handover.
 
-Children must submit `guild_submit_result` **alone in its tool batch**, once. Common exact fields are `protocol`, `version`, `runId`, `taskId`, `role`, `profile`, `taskOutcome`, `compliance`, `summary`, `blockers`, `limitations`, and `payload`. `taskOutcome` is `succeeded` only with no blockers and all requested compliance satisfied; `blocked` requires a nonblank blocker. `compliance` is empty unless coder required TDD was selected. Required TDD needs one exact record with status `satisfied` (at least one same-command red nonzero/green zero claimed cycle) or `blocked` (nonblank reason, blocked task outcome). Missing execution or meaningful preimplementation red is blocked, not waived. Up to eight completed cycles are reportable; diagnostics and 1–4 evidence references per red/green observation remain child claims. Role payloads are:
+Children must submit `guild_submit_result` **alone in its tool batch**, once. Common exact fields are `protocol`, `version`, `runId`, `taskId`, `role`, `profile`, `taskOutcome`, `compliance`, `summary`, `blockers`, `limitations`, and `payload`. `taskOutcome` is `succeeded` only with no blockers and all requested compliance satisfied; `blocked` requires a nonblank blocker. `compliance` is empty unless coder required TDD was selected. Required TDD needs one exact record for the assigned `red` or `green` phase with status `satisfied` (one check and observation: expected nonzero failure for RED or zero exit for GREEN) or `blocked` (nonblank reason, blocked task outcome). GREEN must match the accepted RED check. Missing execution or meaningful preimplementation RED is blocked, not waived. Diagnostics and 1–4 evidence references remain child claims. Phase success is not slice completion; only parent acceptance of collected GREEN closes the behavior. Role payloads are:
 
 - explorer: referenced `observations` and `unknowns`;
 - architect: `decisions`, `contracts`, and `handoff`;
@@ -465,7 +460,7 @@ Empty findings and unperformed checks are legitimate when reported honestly. Eac
 
 A malformed submission or prose-only completion gets **one shared corrective opportunity in the same child**. The next assistant response must submit the result alone; there is no respawn, queue re-entry, or reset on continued agent runs. Identity mismatch, mixed batches, duplicates, post-submission work, exhausted repair, missing handshake/settlement, process/provider errors, and cleanup failures fail closed. Cancellation and failure override a previously valid submission. Mixed-batch rejection is not a claim that sibling work never happened or was rolled back.
 
-Reports, commands, changes, references, TDD cycles, and judgments are **child-reported claims**, not authenticated or host-certified truth. Fixed package core selection is host-owned: every coder selects `skills/code-comments/SKILL.md`, with `skills/tdd/SKILL.md` first when required TDD is requested; reviewer selects only `skills/code-review-standards/SKILL.md`; writer selects only `skills/content-craft/SKILL.md`; explorer and architect select none. Each selected raw valid UTF-8 core must be a canonical regular package file <=32 KiB; missing, symlinked or oversized cores fail before child launch. Its complete content is embedded with absolute source and references-directory anchors, not loaded via ambient skills or references preloading. Details receipts record package-relative path, byte count and SHA-256 of injected raw bytes; they attest selection, not authenticity, child attention, or test execution. Host role/tools/protocol overrides required practice, which overrides general skill exceptions. For optional parent-selected reviewer work, the caller supplies the self-contained review brief above in the task (not coder practices), with an author report if available; the reviewer classifies claims as corroborated/contradicted/unverified. No automatic reviewer pipeline is installed. These guardrails are not a filesystem sandbox. Tool failures carry structured terminal details and are marked as errors through Pi's `tool_result` hook. Known usage is retained on failures/cancellation: `usageFields` identifies fields actually observed, totals may be partial, and `usageKnown: false` means the numeric compatibility placeholders must not be read as measured zero usage.
+Reports, commands, changes, references, TDD phase observations, and judgments are **child-reported claims**, not authenticated or host-certified truth. Fixed package core selection is host-owned: every coder selects `skills/code-comments/SKILL.md`, with `skills/tdd/SKILL.md` first when required TDD is requested; reviewer selects only `skills/code-review-standards/SKILL.md`; writer selects only `skills/content-craft/SKILL.md`; explorer and architect select none. Each selected raw valid UTF-8 core must be a canonical regular package file <=32 KiB; missing, symlinked or oversized cores fail before child launch. Its complete content is embedded with absolute source and references-directory anchors, not loaded via ambient skills or references preloading. Details receipts record package-relative path, byte count and SHA-256 of injected raw bytes; they attest selection, not authenticity, child attention, or test execution. Host role/tools/protocol overrides required practice, which overrides general skill exceptions. For optional parent-selected reviewer work, the caller supplies the self-contained review brief above in the task (not coder practices), with an author report if available; the reviewer classifies claims as corroborated/contradicted/unverified. No automatic reviewer pipeline is installed. These guardrails are not a filesystem sandbox. Tool failures carry structured terminal details and are marked as errors through Pi's `tool_result` hook. Known usage is retained on failures/cancellation: `usageFields` identifies fields actually observed, totals may be partial, and `usageKnown: false` means the numeric compatibility placeholders must not be read as measured zero usage.
 
 
 ## Development
@@ -532,7 +527,7 @@ The continuation default requires all 16 cases; focused `--case` runs remain `qu
 
 Parent logs `/tmp/guild-completion-parent-{native16,shared-rpc,tests,typecheck,pack}.log` record 16/16, actual RPC, Guild **919**, typecheck and a **70-file** package dry-run. Selected provider-source checks record **543 passed/36 configured skips** (43 passed/4 skipped files), plus root TypeScript checking in `/tmp/guild-command-parent-provider543{,-tsc}.log`, not the full upstream suite/build. The final parent sweep also passed Plan **391**, Atlas **127** plus typecheck/23-file dry-run, root **3**, stock shutdown/navigation/Plan probes **8/9/10**, the three-worker accounting probe and RPC compatibility probe (`/tmp/guild-completion-parent-*.log`). These are local evidence, not published attestations; no physical TTY, live-provider or broad-version certification is claimed.
 
-One factory-created `GuildExecutionRuntime` per `registerGuild` now owns blocking tool/direct scheduling and shutdown drain through the same private execution authority and registry. Its internal scheduler defaults to three active background operations across all roles and eight pending background operations, independently of the unbounded blocking backlog. A single FIFO and exclusive barriers prevent background work from overtaking already admitted blocking work. Any nonterminal background record (queued, running, waiting, or stopping) refuses new blocking admission; retained terminal records alone do not.
+One factory-created `GuildExecutionRuntime` per `registerGuild` now owns blocking tool scheduling and shutdown drain through the same private execution authority and registry. Its internal scheduler defaults to three active background operations across all roles and eight pending background operations, independently of the unbounded blocking backlog. A single FIFO and exclusive barriers prevent background work from overtaking already admitted blocking work. Any nonterminal background record (queued, running, waiting, or stopping) refuses new blocking admission; retained terminal records alone do not.
 
 The default runtime composes the real background runner lazily; qualified hosts expose the five background tools described above. Blocking reports still use their existing result path rather than background records. Blocking lifecycle and live Plan admission are connected as described below; semantic interrupt integration requires a qualified host. Ordinary Plan-free blocking remains available, without treating silence as proof of Plan absence. Tests using injected runners and stable participant leases verify these scheduling contracts, not actual-runtime, provider, or completed cross-package integration.
 
@@ -542,7 +537,7 @@ The default runtime composes the real background runner lazily; qualified hosts 
 
 The frozen Plan participant and its independent owner leases survive registry replacement, bridging held protection into each new registry before publication. Observational waits detach caller/scope abort listeners and reject stale delivery after invalidation; caller cancellation does not cancel the run. Previously accepted exclusive results and cancellation joins can settle after retirement, but remain bound to the old registry.
 
-Live registration initially activates one owner for both existing blocking entry paths and joins terminal shutdown on `session_shutdown`. Its factory must transfer a fresh, inactive synchronous runtime; rejected reuse does not shut down the original owner. Native tree retirement now invalidates that scope and fences its UI, trace and result callbacks; only fresh eligible intent can activate a replacement scope on the same runtime. Background policy is enforced by the admission facade below. Stock Pi has no installed interrupt capability; conditional tool exposure neither infers Plan absence nor certifies Pi >=1.0 compatibility.
+Live registration initially activates one owner for the blocking agent tool and qualified background tools, and joins terminal shutdown on `session_shutdown`. Its factory must transfer a fresh, inactive synchronous runtime; rejected reuse does not shut down the original owner. Native tree retirement now invalidates that scope and fences its UI, trace and result callbacks; only fresh eligible intent can activate a replacement scope on the same runtime. Background policy is enforced by the admission facade below. Stock Pi has no installed interrupt capability; conditional tool exposure neither infers Plan absence nor certifies Pi >=1.0 compatibility.
 
 ### Internal background admission policy
 
@@ -550,7 +545,7 @@ Live registration initially activates one owner for both existing blocking entry
 
 Required mode needs exactly one synchronous compatible inactive Plan provider. Missing, active, uncertain, incompatible, duplicate, or unstable providers block admission. Explicit parent `PITHOS_GUILD_PLAN_MODE=standalone` permits zero synchronous replies only; any on-stack reply conflicts with that assertion. Silence is never evidence of Plan absence. As with discovery, late replies are inert: a required handshake cannot be established by a late reply, and standalone relies on the parent's explicit assertion, not asynchronous inventory detection.
 
-Both modes require safely captured inactive persisted branch state. The facade copies only scanner-relevant own data, rejects unsafe relevant persistence shapes, validates and privately copies canonical role/profile input before discovery, attaches the authority's stable participant, then rechecks persistence, provider identity/generation/phase, reentry, and the exact current owner immediately before reservation. Nested admission attempts veto the outer attempt even if caught. Failed admission never detaches coordinator protection or releases independent holds. Existing blocking `guild_handover` and `/guild-handover` retain their ordinary Plan-free behavior under every background setting; their final admission uses the safe persistence reader and live Plan coordination on the shared exclusive scheduler.
+Both modes require safely captured inactive persisted branch state. The facade copies only scanner-relevant own data, rejects unsafe relevant persistence shapes, validates and privately copies canonical role/profile input before discovery, attaches the authority's stable participant, then rechecks persistence, provider identity/generation/phase, reentry, and the exact current owner immediately before reservation. Nested admission attempts veto the outer attempt even if caught. Failed admission never detaches coordinator protection or releases independent holds. The blocking `guild_handover` tool retains its ordinary Plan-free behavior under every background setting; its final admission uses the safe persistence reader and live Plan coordination on the shared exclusive scheduler.
 
 Tests exercise this facade with real registries, authorities and Plan coordinators and injected operations. Registration supplies the bus and captured parent policy to the composed runtime, with conditional public adapters, notifications and explicit collection accounting. These tests are not runtime certification; the blocking Pi minimum remains >=1.0. This is trusted-extension cooperation, not a malicious-extension sandbox; a bus swallowing a handler throw after a valid reply remains undetectable.
 
@@ -562,15 +557,15 @@ Each start captures primitive process settings and synchronous observer referenc
 
 Offline vertical tests enter this facade and launch actual scripted subprocesses: three simultaneous asking children resume their original PIDs with out-of-order replies, queued work retains its admitted envelope/settings, and malformed reports fail projection. Explicit child signal gates and a runner-seam cleanup barrier verify cancellation, retirement, and shutdown retain ownership through real close and cleanup, without launching cancelled queued work. Tests also exercise required-mode admission with the real inactive Plan coordinator and explicit captured-parent standalone policy. Scripted blocked-TDD reports remain blocked reports within completed transport; these are fixture claims, not evidence of task-level TDD by a model.
 
-Live registration now uses this composition under one authority: both blocking entry paths delegate through its generic exclusive facade without background projection. Registration captures the Pi events object and a frozen one-field parent `PITHOS_GUILD_PLAN_MODE` snapshot, not a session, branch, model, trust decision, UI, or working directory. The narrow synchronous emit adapter preserves the events receiver. Construction, activation, and shutdown do not discover Plan, attach participants, subscribe to the bus, or launch a background child. Blocking admission now performs Plan discovery with the stable runtime participant, rechecks inactive persisted state, provider readiness, reentry, and owner identity, then reserves synchronously. See the combined installed Guild–Plan probe below for the connected behavior and remaining limitations.
+Live registration now uses this composition under one authority: the blocking tool delegates through its generic exclusive facade without background projection. Registration captures the Pi events object and a frozen one-field parent `PITHOS_GUILD_PLAN_MODE` snapshot, not a session, branch, model, trust decision, UI, or working directory. The narrow synchronous emit adapter preserves the events receiver. Construction, activation, and shutdown do not discover Plan, attach participants, subscribe to the bus, or launch a background child. Blocking admission now performs Plan discovery with the stable runtime participant, rechecks inactive persisted state, provider readiness, reentry, and owner identity, then reserves synchronously. See the combined installed Guild–Plan probe below for the connected behavior and remaining limitations.
 
 The current registration adds conditional background tools, manual controls, dashboard observation and collection accounting. Same-session native tree retirement/rearm is connected below. Background exposure requires the qualified host capabilities; the [verified Pithos deployments](#background-support-in-pithos) supply them, while installing Guild alone does not. Source inspection of installed Pi 1.4.0's event bus supports synchronous on-stack delivery; its swallowed-handler-error limitation remains. The 0.99 development harness and these checks do not certify Pi >=1.0 compatibility. Qualification remains capability-specific; automatic continuation additionally requires the optional live-qualified context capability.
 
 ### Connected native tree retirement and fresh-intent rearm
 
-The existing native navigator remains in use; no custom navigator or editor replacement is required. `session_before_tree` synchronously invalidates Guild's current generation and calls runtime retirement before awaiting the registry drain and Guild-owned execution/local-dialog cleanup tails. Queued work never launches. Owned custom dialogs close before panel/listener disposal; host-disposed dialogs have already revoked their native close callback. Widgets, status, progress and timers are cleared before the hook permits leaf mutation. Prompt-directory removal failures are host-only cleanup errors, not child task diagnostics; cancellation cannot erase them. Blocking execution rejects with a bounded cleanup error, and terminal shutdown retains that failure. A cleanup fault returns **`{cancel: true}`** and permanently fails this registration closed: throwing alone is insufficient because Pi reports and swallows hook errors. Repeated hooks share an in-flight join. A later navigation veto does not restart an old child or roll back retirement.
+The existing native navigator remains in use; no custom navigator or editor replacement is required. `session_before_tree` synchronously invalidates Guild's current generation and calls runtime retirement before awaiting the registry drain and Guild-owned execution cleanup tails. Queued work never launches. Widgets, status, progress and timers are cleared before the hook permits leaf mutation. Prompt-directory removal failures are host-only cleanup errors, not child task diagnostics; cancellation cannot erase them. Blocking execution rejects with a bounded cleanup error, and terminal shutdown retains that failure. A cleanup fault returns **`{cancel: true}`** and permanently fails this registration closed: throwing alone is insufficient because Pi reports and swallows hook errors. Repeated hooks share an in-flight join. A later navigation veto does not restart an old child or roll back retirement.
 
-After successful drain, only fresh `interactive` or `rpc` input, or an explicit direct `/guild-handover` intent, may synchronously activate a new immutable scope on the **same runtime and Plan participant**. Activation requires a callable `ctx.isIdle()` returning true, safely read **current** inactive persisted branch state, an unchanged retired epoch, and no terminal shutdown. Reentrant context getters, navigation and activation callbacks cannot publish a replacement owner for the wrong epoch. Extension/unknown input, busy input, lifecycle events, timers and cleanup never bank intent or activate later. Help and roster do not activate. A retired direct command that is busy at entry returns unavailable rather than waiting to arm; an already-active command retains its original idle wait. Old idle waits, pickers, editors and callbacks retain their entry scope and cannot reacquire a newer one.
+After successful drain, only fresh `interactive` or `rpc` input may synchronously activate a new immutable scope on the **same runtime and Plan participant**. Activation requires a callable `ctx.isIdle()` returning true, safely read **current** inactive persisted branch state, an unchanged retired epoch, and no terminal shutdown. Reentrant context getters, navigation and activation callbacks cannot publish a replacement owner for the wrong epoch. Extension/unknown input, busy input, lifecycle events, timers and cleanup never bank intent or activate later. Help and roster do not activate.
 
 Rearm is **activation, not work admission**. An empty branch is persisted inactivity, not evidence that no Plan provider exists. Rearm reuses the background facade's policy-neutral safe persistence reader, without background discovery or configuration gating. Ordinary Plan-free blocking handovers therefore retain their existing behavior with unset, required, standalone or invalid background configuration. Background starts still use their originally captured strict policy and discovery. Independent Plan holds and attached coordinator protection, including disposal-held leases, survive activation; activation under a hold is allowed but execution is not. Rearm itself does not discover Plan; the subsequent blocking admission transaction performs that discovery before reserving work.
 
@@ -630,20 +625,13 @@ fails the held-cleanup assertion; restoring the copy passes all four core cases.
 These are integration pins of existing behavior, not newly implemented production logic.
 
 The UI case calls public `InteractiveMode.init()` (not `run()`) with a bounded terminal
-I/O double, preserving the mode's real invalidation/reset and session-rebind callbacks.
-An observer captures each real `session_start` context. The old context sets a draft;
-actual `session.prompt("/guild-handover coder/general ...")` renders Guild's native custom
-progress card and records its started lifecycle message without a provider. A temporary
-public widget factory observes the actual `TuiMainScreen` and its focused component;
-it neither replaces the editor nor changes focus. The progress card takes focus, and
-owned shutdown returns focus to the original editor before host reset. Replacement
-aborts the held runner and closes Guild's owned dialog, restoring the old draft, but
-cannot replace the session until runner cleanup and trace unbind finish. Real mode rebind
-supplies a distinct fresh context; saved old update/event callbacks and command-tail
-settlement cannot change its new draft or publish terminal lifecycle messages into either
-session. The old context is stale. An isolated copied-source mutation omitting the shutdown
-join also fails this UI case's held-replacement assertion; revoking without closing the
-owned dialog fails its editor-focus assertion. Restoring each copy passes.
+I/O double, preserving real invalidation/reset and session-rebind callbacks. It invokes
+the registered `guild_handover` tool definition with the real bound context rather than
+starting a model turn. The dashboard renders without taking editor focus or publishing
+command lifecycle messages. Replacement must abort the held runner and wait for cleanup
+and trace unbind. Old callbacks and tool settlement must not change the fresh draft or
+publish into either session. These assertions replace the retired command-dialog pins;
+the historical installed-runtime results above predate this migration.
 
 The terminal starts/stops once; cleanup calls `runtime.dispose()` then `mode.stop()` to
 release the real UI's resources. The worker uses an isolated minimal environment, bounded
@@ -653,21 +641,14 @@ AI and TUI identities resolve to the selected installed **1.4.0** graph. The fou
 cases retain their observer seams; the UI case does not replace mode lifecycle callbacks.
 
 The three reset-first cases invoke a registered public command's bound `ctx.reload()`
-while native progress is focused and the host is neither streaming nor compacting.
-A public widget disposal observer writes `reset-draft` after native dialog reset, before
-`session_shutdown`; native custom/done and mode lifecycle methods are not replaced.
-Guild's locally owned command settles while runner cleanup is still held, without
-restoring the old draft or publishing a terminal lifecycle message. Reload waits for
-release, retains the same AgentSession, and uses a mutable public ResourceLoader to
-rediscover a fresh registration and ExtensionRunner. Saved stale callbacks remain inert.
-The late runner rejection is sanitized under the retired scope with no public extension
-error. The trace-unbind fault throws `scripted-trace-cleanup-failure` after release;
-exactly one old-runner public `session_shutdown` error (`Guild shutdown cleanup failed`)
-is observed, and reload still succeeds rather than treating the error as a veto.
-Fresh registered-tool execution and final disposal succeed in all three cases; error
-observers stay attached through final disposal and mode stop. Isolated-copy mutations
-restoring stale dialog completion or disabling the trace fault are rejected by these
-pins. These are integration pins, not new production behavior.
+while a blocking tool is held and the host is neither streaming nor compacting.
+A public widget disposal observer writes `reset-draft` before `session_shutdown`.
+Reload must wait for runner cleanup, retain the same AgentSession, and use a mutable
+public ResourceLoader to rediscover a fresh registration and ExtensionRunner.
+Saved stale callbacks must remain inert. The late runner rejection and trace-unbind
+fault variants check cancellation and cleanup failure respectively; the latter expects
+one public `session_shutdown` error without vetoing reload. Fresh registered-tool
+execution and final disposal are checked in all three cases.
 
 This covers shutdown-before-reset and these normal/failure reset-before-shutdown reload
 paths, not all lifecycle races. No physical terminal, semantic Escape/raw-key behavior or hook,
@@ -732,7 +713,7 @@ teardown warnings remain failures. All fixture gates release in cleanup and actu
 `runtime.dispose()` runs with zero extension errors and agent starts through disposal.
 
 This supersedes the earlier milestones' pending live-blocking-discovery statements.
-Blocking tool/direct admission now attaches the stable runtime participant to one
+Blocking tool admission now attaches the stable runtime participant to one
 compatible inactive provider, rechecks safe persisted state and the original provider,
 and reserves synchronously. Zero on-stack replies with safe persisted inactivity
 preserve legacy blocking permission under every background setting; this is **not
@@ -745,7 +726,7 @@ on-stack reply is undetectable.
 
 The original eight cases use JSON/non-UI execution of the registered tool definition
 with real host context, not model-issued tool calls. The additional
-**`interactive-plan-and-direct-guild`** case runs in both orders with fresh real
+**`interactive-plan-and-blocking-guild`** case runs in both orders with fresh real
 registrations and `InteractiveMode`, using a terminal-I/O double rather than a physical
 TTY. The public resource loader parses the packaged absolute-path Plan theme, and mode
 initialization registers it. The actual `session_start` context reports the initial
@@ -754,16 +735,15 @@ the captured original name and tool loadout. The no-checkpoint selector is rende
 by Pi, and Enter through the terminal input callback chooses its first option,
 **Exit without publishing**; no selector or completion callback is replaced.
 
-Before entry, a held real `/guild-handover coder/general ...` command renders Guild's
-native progress and takes editor focus. With the actual context idle, `/plan` refuses
+Before entry, a held registered `guild_handover` tool execution renders the dashboard
+without taking editor focus. With the actual context idle, `/plan` must refuse
 coordinator-busy entry without changing entries, theme, tools or runner cancellation.
-Releasing the runner returns focus. Active Plan vetoes another direct handover without
-capture, bind, runner launch or lifecycle publication. After native exit a direct
-handover runs again. The runner returns a cancelled transport result, not a successful
-role report. A public additive error observer is installed before mode binding and
-retained through final runtime disposal; terminal starts/stops are exactly one each.
-The sixteen JSON stderr notices remain exact; interactive notifications stay in the
-captured terminal stream.
+Active Plan must veto another tool execution without capture, bind, runner launch or
+lifecycle publication. After native exit the tool runs again. The runner returns a
+cancelled transport result, not a successful role report. A public additive error
+observer is retained through final runtime disposal. The sixteen JSON stderr notices
+remain exact; interactive notifications stay in the captured terminal stream.
+The historical installed-runtime evidence below predates the tool-based migration.
 
 An isolated-copy mutation replacing Plan's theme restoration with a no-op fails both
 interactive cases (`plan` instead of `system`) while the original eight pass. Restoring

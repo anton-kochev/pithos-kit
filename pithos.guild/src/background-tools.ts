@@ -1,8 +1,9 @@
+import { TDD_PARENT_GUIDELINES, TddPhaseRejection } from "./tdd-phase.ts";
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { randomUUID } from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
-import { renderReport, validateInput } from "./protocol.ts";
+import { renderReport, validateInput, practiceSchema } from "./protocol.ts";
 import { GUILD_PROFILES } from "./agents.ts";
 import { Check } from "typebox/value";
 import type { BackgroundSummary, createBackgroundSession } from "./background-session.ts";
@@ -28,6 +29,7 @@ const descriptions = {
 };
 const guidelines: Record<typeof names[number], string[]> = {
  guild_start: [
+  ...TDD_PARENT_GUIDELINES,
   "Supply guild_start taskSummary as a short objective sentence for display; keep the full authoritative instructions in task.",
   "Prefer guild_start over blocking guild_handover whenever guild_start is available, including explorer, architect, coder, reviewer, and writer tasks.",
   "After guild_start, continue independent work or finish your turn so the user can send another request while children run. Do not poll guild_status or immediately loop on guild_wait; wait only when your next step actually depends on the result.",
@@ -47,7 +49,7 @@ const id = Type.String({minLength: 1, maxLength: 256, pattern: "^(?!.*\\u0000)(?
 const task = Type.String({minLength: 1, maxLength: 32768});
 const taskSummary = Type.Optional(Type.String({minLength: 1, maxLength: 512, description: "Short objective sentence for display only; full task remains authoritative"}));
 const profile = Type.String({enum: [...GUILD_PROFILES]});
-const practice = Type.Object({id: Type.Literal("tdd"), policy: Type.Literal("required")}, exact);
+const practice = practiceSchema;
 const schemas = {
  guild_start: Type.Union([
   Type.Object({role: Type.Literal("coder"), profile, task, taskSummary, practices: Type.Optional(Type.Array(practice, {maxItems: 1}))}, exact),
@@ -66,6 +68,19 @@ function boundedText(text: string, bytes: number): string {
  let end = bytes - Buffer.byteLength(notice);
  while (end > 0 && (buffer[end] & 0xc0) === 0x80) end--;
  return buffer.subarray(0, end).toString("utf8") + notice;
+}
+// Return fixed reasons for known phase-validation failures, never arbitrary
+// process/provider diagnostics (which may contain local or sensitive text).
+const phaseFailureReasons = new Set([
+ "Invalid Guild result schema or identity", "Invalid Guild result", "GREEN must use accepted RED check",
+ "Invalid satisfied TDD phase observation", "Invalid TDD check", "TDD check byte limit exceeded (8 KiB); narrow to one behavior",
+ "Missing Guild handshake, result or final settlement",
+]);
+function phaseReviewNotice(report?: import("./background-result.ts").BackgroundTerminalResult): string {
+ if (report?.status === "failed") return `TDD phase failed; ${report.diagnostic && phaseFailureReasons.has(report.diagnostic) ? `${report.diagnostic}.` : "No eligible phase result."} Reconcile and reject or stop the attempt.`;
+ if (report?.status === "cancelled") return "TDD phase cancelled; reconcile actual files before rejecting or stopping the attempt.";
+ if (report?.report?.taskOutcome === "blocked") return "TDD phase blocked; request changes or stop after reviewing the report.";
+ return "TDD phase collected; parent review is required before advancement.";
 }
 function resultWithBudget(text: string, details: unknown, usage?: Usage) {
  const result = {content: [{type: "text" as const, text}], details, ...(usage ? {usage} : {})};
@@ -111,6 +126,8 @@ export function createBackgroundToolRegistration(pi: ExtensionAPI, options: Opti
     guard();
     const captured = context(ctx); guard();
     let text: string, details: unknown, usage: Usage | undefined;
+    let collect: (() => "reviewable" | "invalidated" | undefined) | undefined;
+    let phaseNotice: string | undefined;
     if (name === "guild_start") {
      const run = await controls.start(validateInput(args), captured, signal); guard();
      details = summarize(run); text = `Admitted; startup is asynchronous. ${JSON.stringify(details)}`;
@@ -135,6 +152,10 @@ export function createBackgroundToolRegistration(pi: ExtensionAPI, options: Opti
      const result = await controls.wait(captured, args.runId, args.timeoutMs ?? 0,
       {collectionId: randomUUID(), toolCallId: _callId}, signal); guard();
      const collection = result.collection;
+     if (collection && collection.kind !== "rejected" && captured.collectPhase) {
+      collect = () => captured.collectPhase!(args.runId, collection.report?.status === "completed" ? collection.report.report : undefined, signal);
+      phaseNotice = phaseReviewNotice(collection.report);
+     }
      details = {reason: result.reason, runs: result.runs.slice(0, 16).map(summarize)};
      text = JSON.stringify(details) + result.runs.slice(0, 16).filter(run => run.question)
       .map(run => `\nUntrusted child question ${boundedText(run.question!.id, 256)}: ${boundedText(run.question!.text, 8192)}`).join("");
@@ -147,8 +168,18 @@ export function createBackgroundToolRegistration(pi: ExtensionAPI, options: Opti
      }
     }
     guard();
-    return resultWithBudget(text, details, usage);
-   } catch { throw unavailable(); }
+    const response = resultWithBudget(text, details, usage);
+    if (!collect) return response;
+    // Budget both outcomes before mutating phase authority. Collection itself
+    // may revoke the phase without making this observation/usage stale.
+    const reviewable = resultWithBudget(`${phaseNotice}\n${text}`, details, usage);
+    const invalidated = resultWithBudget(`TDD phase invalidated; this report is observation only. Reconcile actual files and start a fresh RED.\n${text}`, details, usage);
+    const disposition = collect();
+    return disposition === "reviewable" ? reviewable : disposition === "invalidated" ? invalidated : response;
+   } catch (error) {
+    if (error instanceof TddPhaseRejection) throw error;
+    throw unavailable();
+   }
   }}));
  function local() { return isCurrent() && !disposed && !cleanupFault && owners.get(pi) === token; }
  function live() {

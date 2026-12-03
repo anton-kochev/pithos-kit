@@ -32,6 +32,22 @@ the same. Only the tooling layer changes — the runner, the assertion library, 
 naming convention. Everything in this skill applies whether you're in pytest,
 JUnit, Jest, RSpec, `go test`, ExUnit, or a hand-rolled harness.
 
+## Delegated required TDD
+
+When a host assigns RED or GREEN, the phase assignment overrides the full-loop
+methodology below. RED writes one test and observes the intended failure. For
+runtime behavior, run the named test, even when the production API is absent.
+Add only the minimum declarations or throw-only production stubs needed to
+compile and execute it (in .NET `throw new NotImplementedException()`).
+Compile-only RED is valid only for a deliberately tested compile-time contract.
+Otherwise, report blocked if the test cannot run; don't stop at a missing-symbol
+error. Report each stub separately and stop. GREEN implements only the accepted behavior, preserving the accepted
+test cases, fixtures, runner configuration and discovery. Stop for the parent
+if triangulation needs another test or the accepted test needs changing. An
+optional small production-only refactor follows a passing check; rerun the
+accepted command in its check cwd afterward. Report only your assigned
+observation, not an invented full cycle, and stop for independent parent review.
+
 ## When to use TDD
 
 Use TDD proactively for non-trivial logic: parsers, algorithms, business rules,

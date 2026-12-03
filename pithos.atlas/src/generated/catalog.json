@@ -248,11 +248,6 @@
             "usage": "/guild [--help | status [runId] | cancel <runId> | cancel-all]"
           },
           {
-            "name": "guild-handover",
-            "summary": "Delegate a blocking task directly from the interactive TUI.",
-            "usage": "/guild-handover [role/profile | legacy-alias] [task]"
-          },
-          {
             "name": "commit",
             "summary": "Create a context-scoped Conventional Commit with confirmation.",
             "usage": "/commit [instructions]"
@@ -309,6 +304,10 @@
           }
         ],
         "tools": [
+          {
+            "name": "guild_review_phase",
+            "summary": "Review a collected required-TDD phase without launching another worker."
+          },
           {
             "name": "guild_handover",
             "summary": "Run a blocking handover to an isolated Guild role/profile target; prefer guild_start for background work."

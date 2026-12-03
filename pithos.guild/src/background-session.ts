@@ -82,9 +82,12 @@ export function createBackgroundSession({runtime, journal, onFault}: {
     signal?.throwIfAborted();
     let reservation: {token: Reservation; identity: LedgerIdentity} | undefined;
     let committed = false;
+    let phaseContext: string | undefined;
+    let reservedPhaseId: string | undefined;
     try {
      const getBranch = context.getBranch;
      const run = runtime.start(owner, input, {
+      phaseContext: () => phaseContext,
       cwd: context.cwd, model: context.model, thinkingLevel: context.thinkingLevel, projectTrusted: context.projectTrusted,
       onEvent: context.onEvent, onUpdate: context.onUpdate,
       getBranch: () => getBranch.call(context), validateCurrent: check.validate,
@@ -95,6 +98,9 @@ export function createBackgroundSession({runtime, journal, onFault}: {
         signal?.throwIfAborted(); check.final();
         const identity = {sessionId: scope.sessionId, runId: admission.id, taskId: admission.taskId,
          role: admission.input.role, profile: admission.input.profile};
+        // Reject an ineligible phase before allocating a durable observation slot.
+        phaseContext = context.reservePhase?.(admission);
+        if (phaseContext !== undefined) reservedPhaseId = admission.id;
         const token = ledger.reserve(identity);
         reservation = {token, identity};
         signal?.throwIfAborted(); check.final();
@@ -110,19 +116,22 @@ export function createBackgroundSession({runtime, journal, onFault}: {
      check.final();
      return summary(owned.get(run.id)!.identity, undefined, false, run);
     } catch (error) {
-     if (reservation && !committed) {
-      const {token, identity} = reservation;
+     const rejectedId = reservation?.identity.runId ?? reservedPhaseId;
+     if (rejectedId && !committed) {
       // Synchronous start removes rejected pre-schedule records. Only absence
       // under the still-current owner proves no accepted child needs publication.
-      if (runtime.isCurrent(owner) && !runtime.list(owner).some(r => r.id === identity.runId)) {
-       owned.delete(identity.runId);
-       const {sessionId: _sessionId, ...resultIdentity} = identity;
-       try {
-        ledger.observeTerminal(token, {...resultIdentity, status: "cancelled", exitCode: 130,
-         usage: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0},
-         usageKnown: false, usageFields: [], diagnostic: "Admission rejected before scheduling; execution is not resumed"});
-       } catch { fail(); }
-      } else if (!runtime.isCurrent(owner)) fail();
+      if (runtime.isCurrent(owner) && !runtime.list(owner).some(r => r.id === rejectedId)) {
+       owned.delete(rejectedId);
+       if (reservedPhaseId) context.rejectPhase?.(reservedPhaseId);
+       if (reservation) {
+        const {token, identity: {sessionId: _sessionId, ...resultIdentity}} = reservation;
+        try {
+         ledger.observeTerminal(token, {...resultIdentity, status: "cancelled", exitCode: 130,
+          usage: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0},
+          usageKnown: false, usageFields: [], diagnostic: "Admission rejected before scheduling; execution is not resumed"});
+        } catch { fail(); }
+       }
+      } else if (reservation && !runtime.isCurrent(owner)) fail();
      }
      throw error;
     }

@@ -28,7 +28,7 @@ it("selects exact package cores by role and required practice, with raw-byte rec
   const selected = await loadGuildSkillCores(root, role, []);
   assert.deepEqual(selected.map(s => s.receipt.id), role === "writer" ? ["content-craft"] : role === "reviewer" ? ["code-review-standards"] : role === "coder" ? ["code-comments"] : []);
  }
- const cores = await loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required"}]);
+ const cores = await loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required", phase: "red"}]);
  assert.deepEqual(cores.map(core => core.receipt.id), ["tdd", "code-comments"]);
  const [selected, commentCore] = cores;
  assert.equal(commentCore.content, comments);
@@ -72,20 +72,20 @@ it("fails closed on invalid content-craft cores only for writers", async () => {
   for (const role of ["explorer", "architect", "coder", "reviewer"] as const) {
    assert.deepEqual((await loadGuildSkillCores(root, role, [])).map(core => core.receipt.id), role === "coder" ? ["code-comments"] : role === "reviewer" ? ["code-review-standards"] : [], `${variant}: ${role}`);
   }
-  assert.deepEqual((await loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required"}])).map(core => core.receipt.id), ["tdd", "code-comments"], variant);
+  assert.deepEqual((await loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required", phase: "red"}])).map(core => core.receipt.id), ["tdd", "code-comments"], variant);
  }
 });
 
 it("rejects missing, oversized, invalid UTF-8 and symlink-substituted cores", async () => {
  const root = fixture(), core = join(root, "skills/tdd/SKILL.md");
- await assert.rejects(loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required"}]), /skill|core|ENOENT/i);
+ await assert.rejects(loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required", phase: "red"}]), /skill|core|ENOENT/i);
  writeFileSync(core, Buffer.alloc(32 * 1024 + 1, 65));
- await assert.rejects(loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required"}]), /limit|size|large/i);
+ await assert.rejects(loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required", phase: "red"}]), /limit|size|large/i);
  writeFileSync(core, Buffer.from([0xff]));
- await assert.rejects(loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required"}]), /UTF-8/i);
+ await assert.rejects(loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required", phase: "red"}]), /UTF-8/i);
  rmSync(core);
  const outside = join(root, "outside.md"); writeFileSync(outside, "substituted"); symlinkSync(outside, core);
- await assert.rejects(loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required"}]), /symlink|regular|canonical|package/i);
+ await assert.rejects(loadGuildSkillCores(root, "coder", [{id: "tdd", policy: "required", phase: "red"}]), /symlink|regular|canonical|package/i);
 });
 
 it("fails closed on invalid comment cores only for coders, with or without required TDD", async () => {
@@ -105,7 +105,7 @@ it("fails closed on invalid comment cores only for coders, with or without requi
    rmSync(directory, {recursive: true}); symlinkSync(outside, directory);
   }
   if (variant === "parent file") {rmSync(directory, {recursive: true}); writeFileSync(directory, "not a directory");}
-  for (const practices of [[], [{id: "tdd" as const, policy: "required" as const}]]) {
+  for (const practices of [[], [{id: "tdd" as const, policy: "required" as const, phase: "red" as const}]]) {
    await assert.rejects(loadGuildSkillCores(root, "coder", practices), /ENOENT|size|limit|UTF-8|regular|canonical/i, variant);
   }
   for (const role of ["explorer", "architect", "reviewer", "writer"] as const) {

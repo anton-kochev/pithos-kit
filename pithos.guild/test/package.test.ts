@@ -25,7 +25,7 @@ describe("Guild package metadata", () => {
     const handover = packageJson.pithosKit.commands.find(
       ({ name }: { name: string }) => name === "guild-handover",
     );
-    assert.match(handover?.usage ?? "", /role\/profile/);
+    assert.equal(handover, undefined);
     assert.match(
       packageJson.pithosKit.tools.find(({ name }: { name: string }) => name === "guild_handover")?.summary ?? "",
       /role\/profile/i,

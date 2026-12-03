@@ -83,7 +83,7 @@ const task = JSON.parse(readFileSync(process.env.GUILD_TASK_FILE, "utf8"));
 const {task: text, practices, ...header} = task;
 const payloads = {explorer: {observations: [], unknowns: []}, architect: {decisions: [], contracts: [], handoff: []}, coder: {changes: [], verification: []}, reviewer: {scope: [], findings: [], verdict: "Approve"}, writer: {artifacts: [{path: "docs/article.md", description: "Draft"}], sources: [], checks: []}};
 const required = task.practices.length > 0;
-const report = {...header, taskOutcome: required ? "blocked" : "succeeded", compliance: required ? [{id: "tdd", policy: "required", status: "blocked", reason: "No test execution", cycles: [], limitations: ["No red"]}] : [], summary: "Captured", blockers: required ? ["Tests unavailable"] : [], limitations: [], payload: payloads[task.role]};
+const report = {...header, taskOutcome: required ? "blocked" : "succeeded", compliance: required ? [{id: "tdd", policy: "required", phase: "red", status: "blocked", reason: "No test execution", limitations: ["No red"]}] : [], summary: "Captured", blockers: required ? ["Tests unavailable"] : [], limitations: [], payload: payloads[task.role]};
 if (${protocol}) emit({type: "message_end", message: {role: "custom", customType: "guild-protocol-ready", details: {protocol: task.protocol, version: 2, runId: task.runId, taskId: task.taskId, tools: option("--tools").split(",")}}});
 process.stdout.write(JSON.stringify({ type: "tool_execution_start", toolName: "read" }) + "\\n");
 process.stdout.write(JSON.stringify({
@@ -145,13 +145,13 @@ describe("canonical role/profile child invocation", () => {
   });
 
   it("projects only requested practices into the host envelope and retains blocked reports", async () => {
-    const practices = [{id: "tdd" as const, policy: "required" as const}];
+    const practices = [{id: "tdd" as const, policy: "required" as const, phase: "red" as const}];
     const {capture, result} = await captureCanonicalRun({role: "coder", profile: "typescript", task: " Preserve ", practices, cwd: process.cwd(), projectTrusted: false});
     assert.deepEqual((capture.envelope as any).practices, practices);
     assert.equal((capture.envelope as any).task, " Preserve ");
     assert.equal(result.status, "completed");
     assert.equal(result.report?.taskOutcome, "blocked");
-    assert.deepEqual(result.report?.compliance[0]?.cycles, []);
+    assert.deepEqual(result.report?.compliance[0]?.phase, "red");
   });
 
   it("optionally observes raw child transport with correlated lifecycle without changing the report", async () => {
@@ -313,7 +313,7 @@ describe("canonical role/profile child invocation", () => {
   });
 
   it("injects only the selected complete package core after role/profile guidance with receipts and unchanged ceilings", async () => {
-    const required = [{id: "tdd" as const, policy: "required" as const}];
+    const required = [{id: "tdd" as const, policy: "required" as const, phase: "red" as const}];
     for (const [role, practices, ids] of [["coder", required, ["tdd", "code-comments"]], ["reviewer", [], ["code-review-standards"]], ["coder", [], ["code-comments"]], ["explorer", [], []], ["architect", [], []], ["writer", [], ["content-craft"]]] as const) {
       const events: any[] = [], telemetry = channel("pithos.guild.child"), collect = (e: unknown) => events.push(e);
       telemetry.subscribe(collect);
@@ -389,7 +389,7 @@ describe("canonical role/profile child invocation", () => {
         assert.equal(result.status, "completed", `${role}/${profile} result`);
         assert.equal(capture.roleProfilePrompt.includes("# Package skill core:"), role === "reviewer" || role === "coder" || role === "writer", `${role}/${profile} selected core`);
         assert.deepEqual(result.selectedSkills?.map(skill => skill.id), role === "coder" ? ["code-comments"] : role === "reviewer" ? ["code-review-standards"] : role === "writer" ? ["content-craft"] : [], `${role}/${profile} receipts`);
-        if (role === "coder") assert.deepEqual((await captureCanonicalRun({role, profile, task: "Required", practices: [{id: "tdd", policy: "required"}], cwd: process.cwd(), projectTrusted: true})).result.selectedSkills?.map(s => s.id), ["tdd", "code-comments"], `${profile} required TDD`);
+        if (role === "coder") assert.deepEqual((await captureCanonicalRun({role, profile, task: "Required", practices: [{id: "tdd", policy: "required", phase: "red"}], cwd: process.cwd(), projectTrusted: true})).result.selectedSkills?.map(s => s.id), ["tdd", "code-comments"], `${profile} required TDD`);
         const toolsFlag = capture.args.indexOf("--tools");
         assert.equal(
           capture.args[toolsFlag + 1],
@@ -413,7 +413,7 @@ describe("canonical role/profile child invocation", () => {
     }
     for (const profile of GUILD_ROLE_PROFILES.coder) {
       for (const required of [false, true]) {
-        const {capture, result} = await captureCanonicalRun({role: "coder", profile, task: "Work", practices: required ? [{id: "tdd", policy: "required"}] : [], cwd: process.cwd(), projectTrusted: true}, true, "", root);
+        const {capture, result} = await captureCanonicalRun({role: "coder", profile, task: "Work", practices: required ? [{id: "tdd", policy: "required", phase: "red"}] : [], cwd: process.cwd(), projectTrusted: true}, true, "", root);
         assert.equal(result.status, "completed", `${profile}: ${required}`);
         const ids = required ? ["tdd", "code-comments"] : ["code-comments"];
         assert.deepEqual(result.selectedSkills?.map(core => core.id), ids);

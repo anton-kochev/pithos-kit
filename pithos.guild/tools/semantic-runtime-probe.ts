@@ -210,7 +210,7 @@ try {
   const records = childResult.stdout.toString('utf8').trimEnd().split('\n').map(line => JSON.parse(line));
   const cases = records.filter(record => record.phase === 'case');
   assert.deepEqual(cases.map(record => [record.case, record.status]), [
-    ['native-escape', 'passed'], ['reset-hidden', 'passed'], ['reset-direct', 'passed'], ['public-accounting', 'passed'], ['public-controls', 'passed'],
+    ['native-escape', 'passed'], ['reset-hidden', 'passed'], ['reset-blocking', 'passed'], ['public-accounting', 'passed'], ['public-controls', 'passed'],
     ['required-plan-guild-first', 'passed'], ['required-plan-plan-first', 'passed'], ['native-branch', 'passed'],
   ]);
   assert.deepEqual(records.at(-1), { phase: 'summary', passed: 8, total: 8, failed: 0 });

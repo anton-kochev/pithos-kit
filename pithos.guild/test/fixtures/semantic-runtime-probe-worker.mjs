@@ -209,11 +209,11 @@ function assertUnknownCollection(session, collected, runId) {
     collectionId: correlation.collectionId, toolCallId: collected.toolCallId, native: "unavailable"});
 }
 let passed = 0;
-for (const name of ["native-escape", "reset-hidden", "reset-direct", "public-accounting", "public-controls", "required-plan-guild-first", "required-plan-plan-first", "native-branch"]) {
+for (const name of ["native-escape", "reset-hidden", "reset-blocking", "public-accounting", "public-controls", "required-plan-guild-first", "required-plan-plan-first", "native-branch"]) {
   const terminal = new ProbeTerminal();
   const registrations = [], errors = [], unsubscribers = [], signals = [], events = [], runOptions = [];
   const release = deferred(), shutdown = deferred(), entered = deferred();
-  let runtime, mode, operation, direct, failure, resetPrefix, launches = 0, parentStarts = 0;
+  let runtime, mode, operation, blocking, failure, resetPrefix, launches = 0, parentStarts = 0;
   const load = async () => {
     const guild = await loadGuild(name);
     registrations.push(guild.control);
@@ -497,13 +497,11 @@ for (const name of ["native-escape", "reset-hidden", "reset-direct", "public-acc
       assert.equal(launches, 1);
     } else {
     let records;
-    if (name === "reset-direct") {
-      direct = settle(original.prompt("/guild-handover coder/general direct"));
-      await bounded(entered.promise, "direct runner");
-      const deadline = performance.now() + 1500;
-      while (!terminal.output.includes("F6 / Enter inspect") && performance.now() < deadline) await delay(10);
-      assert.match(terminal.output, /F6 \/ Enter inspect/);
-      assert.notEqual(screen.getFocusedComponent(), editor);
+    if (name === "reset-blocking") {
+      blocking = settle(runner.getToolDefinition("guild_handover").execute("reset-blocking",
+        {role: "coder", profile: "general", task: "blocking"}, undefined, undefined, ctx));
+      await bounded(entered.promise, "blocking runner");
+      assert.equal(screen.getFocusedComponent(), editor);
     } else {
       records = [];
       for (const task of ["waiting", "running-1", "running-2", "queued"]) {
@@ -587,7 +585,7 @@ for (const name of ["native-escape", "reset-hidden", "reset-direct", "public-acc
       assert.equal(registrations.length, 1);
       release.resolve();
       assert.equal((await bounded(operation, "reload completion")).error, undefined);
-      if (direct) assert.equal((await bounded(direct, "direct local settlement")).error, undefined);
+      if (blocking) assert.equal((await bounded(blocking, "blocking settlement")).value.details.status, "cancelled");
       assert.equal(runtime.session, original);
       assert.notEqual(original.extensionRunner, runner);
       assert.equal(registrations.length, 2);
@@ -600,14 +598,14 @@ for (const name of ["native-escape", "reset-hidden", "reset-direct", "public-acc
       await tick();
       assert.equal(registrations[1].context.ui.getEditorText(), "preserved-draft");
       assert.doesNotMatch(terminal.output, /stale-semantic-update/);
-      assert.equal(launches, name === "reset-direct" ? 1 : 3);
+      assert.equal(launches, name === "reset-blocking" ? 1 : 3);
     }
     await tick();
     assert.equal(parentStarts, startsBeforeInterrupt, "no automatic parent restart after interruption");
     const after = cancellationEntries ?? original.sessionManager.getEntries();
     assert.deepEqual(after.slice(0, entries.length), entries, "Existing transcript is unchanged");
     const appended = after.slice(entries.length);
-    assert.equal(appended.length, name === "reset-direct" ? 0 : 4);
+    assert.equal(appended.length, name === "reset-blocking" ? 0 : 4);
     for (const entry of appended) {
       assert.equal(entry.type, "custom", "No stale report message or native usage publication");
       assert.equal(entry.customType, "pithos.guild.background.v1");
@@ -622,7 +620,7 @@ for (const name of ["native-escape", "reset-hidden", "reset-direct", "public-acc
   finally {
     release.resolve();
     try {
-      await bounded(Promise.all([operation, direct]), "operation cleanup");
+      await bounded(Promise.all([operation, blocking]), "operation cleanup");
       if (runtime) await bounded(runtime.dispose(), "runtime disposal");
     } catch (error) { failure ??= error.stack ?? String(error); }
     finally {

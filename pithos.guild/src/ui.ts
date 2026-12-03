@@ -2,7 +2,6 @@ import { getMarkdownTheme, keyHint, type Theme } from "@earendil-works/pi-coding
 import {
 	Container,
 	Markdown,
-	matchesKey,
 	Spacer,
 	Text,
 	truncateToWidth,
@@ -268,169 +267,6 @@ function presentationMarkdown(value: string): string {
 	return value.replace(/^#{1,6}\s+(.+)$/gm, "**$1**");
 }
 
-interface ProgressTui {
-	requestRender(): void;
-}
-
-interface ProgressKeybindings {
-	matches(data: string, binding: "tui.select.cancel"): boolean;
-}
-
-interface GuildHandoverProgressBaseOptions {
-	task: string;
-	startedAt: number;
-	phase?: GuildRunPhase;
-	// Read-only view ownership is separate from this card's cancellation controller.
-	createInspection?: () => Component & { dispose(): void };
-}
-
-export interface CanonicalGuildHandoverProgressOptions extends GuildHandoverProgressBaseOptions {
-	role: GuildRole;
-	profile: GuildProfile;
-	source: "package";
-	member?: string;
-	memberSource?: string;
-}
-
-export interface LegacyGuildHandoverProgressOptions extends GuildHandoverProgressBaseOptions {
-	member: string;
-	memberSource: string;
-	role: GuildRole;
-	profile?: never;
-	source?: never;
-}
-
-export type GuildHandoverProgressOptions =
-	| CanonicalGuildHandoverProgressOptions
-	| LegacyGuildHandoverProgressOptions;
-
-export interface GuildHandoverProgress extends Component {
-	readonly signal: AbortSignal;
-	update(update: { activity?: string; activityTool?: string; phase?: GuildRunPhase; turns?: number }): void;
-	handleInput(data: string): void;
-	dispose(): void;
-}
-
-class GuildHandoverProgressCard implements GuildHandoverProgress {
-	private readonly controller = new AbortController();
-	private readonly timer: NodeJS.Timeout;
-	private frame = 0;
-	private activity = "Starting handover";
-	private activityTool: string | undefined;
-	private turns = 0;
-	private phase: GuildRunPhase;
-	private cancelling = false;
-	private disposed = false;
-	private inspection: (Component & { dispose(): void }) | undefined;
-
-	constructor(
-		private readonly options: GuildHandoverProgressOptions,
-		private readonly tui: ProgressTui,
-		private readonly theme: Theme,
-		private readonly keybindings: ProgressKeybindings,
-	) {
-		this.phase = options.phase ?? "running";
-		this.timer = setInterval(() => {
-			this.frame = (this.frame + 1) % 10;
-			this.tui.requestRender();
-		}, 80);
-		this.timer.unref?.();
-	}
-
-	get signal(): AbortSignal {
-		return this.controller.signal;
-	}
-
-	update(update: { activity?: string; activityTool?: string; phase?: GuildRunPhase; turns?: number }): void {
-		if (this.disposed) return;
-		if (update.activity) this.activity = update.activity;
-		this.activityTool = update.activityTool;
-		if (update.phase) this.phase = update.phase;
-		if (update.turns !== undefined) this.turns = update.turns;
-		this.tui.requestRender();
-	}
-
-	handleInput(data: string): void {
-		if (this.disposed) return;
-		if (this.inspection) {
-			if (matchesKey(data, "f6") || this.keybindings.matches(data, "tui.select.cancel")) {
-				this.inspection.dispose();
-				this.inspection = undefined;
-				this.tui.requestRender();
-			} else this.inspection.handleInput?.(data);
-			return;
-		}
-		if (!this.controller.signal.aborted && this.options.createInspection && (matchesKey(data, "f6") || matchesKey(data, "return"))) {
-			this.inspection = this.options.createInspection();
-			this.tui.requestRender();
-			return;
-		}
-		if (this.controller.signal.aborted || !this.keybindings.matches(data, "tui.select.cancel")) return;
-		this.cancelling = true;
-		this.activity = "Stopping Guild member";
-		this.activityTool = undefined;
-		this.controller.abort();
-		if (!this.disposed) this.tui.requestRender();
-	}
-
-	dispose(): void {
-		if (this.disposed) return;
-		this.disposed = true;
-		clearInterval(this.timer);
-		this.inspection?.dispose();
-		this.inspection = undefined;
-	}
-
-	invalidate(): void { this.inspection?.invalidate(); }
-
-	render(width: number): string[] {
-		if (this.inspection) return this.inspection.render(Math.min(width, HANDOVER_PROGRESS_MAX_WIDTH)).slice();
-		const cardWidth = Math.max(2, Math.min(width, HANDOVER_PROGRESS_MAX_WIDTH));
-		const innerWidth = Math.max(1, cardWidth - 2);
-		const border = (value: string) => this.theme.fg("borderAccent", value);
-		const frameLine = (value = "") => `${border("│")}${padAnsi(value, innerWidth)}${border("│")}`;
-		const elapsedSeconds = Math.max(0, Math.floor((Date.now() - this.options.startedAt) / 1000));
-		const elapsed = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, "0")}:${String(elapsedSeconds % 60).padStart(2, "0")}`;
-		const state = this.cancelling
-			? "■ Cancelling"
-			: this.phase === "queued"
-				? `○ Queued  ${elapsed}`
-				: `● Running  ${elapsed}`;
-		const stateColor = this.cancelling || this.phase === "queued" ? "muted" : "warning";
-		const stateBackground = this.cancelling ? "customMessageBg" : "toolPendingBg";
-		const pill = this.theme.bg(stateBackground, this.theme.fg(stateColor, `[${state}]`));
-		const title = this.theme.fg("accent", "✦ Guild Relay");
-		const headerMiddle = joinSides(`─ ${title} `, ` ${pill} ─`, innerWidth, "─");
-		const spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][this.frame];
-		const activityIcon = this.cancelling ? "■" : this.phase === "queued" ? "○" : spinner;
-		const activityMetadata = [
-			this.activityTool,
-			this.turns > 0 ? `${this.turns} turn${this.turns === 1 ? "" : "s"}` : undefined,
-		].filter(Boolean).join(" · ");
-		const activity = this.theme.fg(stateColor, `  ${activityIcon}  ${this.activity}`) +
-			(activityMetadata ? this.theme.fg("dim", ` · ${activityMetadata}`) : "");
-		const cancel = ` ${keyHint("tui.select.cancel", "cancel")}  `;
-		const lines = [border("╭") + headerMiddle + border("╮")];
-
-		const identity = presentationIdentity(this.options);
-		lines.push(frameLine(memberSummary(identity.label, identity.source, identity.role, this.theme)));
-		for (const requestLine of requestLines(this.options.task, innerWidth, this.theme)) lines.push(frameLine(requestLine));
-		lines.push(frameLine(joinSides(activity, cancel, innerWidth)));
-		if (this.options.createInspection) lines.push(frameLine(this.theme.fg("dim", "  F6 / Enter inspect · Esc / Ctrl+C cancel")));
-		lines.push(border(`╰${"─".repeat(innerWidth)}╯`));
-		return lines;
-	}
-}
-
-export function createGuildHandoverProgress(
-	options: GuildHandoverProgressOptions,
-	tui: ProgressTui,
-	theme: Theme,
-	keybindings: ProgressKeybindings,
-): GuildHandoverProgress {
-	return new GuildHandoverProgressCard(options, tui, theme, keybindings);
-}
-
 class GuildLifecycleCard implements Component {
 	constructor(
 		private readonly details: unknown,
@@ -541,9 +377,13 @@ export function renderGuildResult(
 	const terminal = failed || status === "completed" || status === "cancelled";
 	const queued = !terminal && phase === "queued";
 	const running = !terminal && !queued && (options.isPartial || phase === "running");
-	const icon = cancelled ? "■" : queued ? "○" : running ? "●" : failed ? "✗" : blocked ? "!" : "✓";
-	const label = cancelled ? "Cancelled" : queued ? "Queued" : running ? "Running" : failed ? "Failed" : blocked ? "Blocked" : "Completed";
-	const color = cancelled ? "muted" : queued ? "muted" : running || blocked ? "warning" : failed ? "error" : "success";
+	const practices = recordOf(details)?.practices;
+	const tdd = Array.isArray(practices) ? practices.find(item => stringField(item, "id") === "tdd" && stringField(item, "policy") === "required") : undefined;
+	const assigned = stringField(tdd, "phase");
+	const phaseReported = status === "completed" && !failed && !blocked && (assigned === "red" || assigned === "green");
+	const icon = cancelled ? "■" : queued ? "○" : running ? "●" : failed ? "✗" : blocked || phaseReported ? "!" : "✓";
+	const label = cancelled ? "Cancelled" : queued ? "Queued" : running ? "Running" : failed ? "Failed" : blocked ? "Blocked" : phaseReported ? `${assigned.toUpperCase()} phase reported` : "Completed";
+	const color = cancelled ? "muted" : queued ? "muted" : running || blocked || phaseReported ? "warning" : failed ? "error" : "success";
 	const identity = presentationIdentity(details);
 
 	const container = new Container();

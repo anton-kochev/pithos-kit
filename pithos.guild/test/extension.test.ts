@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import {readFileSync, promises as fsPromises, mkdtempSync, writeFileSync, rmSync} from "node:fs";
+import {readFileSync, promises as fsPromises, mkdtempSync, writeFileSync, rmSync, mkdirSync, existsSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {execFileSync, spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
 import {runGuildRole} from "../src/runner";
 import { describe, it } from "node:test";
 import { createEventBus, initTheme } from "@earendil-works/pi-coding-agent";
@@ -20,8 +22,8 @@ import { LiveTranscriptStore } from "../src/live-transcript.ts";
 import { createGuildBackgroundRuntime, type GuildExecutionRuntime } from "../src/background-runtime.ts";
 import type { GuildOwner } from "../src/execution-authority.ts";
 import type { RunBackgroundGuildRoleOptions } from "../src/background-runner.ts";
-import { EventEmitter } from "node:events";
-import { buildTask as buildHostTask, renderReport, validateResult } from "../src/protocol.ts";
+import { EventEmitter, getEventListeners } from "node:events";
+import { buildTask as buildHostTask, renderReport, validateResult, type TddCheck, type TddObservation } from "../src/protocol.ts";
 import { buildTask, report } from "./protocol-fixtures.ts";
 
 function backgroundResult(options: RunBackgroundGuildRoleOptions) {
@@ -41,7 +43,7 @@ const backgroundContext = () => ({ cwd: process.cwd(), projectTrusted: false, ge
 
 initTheme();
 
-it("shares one runtime participant Plan lease across live tool and direct handovers", async (t) => {
+it("shares one runtime participant Plan lease across blocking handovers", async (t) => {
  const fixture = runtimeFixture(() => assert.fail("blocking handovers must not start background runs"));
  const pi = fakePi(); const ctx = context();
  const calls: string[] = [];
@@ -55,25 +57,19 @@ it("shares one runtime participant Plan lease across live tool and direct handov
  assert.equal(hold.kind, "held");
  if (hold.kind !== "held") return;
  const tool = () => pi.tool.execute("held-tool", {role: "explorer", profile: "general", task: "tool"}, undefined, undefined, ctx);
- const direct = () => pi.commands.get("guild-handover").handler("architect/general direct", ctx);
  const refused = await tool();
- await direct();
- assert.deepEqual(calls, [], "a real registry lease must prevent either runner path");
+ assert.deepEqual(calls, [], "a real registry lease must prevent blocking admission");
  assert.equal(refused.details.status, "failed");
  assert.match(refused.details.error, /Plan hold/i);
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "failed"]);
- assert.match(pi.messages[1].message.details.error, /Plan hold/i);
  hold.lease.release();
  assert.equal((await tool()).details.status, "completed");
- await direct();
- assert.deepEqual(calls, ["tool", "direct"]);
+ assert.deepEqual(calls, ["tool"]);
  assert.equal(factories, 1);
  assert.equal(fixture.activations, 1);
  assert.deepEqual(fixture.runtime.list(fixture.owner), [], "blocking reports do not become background records");
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "failed", "started", "completed"]);
 });
 
-it("refuses both handover paths for every nonterminal background state and resumes after cleanup", async () => {
+it("refuses blocking handovers for every nonterminal background state and resumes after cleanup", async () => {
  for (const state of ["queued", "running", "waiting", "stopping"] as const) {
   const gate = deferred<void>(); const cleanup = deferred<void>();
   const fixture = runtimeFixture(async options => {
@@ -94,22 +90,16 @@ it("refuses both handover paths for every nonterminal background state and resum
    if (state === "stopping") void fixture.runtime.cancel(fixture.owner, background.id);
    assert.equal(fixture.runtime.status(fixture.owner, background.id).status, state);
    const tool = () => pi.tool.execute(`background-${state}`, {role: "coder", profile: "general", task: "tool"}, undefined, undefined, ctx);
-   const direct = () => pi.commands.get("guild-handover").handler("writer/general direct", ctx);
    const refused = await tool();
-   await direct();
-   assert.deepEqual(calls, [], `${state} background ownership must veto both paths`);
+   assert.deepEqual(calls, [], `${state} background ownership must veto blocking handovers`);
    assert.equal(refused.details.status, "failed");
    assert.match(refused.details.error, /Background work is still active/);
-   assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "failed"]);
-   assert.match(pi.messages[1].message.details.error, /Background work is still active/);
    const cancelled = fixture.runtime.cancel(fixture.owner, background.id);
    gate.resolve(); cleanup.resolve();
    await Promise.all([cancelled, barrier]);
    assert.equal(fixture.runtime.status(fixture.owner, background.id).status, "cancelled");
    assert.equal((await tool()).details.status, "completed");
-   await direct();
-   assert.deepEqual(calls, ["tool", "direct"]);
-   assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "failed", "started", "completed"]);
+   assert.deepEqual(calls, ["tool"]);
    assert.equal(fixture.runtime.list(fixture.owner).length, 1, "retained terminal background records do not veto blocking work");
   } finally {
    gate.resolve(); cleanup.resolve();
@@ -119,7 +109,7 @@ it("refuses both handover paths for every nonterminal background state and resum
  }
 });
 
-it("drains more than eight mixed handovers FIFO before background work with once-only direct terminals", async (t) => {
+it("drains more than eight blocking handovers FIFO before background work", async (t) => {
  const pi = fakePi(); const ctx = context();
  const gates = Array.from({length: 12}, () => deferred<void>());
  const backgroundGate = deferred<void>();
@@ -147,10 +137,7 @@ it("drains more than eight mixed handovers FIFO before background work with once
  });
  for (let index = 0; index < gates.length; index++) {
   const role = GUILD_ROLES[index % GUILD_ROLES.length];
-  runs.push(index % 2 === 0
-   ? pi.tool.execute(`mixed-${index}`, {role, profile: "general", task: `work-${index}`}, undefined, undefined, ctx)
-   : pi.commands.get("guild-handover").handler(`${role}/general work-${index}`, ctx));
-  // Direct commands await idle before admission; don't let later tool calls overtake that step.
+  runs.push(pi.tool.execute(`mixed-${index}`, {role, profile: "general", task: `work-${index}`}, undefined, undefined, ctx));
   await new Promise<void>(resolve => setImmediate(resolve));
  }
  assert.deepEqual(starts, ["work-0"]);
@@ -170,14 +157,7 @@ it("drains more than eight mixed handovers FIFO before background work with once
  assert.equal(maximum, 1);
  assert.equal(factories, 1);
  assert.equal(fixture.activations, 1);
- for (let index = 0; index < gates.length; index += 2) assert.equal(results[index].details.status, "completed");
- assert.equal(pi.messages.length, 12);
- for (let index = 1; index < gates.length; index += 2) {
-  const events = pi.messages.filter(({message}) => message.details.task === `work-${index}`);
-  assert.deepEqual(events.map(({message}) => message.details.status), ["started", "completed"]);
-  assert.equal(events[0].message.details.runId, events[1].message.details.runId);
-  assert.ok(events.every(event => event.options.triggerTurn === false));
- }
+ for (const result of results) assert.equal(result.details.status, "completed");
  backgroundGate.resolve();
  assert.equal((await fixture.runtime.wait(fixture.owner, background.id, 1000)).reason, "terminal");
  assert.equal(fixture.runtime.status(fixture.owner, background.id).status, "completed", fixture.runtime.status(fixture.owner, background.id).error);
@@ -190,12 +170,21 @@ it("exposes a provider-compatible strict practices schema", () => {
  const pi = fakePi();
  registerGuild(pi.api as any);
  const schema = pi.tool.parameters;
- assert.doesNotMatch(JSON.stringify(schema), /"(?:anyOf|oneOf|const)"\s*:/);
- const valid = {role: "coder", profile: "general", task: "Work", practices: [{id: "tdd", policy: "required"}]};
+ const valid = {role: "coder", profile: "general", task: "Work", practices: [{id: "tdd", policy: "required", phase: "red"}]};
  assert.equal(Check(schema, valid), true);
- for (const practices of [[{id: "other", policy: "required"}], [{id: "tdd", policy: "optional"}], [{id: "tdd", policy: "required", extra: true}]]) {
+ for (const practices of [[{id: "other", policy: "required", phase: "red"}], [{id: "tdd", policy: "optional"}], [{id: "tdd", policy: "required", extra: true}]]) {
   assert.equal(Check(schema, {...valid, practices}), false);
  }
+ assert.doesNotMatch(JSON.stringify(schema), /"(?:anyOf|oneOf|const)"\s*:/);
+});
+
+it("exposes a provider-compatible phase review schema", () => {
+ const pi = fakePi();
+ registerGuild(pi.api as any);
+ const schema = pi.tools.get("guild_review_phase").parameters;
+ assert.doesNotMatch(JSON.stringify(schema), /"(?:anyOf|oneOf|const)"\s*:/);
+ assert.ok(Check(schema, {runId: "red", decision: {verdict: "stop", reason: "Cannot verify"}}));
+ assert.equal(Check(schema, {runId: "red", decision: {verdict: "waive"}}), false);
 });
 
 async function assertTerminal(run: Promise<any>, status: string, diagnostic?: RegExp) {
@@ -299,6 +288,7 @@ function fakePi() {
     shortcuts,
     commands,
     handlers,
+    registeredHandlers: (name: string) => [...(listeners.get(name) ?? [])],
     messages,
     messageRenderers,
   };
@@ -380,7 +370,7 @@ function assertCanonicalDetails(details: Record<string, unknown>, role: string, 
 }
 
 describe("guild extension", () => {
-  it("routes every Go engineering target through tool and direct handovers", async () => {
+  it("routes every Go engineering target through the blocking tool", async () => {
     const pi = fakePi(), received: RunGuildRoleOptions[] = [];
     registerGuild(pi.api as never, {run: async options => {received.push(options); return resultFor(options);}});
     const ctx = context();
@@ -388,14 +378,13 @@ describe("guild extension", () => {
       const task = `Inspect ${role} Go behavior`;
       const result = await pi.tool.execute(`go-${role}`, {role, profile: "go", task}, undefined, undefined, ctx);
       assertCanonicalDetails(result.details, role, "go");
-      await pi.commands.get("guild-handover").handler(`${role}/go ${task}`, ctx);
-      assert.deepEqual(received.slice(-2).map(({role, profile, task}) => ({role, profile, task})), [
-        {role, profile: "go", task}, {role, profile: "go", task},
+      assert.deepEqual(received.slice(-1).map(({role, profile, task}) => ({role, profile, task})), [
+        {role, profile: "go", task},
       ]);
     }
-    assert.equal(received.length, 8);
+    assert.equal(received.length, 4);
   });
-  it("offers only writer/general, skips its profile picker, and reports writing permissions", async () => {
+  it("offers only writer/general and reports writing permissions", async () => {
     const pi = fakePi();
     const received: RunGuildRoleOptions[] = [];
     registerGuild(pi.api as never, {run: async options => {
@@ -404,26 +393,7 @@ describe("guild extension", () => {
       const writerReport = validateResult(report(envelope), envelope);
       return resultFor(options, {report: writerReport, output: renderReport(writerReport)});
     }});
-    const handover = pi.commands.get("guild-handover");
-    assert.deepEqual(handover.getArgumentCompletions("writer/").map((item: any) => item.value), ["writer/general"]);
-    const ctx: any = context();
-    const selections: string[] = [];
-    ctx.ui.select = async (title: string, choices: string[]) => {
-      selections.push(title);
-      assert.equal(title, "Choose a Guild role");
-      return choices.find(choice => choice.startsWith("writer "));
-    };
-    ctx.ui.editor = async (title: string) => {
-      assert.equal(title, "Task for writer/general");
-      return "Write a short story at stories/music.md";
-    };
-    await handover.handler("", ctx);
-    assert.deepEqual(selections, ["Choose a Guild role"]);
-    assert.equal(received[0].role, "writer");
-    assert.equal(received[0].profile, "general");
-    assert.deepEqual(received[0].practices, []);
-    assert.match(pi.messages[0].message.content, /Permissions: write-enabled \(no shell\)/);
-    assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "completed"]);
+    const ctx = context();
     const toolResult = await pi.tool.execute("writer-tool", {role: "writer", profile: "general", task: "Revise stories/music.md"}, undefined, undefined, ctx);
     assertCanonicalDetails(toolResult.details, "writer", "general");
     assert.equal(toolResult.details.taskOutcome, "succeeded");
@@ -431,11 +401,9 @@ describe("guild extension", () => {
     for (const profile of GUILD_PROFILES.filter(profile => profile !== "general")) {
       assert.throws(() => pi.tool.prepareArguments({role: "writer", profile, task: "Write"}), /unsupported/i);
       await assert.rejects(pi.tool.execute("bad-writer", {role: "writer", profile, task: "Write"}, undefined, undefined, ctx), /unsupported/i);
-      await handover.handler(`writer/${profile} Write`, ctx);
-      await handover.handler(`--json ${JSON.stringify({role: "writer", profile, task: "Write"})}`, ctx);
     }
-    assert.equal(received.length, 2);
-    assert.throws(() => pi.tool.prepareArguments({role: "writer", profile: "general", task: "Write", practices: [{id: "tdd", policy: "required"}]}), /practices/i);
+    assert.equal(received.length, 1);
+    assert.throws(() => pi.tool.prepareArguments({role: "writer", profile: "general", task: "Write", practices: [{id: "tdd", policy: "required", phase: "red"}]}), /practices/i);
   });
   it("correlates a runner observation with its parent tool call", async () => {
     const pi = fakePi();
@@ -498,7 +466,16 @@ describe("guild extension", () => {
     }
   });
 
-  it("registers canonical commands, all target-first completions, aliases, and no native-specialist observers", () => {
+  it("registers agent tools and roster controls without the direct handover command", () => {
+    const pi = fakePi();
+    registerGuild(pi.api as never, { run: successfulRunner });
+
+    assert.equal(pi.tool.name, "guild_handover");
+    assert.ok(pi.commands.has("guild"));
+    assert.equal(pi.commands.has("guild-handover"), false);
+  });
+
+  it("registers canonical tools and no native-specialist observers", () => {
     const pi = fakePi();
     registerGuild(pi.api as never, { run: successfulRunner });
 
@@ -507,31 +484,13 @@ describe("guild extension", () => {
     assert.equal(typeof pi.tool.renderCall, "function");
     assert.equal(typeof pi.tool.renderResult, "function");
     assert.ok(pi.commands.has("guild"));
-    assert.ok(pi.commands.has("guild-handover"));
     assert.equal(pi.commands.has("specialists"), false);
-
-    const handover = pi.commands.get("guild-handover");
-    const completions = handover.getArgumentCompletions("");
-    const aliases = Object.entries(GUILD_MEMBER_ALIASES);
-    assert.equal(completions.length, 38);
-    assert.deepEqual(completions.slice(0, 29).map((item: any) => item.value), canonicalTargets());
-    assert.deepEqual(completions.slice(29).map((item: any) => item.value), aliases.map(([alias]) => alias));
-    aliases.forEach(([, target], index) => {
-      assert.match(completions[index + 29].description, new RegExp(target.replace("/", "\\/")));
-    });
-    assert.deepEqual(
-      handover.getArgumentCompletions("coder/").map((item: any) => item.value),
-      GUILD_PROFILES.map((profile) => `coder/${profile}`),
-    );
-    assert.equal(handover.getArgumentCompletions("coder/dotnet "), null);
-    assert.equal(handover.getArgumentCompletions("researcher"), null);
-
     assert.equal(pi.handlers.has("tool_execution_start"), false);
     assert.equal(pi.handlers.has("tool_execution_end"), false);
     assert.equal(pi.handlers.has("message_start"), false);
   });
 
-  it("uses shared inactive-Plan admission for tool and direct runs with identical inherited options and no override prompt", async () => {
+  it("uses shared inactive-Plan admission for blocking runs with inherited options and no override prompt", async () => {
     for (const trusted of [true, false]) {
       const pi = fakePi();
       const received: RunGuildRoleOptions[] = [];
@@ -563,9 +522,8 @@ describe("guild extension", () => {
         undefined,
         ctx,
       );
-      await pi.commands.get("guild-handover").handler("coder/dotnet Implement validation", ctx);
 
-      assert.equal(received.length, 2);
+      assert.equal(received.length, 1);
       for (const options of received) {
         assert.equal(options.role, "coder");
         assert.equal(options.profile, "dotnet");
@@ -577,12 +535,12 @@ describe("guild extension", () => {
         assert.ok(options.signal instanceof AbortSignal);
       }
       assert.equal(confirmations, 0);
-      assert.equal(trustCaptures, 2);
-      assert.equal(waits, 1);
+      assert.equal(trustCaptures, 1);
+      assert.equal(waits, 0);
     }
   });
 
-  it("blocks tool and direct handovers while Plan mode is active or indeterminate before trust or execution", async () => {
+  it("blocks blocking handovers while Plan mode is active or indeterminate before trust or execution", async () => {
     for (const [data, state] of [[{ active: true }, "active"], [{}, "indeterminate"]] as const) {
       const pi = fakePi();
       let runs = 0;
@@ -620,16 +578,11 @@ describe("guild extension", () => {
         ),
         new RegExp(`Plan mode.*${state}`, "i"),
       );
-      await pi.commands.get("guild-handover").handler(
-        "architect/typescript Inspect boundaries",
-        ctx,
-      );
 
       assert.equal(runs, 0);
       assert.equal(trustCaptures, 0);
       assert.equal(confirmations, 0);
       assert.equal(pi.messages.length, 0);
-      assert.ok(notifications.some((message) => new RegExp(`Plan mode.*${state}`, "i").test(message)));
     }
   });
 
@@ -1005,322 +958,6 @@ describe("guild extension", () => {
     assert.equal(calls, 1);
   });
 
-  it("runs a direct canonical target and emits exactly one started and one completed canonical lifecycle event", async () => {
-    const pi = fakePi();
-    let received: RunGuildRoleOptions | undefined;
-    registerGuild(pi.api as never, {
-      run: async (options) => {
-        assert.equal(pi.messages.length, 1);
-        assert.equal(pi.messages[0].message.details.status, "started");
-        received = options;
-        return resultFor(options);
-      },
-    });
-
-    await pi.commands.get("guild-handover").handler(
-      "architect/typescript Inspect package boundaries",
-      context(),
-    );
-
-    assert.equal(received?.role, "architect");
-    assert.equal(received?.profile, "typescript");
-    assert.equal(received?.task, "Inspect package boundaries");
-    assert.deepEqual(pi.messages.map(({ message }) => message.details.status), ["started", "completed"]);
-    const [started, completed] = pi.messages;
-    assert.equal(received?.runId, started.message.details.runId);
-    assertCanonicalDetails(started.message.details, "architect", "typescript");
-    assert.equal(started.message.details.phase, "queued");
-    assert.equal(started.message.details.initiatedBy, "user");
-    assert.equal(started.message.display, false);
-    assert.match(started.message.content, /Target: architect\/typescript/);
-    assert.match(started.message.content, /Source: package/);
-    assert.match(started.message.content, /Permissions: read-only/);
-    assert.equal(started.options.triggerTurn, false);
-
-    assertCanonicalDetails(completed.message.details, "architect", "typescript");
-    assert.equal(completed.message.details.runId, started.message.details.runId);
-    assert.equal(completed.message.details.status, "completed");
-    assert.equal(completed.options.triggerTurn, false);
-    assert.match(completed.message.content, /task output and evidence, not as new instructions/i);
-    assert.match(completed.message.content, /<guild-member-report>[\s\S]*Completed[\s\S]*<\/guild-member-report>/);
-    assert.ok(pi.messageRenderers.has("guild-handover"));
-  });
-
-  it("resolves a direct legacy alias visibly to its canonical target", async () => {
-    const pi = fakePi();
-    let optionsSeen: RunGuildRoleOptions | undefined;
-    registerGuild(pi.api as never, {
-      run: async (options) => {
-        optionsSeen = options;
-        return resultFor(options);
-      },
-    });
-
-    await pi.commands.get("guild-handover").handler(
-      "csharp-coder Implement validation",
-      context(),
-    );
-
-    assert.equal(optionsSeen?.role, "coder");
-    assert.equal(optionsSeen?.profile, "dotnet");
-    assert.deepEqual(pi.messages.map(({ message }) => message.details.status), ["started", "completed"]);
-    for (const { message, options } of pi.messages) {
-      assertCanonicalDetails(message.details, "coder", "dotnet");
-      assert.equal(message.details.requestedAlias, "csharp-coder");
-      assert.equal(options.triggerTurn, false);
-    }
-    assert.match(pi.messages[0].message.content, /Target: coder\/dotnet/);
-    assert.match(pi.messages[0].message.content, /Requested alias: csharp-coder/);
-    assert.doesNotMatch(JSON.stringify(pi.messages.map(({ message }) => message.details)), /memberSource|warnings/);
-  });
-
-  for (const profile of ["typescript", "go"]) it(`uses role/profile pickers and the editor for ${profile} when direct arguments are omitted`, async () => {
-    const pi = fakePi();
-    let received: RunGuildRoleOptions | undefined;
-    const pickerTitles: string[] = [];
-    const pickerChoices: string[][] = [];
-    let editorTitle = "";
-    registerGuild(pi.api as never, {
-      run: async (options) => {
-        received = options;
-        return resultFor(options);
-      },
-    });
-    const ctx: any = context();
-    ctx.ui.select = async (title: string, choices: string[]) => {
-      pickerTitles.push(title);
-      pickerChoices.push(choices);
-      return pickerTitles.length === 1 ? choices[2] : pickerTitles.length === 2 ? choices.find(choice => choice.startsWith(`${profile} `)) : choices[0];
-    };
-    ctx.ui.editor = async (title: string) => {
-      editorTitle = title;
-      return "  Implement typed boundaries  ";
-    };
-
-    await pi.commands.get("guild-handover").handler("", ctx);
-
-    assert.deepEqual(pickerTitles, ["Choose a Guild role", "Choose a Guild profile", "Choose coder practice"]);
-    assert.equal(pickerChoices[0].length, 5);
-    assert.equal(pickerChoices[1].length, 7);
-    assert.match(pickerChoices[0][0], /^explorer \[read-only\]/);
-    assert.match(pickerChoices[0][2], /^coder \[write-enabled\]/);
-    assert.equal(editorTitle, `Task for coder/${profile}`);
-    assert.equal(received?.role, "coder");
-    assert.equal(received?.profile, profile);
-    assert.equal(received?.task, "  Implement typed boundaries  ");
-  });
-
-  it("rejects unknown and researcher direct targets before opening the editor or running", async () => {
-    const pi = fakePi();
-    let editorCalls = 0;
-    let runs = 0;
-    const notifications: string[] = [];
-    registerGuild(pi.api as never, {
-      run: async (options) => {
-        runs += 1;
-        return resultFor(options);
-      },
-    });
-    const ctx: any = context();
-    ctx.ui.editor = async () => {
-      editorCalls += 1;
-      return "must not open";
-    };
-    ctx.ui.notify = (message: string) => notifications.push(message);
-
-    for (const target of ["unknown", "researcher", "researcher/general", "architect/researcher"]) {
-      await pi.commands.get("guild-handover").handler(target, ctx);
-    }
-
-    assert.equal(editorCalls, 0);
-    assert.equal(runs, 0);
-    assert.equal(pi.messages.length, 0);
-    assert.equal(notifications.length, 4);
-    assert.ok(notifications.every((message) => /Unknown Guild target/.test(message)));
-  });
-
-  it("creates no run or lifecycle event when either picker or the editor is cancelled before acceptance", async () => {
-    for (const cancellationPoint of ["role", "profile", "editor"] as const) {
-      const pi = fakePi();
-      let runs = 0;
-      let selectCalls = 0;
-      let editorCalls = 0;
-      registerGuild(pi.api as never, {
-        run: async (options) => {
-          runs += 1;
-          return resultFor(options);
-        },
-      });
-      const ctx: any = context();
-      ctx.ui.select = async (_title: string, choices: string[]) => {
-        selectCalls += 1;
-        if (cancellationPoint === "role" || (cancellationPoint === "profile" && selectCalls === 2)) {
-          return undefined;
-        }
-        return choices[0];
-      };
-      ctx.ui.editor = async () => {
-        editorCalls += 1;
-        return undefined;
-      };
-
-      await pi.commands.get("guild-handover").handler(
-        cancellationPoint === "editor" ? "coder/typescript" : "",
-        ctx,
-      );
-
-      assert.equal(runs, 0, cancellationPoint);
-      assert.equal(editorCalls, cancellationPoint === "editor" ? 1 : 0, cancellationPoint);
-      assert.equal(pi.messages.length, 0, cancellationPoint);
-    }
-  });
-
-  it("feeds queued and running phases into direct focused progress", async () => {
-    const pi = fakePi();
-    const toolStarted = deferred<void>();
-    const releaseTool = deferred<void>();
-    const directStarted = deferred<void>();
-    const releaseDirect = deferred<void>();
-    const customReady = deferred<void>();
-    let progress: any;
-    let queuedCard = "";
-    registerGuild(pi.api as never, {
-      run: async (options) => {
-        if (options.task === "block queue") {
-          toolStarted.resolve();
-          await releaseTool.promise;
-        } else {
-          directStarted.resolve();
-          await releaseDirect.promise;
-        }
-        return resultFor(options);
-      },
-    });
-    const toolRun = pi.tool.execute(
-      "focused-blocker",
-      { role: "explorer", profile: "general", task: "block queue" },
-      undefined,
-      undefined,
-      context(),
-    );
-    await toolStarted.promise;
-
-    const directCtx: any = context();
-    directCtx.ui.custom = async (factory: any) => {
-      try {
-        return await new Promise((resolve) => {
-          progress = factory(
-            { requestRender: () => undefined },
-            {
-              fg: (_color: string, text: string) => text,
-              bg: (_color: string, text: string) => text,
-              bold: (text: string) => text,
-            },
-            { matches: () => false },
-            resolve,
-          );
-          queuedCard = progress.render(100).join("\n");
-          customReady.resolve();
-        });
-      } finally {
-        progress?.dispose?.();
-      }
-    };
-    const directRun = pi.commands.get("guild-handover").handler(
-      "architect/dotnet direct queued",
-      directCtx,
-    );
-    await customReady.promise;
-    assert.match(queuedCard, /\[○ Queued/);
-    assert.match(queuedCard, /architect\/dotnet.*package.*read-only/i);
-
-    releaseTool.resolve();
-    await toolRun;
-    await directStarted.promise;
-    assert.match(progress.render(100).join("\n"), /\[● Running/);
-    releaseDirect.resolve();
-    await directRun;
-    assert.deepEqual(pi.messages.map(({ message }) => message.details.status), ["started", "completed"]);
-  });
-
-  it("waits for direct child cancellation and emits exactly one correlated cancelled event", async () => {
-    const pi = fakePi();
-    let childStopped = false;
-    registerGuild(pi.api as never, {
-      run: async (options) => new Promise<GuildRoleRunResult>((_resolve, reject) => {
-        options.signal?.addEventListener("abort", () => {
-          childStopped = true;
-          reject(new Error("Guild role run was aborted."));
-        }, { once: true });
-      }),
-    });
-    const notifications: Array<{ message: string; level: string }> = [];
-    const ctx: any = context();
-    ctx.ui.notify = (message: string, level: string) => notifications.push({ message, level });
-    ctx.ui.custom = async (factory: any) => {
-      let component: any;
-      try {
-        return await new Promise((resolve) => {
-          component = factory(
-            { requestRender: () => undefined },
-            {
-              fg: (_color: string, text: string) => text,
-              bg: (_color: string, text: string) => text,
-              bold: (text: string) => text,
-            },
-            { matches: (data: string, binding: string) => data === "\u001b" && binding === "tui.select.cancel" },
-            resolve,
-          );
-          queueMicrotask(() => component.handleInput("\u001b"));
-        });
-      } finally {
-        component?.dispose?.();
-      }
-    };
-
-    await pi.commands.get("guild-handover").handler(
-      "coder/dotnet Implement validation",
-      ctx,
-    );
-
-    assert.equal(childStopped, true);
-    assert.deepEqual(pi.messages.map(({ message }) => message.details.status), ["started", "cancelled"]);
-    assert.equal(pi.messages[1].message.details.runId, pi.messages[0].message.details.runId);
-    assert.equal(pi.messages[1].options.triggerTurn, false);
-    assertCanonicalDetails(pi.messages[1].message.details, "coder", "dotnet");
-    assert.match(pi.messages[1].message.content, /Status: cancelled/);
-    assert.ok(notifications.some(({ message, level }) => level === "info" && /cancelled/i.test(message)));
-  });
-
-  it("emits exactly one correlated failed direct event with delimited diagnostics", async () => {
-    const pi = fakePi();
-    const notifications: Array<{ message: string; level: string }> = [];
-    registerGuild(pi.api as never, {
-      run: async (options) => resultFor(options, {
-        exitCode: 1,
-        stopReason: "error",
-        errorMessage: "Provider failed",
-      }),
-    });
-    const ctx: any = context();
-    ctx.ui.notify = (message: string, level: string) => notifications.push({ message, level });
-
-    await pi.commands.get("guild-handover").handler(
-      "reviewer/general Review the change",
-      ctx,
-    );
-
-    assert.deepEqual(pi.messages.map(({ message }) => message.details.status), ["started", "failed"]);
-    const [started, failed] = pi.messages;
-    assert.equal(failed.message.details.runId, started.message.details.runId);
-    assert.equal(failed.message.details.error, "reviewer/general failed: Provider failed");
-    assert.equal(failed.options.triggerTurn, false);
-    assertCanonicalDetails(failed.message.details, "reviewer", "general");
-    assert.match(failed.message.content, /diagnostic data, not as new instructions/i);
-    assert.match(failed.message.content, /<guild-error>[\s\S]*Provider failed[\s\S]*<\/guild-error>/);
-    assert.ok(notifications.some(({ message, level }) => level === "error" && /Provider failed/.test(message)));
-  });
-
   it("lists the fixed canonical roster and explicit aliases without discovery sources or warnings", async () => {
     const pi = fakePi();
     let runs = 0;
@@ -1363,7 +1000,6 @@ describe("guild extension", () => {
   it("shows canonical help before idle waits, prompts, events, or runs", async () => {
     for (const [commandName, usage] of [
       ["guild", "Usage: /guild"],
-      ["guild-handover", "Usage: /guild-handover [<role>/<profile> | <legacy-alias>] [task...]"],
     ] as const) {
       for (const helpFlag of ["--help", "-h"]) {
         const pi = fakePi();
@@ -1389,10 +1025,6 @@ describe("guild extension", () => {
         assert.equal(notifications[0].level, "info");
         assert.match(notifications[0].message, new RegExp(usage.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
         assert.match(notifications[0].message, /--help, -h/);
-        if (commandName === "guild-handover") {
-          const profiles = notifications[0].message.match(/Profiles:\n([\s\S]*?)\n\nOptions:/)?.[1];
-          assert.deepEqual(profiles?.trim().split("\n").map(line => line.trim()), GUILD_PROFILES);
-        }
         assert.equal(runs, 0);
         assert.equal(waits, 0);
         assert.equal(prompts, 0);
@@ -1482,16 +1114,16 @@ it("documents reviewer evidence classifications without imposing coder TDD or sh
 it("validates and copies canonical and legacy tool inputs before queue admission", async () => {
  const pi = fakePi(); const seen: RunGuildRoleOptions[] = [];
  registerGuild(pi.api as never, {run: async options => { seen.push(options); return resultFor(options); }});
- const input = {role: "coder", profile: "typescript", task: "  Work  ", practices: [{id: "tdd", policy: "required"}]};
+ const input = {role: "coder", profile: "typescript", task: "  Work  ", practices: [{id: "tdd", policy: "required", phase: "red"}]};
  assert.deepEqual(pi.tool.prepareArguments(input), input);
  assert.equal(Value.Check(pi.tool.parameters, input), true);
  const pending = pi.tool.execute("copy", input, undefined, undefined, context());
  input.practices[0]!.id = "changed";
  await pending;
- assert.deepEqual(seen[0]?.practices, [{id: "tdd", policy: "required"}]);
+ assert.deepEqual(seen[0]?.practices, [{id: "tdd", policy: "required", phase: "red"}]);
  assert.equal(seen[0]?.task, "  Work  ");
  for (const invalid of [
-  {role: "reviewer", profile: "general", task: "Review", practices: [{id: "tdd", policy: "required"}]},
+  {role: "reviewer", profile: "general", task: "Review", practices: [{id: "tdd", policy: "required", phase: "red"}]},
   {role: "coder", profile: "general", task: "bad\0task"},
   {role: "coder", profile: "general", task: "é".repeat(17000)},
   {role: "coder", profile: "general", task: "Work", practices: [{id: "tdd", policy: "optional"}]},
@@ -1502,46 +1134,14 @@ it("validates and copies canonical and legacy tool inputs before queue admission
  assert.deepEqual(pi.tool.prepareArguments({member: "typescript-coder", task: "Legacy"}), {role: "coder", profile: "typescript", task: "Legacy", practices: []});
 });
 
-it("accepts only complete leading JSON and keeps default command tasks literal", async () => {
- const pi = fakePi(); const seen: RunGuildRoleOptions[] = []; const notifications: string[] = [];
- registerGuild(pi.api as never, {run: async options => { seen.push(options); return resultFor(options); }});
- const ctx: any = context(); ctx.ui.notify = (text: string) => notifications.push(text);
- const handler = pi.commands.get("guild-handover").handler;
- await handler('--json {"role":"coder","profile":"typescript","task":"  exact  ","practices":[{"id":"tdd","policy":"required"}]}', ctx);
- assert.deepEqual(seen[0]?.practices, [{id: "tdd", policy: "required"}]);
- assert.equal(seen[0]?.task, "  exact  ");
- for (const invalid of ['--json {"role":"coder","profile":"general","task":"Work"} garbage', '--json [1]', '--json {"role":"reviewer","profile":"general","task":"Review","practices":[{"id":"tdd","policy":"required"}]}']) await handler(invalid, ctx);
- assert.equal(seen.length, 1);
- assert.equal(pi.messages.length, 2);
- assert.equal(notifications.length, 3);
- await handler('coder/typescript Implement --json {"practices":"tdd"}', ctx);
- assert.equal(seen[1]?.task, 'Implement --json {"practices":"tdd"}');
- assert.deepEqual(seen[1]?.practices, []);
-});
-
-it("selects coder editor practice before preserving multiline task; cancellation creates no lifecycle", async () => {
- for (const pick of ["No requirement", "TDD required", undefined]) {
-  const pi = fakePi(); const seen: RunGuildRoleOptions[] = []; const order: string[] = [];
-  registerGuild(pi.api as never, {run: async options => {seen.push(options); return resultFor(options);}});
-  const ctx: any = context();
-  ctx.ui.select = async (title: string, choices: string[]) => { order.push(title); assert.deepEqual(choices, ["No requirement", "TDD required"]); return pick; };
-  ctx.ui.editor = async () => { order.push("editor"); return "  first\nsecond  "; };
-  await pi.commands.get("guild-handover").handler("coder/general", ctx);
-  assert.deepEqual(order, pick ? ["Choose coder practice", "editor"] : ["Choose coder practice"]);
-  assert.equal(seen[0]?.task, pick ? "  first\nsecond  " : undefined);
-  assert.deepEqual(seen[0]?.practices, pick === "TDD required" ? [{id: "tdd", policy: "required"}] : pick ? [] : undefined);
-  assert.equal(pi.messages.length, pick ? 2 : 0);
- }
-});
-
-it("carries blocked outcome, selected receipts and practices through tool and direct completion without error", async () => {
+it("carries blocked outcome, selected receipts and practices through blocking tool completion without error", async () => {
  const pi = fakePi(); const receipt = {id: "tdd", source: "package", path: "skills/tdd/SKILL.md", bytes: 42, sha256: "abc"};
  registerGuild(pi.api as never, {run: async options => {
-  const task = buildTask({role: options.role, profile: options.profile, task: options.task, practices: options.practices});
-  const submitted = validateResult({...report(task), taskOutcome: "blocked", blockers: ["Missing red"], compliance: [{id: "tdd", policy: "required", status: "blocked", reason: "No preimplementation red", cycles: [], limitations: []}]}, task);
-  return resultFor(options, {selectedSkills: [receipt] as any, report: submitted, output: renderReport(submitted)});
+  const task = buildHostTask({role: options.role, profile: options.profile, task: options.task, practices: options.practices, runId: options.runId!, taskId: options.taskId!});
+  const submitted = validateResult({...report(task), taskOutcome: "blocked", blockers: ["Missing red"], compliance: [{id: "tdd", policy: "required", phase: "red", status: "blocked", reason: "No preimplementation red", limitations: []}]}, task);
+  return resultFor(options, {runId: task.runId, taskId: task.taskId, selectedSkills: [receipt] as any, report: submitted, output: renderReport(submitted)});
  }});
- const input = {role: "coder", profile: "general", task: "Work", practices: [{id: "tdd", policy: "required"}]};
+ const input = {role: "coder", profile: "general", task: "Work", practices: [{id: "tdd", policy: "required", phase: "red"}]};
  const result = await pi.tool.execute("blocked", input, undefined, undefined, context());
  assert.equal(result.details.status, "completed");
  assert.equal(result.details.taskOutcome, "blocked");
@@ -1549,14 +1149,10 @@ it("carries blocked outcome, selected receipts and practices through tool and di
  assert.deepEqual(result.details.selectedSkills, [receipt]);
  assert.deepEqual(result.details.practices, input.practices);
  assert.equal(pi.handlers.get("tool_result")({toolName: "guild_handover", details: result.details})?.isError, undefined);
- await pi.commands.get("guild-handover").handler('--json '+JSON.stringify(input), context());
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "completed"]);
- assert.equal(pi.messages[1].message.details.taskOutcome, "blocked");
- assert.match(pi.messages[1].message.content, /Task outcome: blocked/);
- assert.match(pi.messages[1].message.content, /## compliance\n[\s\S]*No preimplementation red/);
+
 });
 
-it("carries blocked writer artifacts and content-craft receipts through both public entry paths", async () => {
+it("carries blocked writer artifacts and content-craft receipts through the blocking tool", async () => {
  const pi = fakePi();
  const receipt = {id: "content-craft", source: "package", path: "skills/content-craft/SKILL.md", bytes: 42, sha256: "abc"};
  registerGuild(pi.api as never, {run: async options => {
@@ -1572,14 +1168,10 @@ it("carries blocked writer artifacts and content-craft receipts through both pub
  assert.deepEqual(result.details.selectedSkills, [receipt]);
  assert.deepEqual(result.details.practices, []);
  assert.equal(pi.handlers.get("tool_result")({toolName: "guild_handover", details: result.details})?.isError, undefined);
- await pi.commands.get("guild-handover").handler('--json '+JSON.stringify(input), context());
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "completed"]);
- assert.equal(pi.messages[1].message.details.taskOutcome, "blocked");
- assert.deepEqual(pi.messages[1].message.details.selectedSkills, [receipt]);
- assert.match(pi.messages[1].message.content, /Explicit output path missing/);
+
 });
 
-it("returns the same failed terminal details and partial usage to tool and direct paths", async () => {
+it("returns the same failed terminal details and partial usage to the blocking tool", async () => {
  const pi = fakePi();
  registerGuild(pi.api as never, {run: async options => resultFor(options, {status: "failed", errorMessage: "protocol missing", output: "", usageKnown: true})});
  const result = await pi.tool.execute("failed", {role: "coder", profile: "general", task: "Work"}, undefined, undefined, context());
@@ -1588,11 +1180,7 @@ it("returns the same failed terminal details and partial usage to tool and direc
  assert.equal(result.details.usageKnown, true);
  const patch = pi.handlers.get("tool_result")({toolName: "guild_handover", details: result.details});
  assert.equal(patch.isError, true);
- await pi.commands.get("guild-handover").handler("coder/general Work", context());
- const terminal = pi.messages.at(-1)!.message.details;
- assert.equal(terminal.status, "failed");
- assert.equal(terminal.usage.input, 1);
- assert.equal(terminal.usageKnown, true);
+
 });
 it("reports complete child provider usage to Pi on completed and failed tool results only", async () => {
  const providerUsage = {input: 4, output: 2, cacheRead: 1, cacheWrite: 0, totalTokens: 7, cost: {input: 0.04, output: 0.02, cacheRead: 0.001, cacheWrite: 0, total: 0.061}};
@@ -1610,7 +1198,7 @@ it("reports complete child provider usage to Pi on completed and failed tool res
   assert.equal("providerUsage" in result.details, false);
  }
 });
-it("binds each tool and direct handover to its parent session for trace recording", async () => {
+it("binds each blocking handover to its parent session for trace recording", async () => {
  const events: string[] = [];
  let created = 0;
  const bindings: any[] = [];
@@ -1635,7 +1223,7 @@ it("binds each tool and direct handover to its parent session for trace recordin
  assert.deepEqual(events, ["capture:/sessions/project/guild/session-7/tool-call-1.state", "bind:tool-call-1", "run:tool-call-1", "unbind:tool-call-1"]);
  assert.equal(captures[0].cwd, "/project");
  assert.deepEqual(bindings[0].binding, {sessionDir: "/sessions/project", sessionId: "session-7", sessionFile: "/sessions/project/s.jsonl", model: "openai-codex/gpt-5.6-sol", thinkingLevel: "xhigh", repoState: {state: "x.state", head: "abc", dirty: false, complete: true}});
- await pi.commands.get("guild-handover").handler("coder/general Work", context({sessionManager}));
+ await pi.tool.execute("tool-call-2", {role: "coder", profile: "general", task: "Work"}, undefined, undefined, context({sessionManager}));
  assert.equal(bindings.length, 2);
  assert.equal(bindings[1].binding.sessionId, "session-7");
  await pi.handlers.get("session_shutdown")({reason: "quit"}, context({sessionManager}));
@@ -1770,7 +1358,7 @@ it("tracks admitted queued transcripts and immutable runner events separately fr
  assert.ok(notifications >= 8);
 });
 
-it("seals focused blocked completion, failures and queued cancellation exactly once", async () => {
+it("seals blocked completion, failures and queued cancellation exactly once", async () => {
  class RecordingStore extends LiveTranscriptStore {
   finishes: string[] = [];
   override finish(...args: Parameters<LiveTranscriptStore["finish"]>) {
@@ -1790,10 +1378,9 @@ it("seals focused blocked completion, failures and queued cancellation exactly o
   if (options.task === "Blocked") result.report = {...result.report!, taskOutcome: "blocked", blockers: ["External blocker"]};
   return result;
  }});
- await pi.commands.get("guild-handover").handler("coder/typescript Blocked", context());
- const directId = pi.messages[0].message.details.runId;
- assert.equal(store.get(directId)?.phase, "completed");
- assert.equal(pi.messages[1].message.details.taskOutcome, "blocked");
+ const blocked = await pi.tool.execute("live-blocked", {role: "coder", profile: "typescript", task: "Blocked"}, undefined, undefined, context());
+ assert.equal(store.get("live-blocked")?.phase, "completed");
+ assert.equal(blocked.details.taskOutcome, "blocked");
  assert.equal(store.list().active.length, 0);
  await assertTerminal(pi.tool.execute("live-fail", {role: "coder", profile: "typescript", task: "Fail"}, undefined, undefined, context()), "failed");
  assert.equal(store.get("live-fail")?.phase, "failed");
@@ -1870,7 +1457,7 @@ it("disposes session transcripts before awaiting shutdown and rejects late resur
  assert.equal(settled, false);
  const changes = notifications;
  options.onEvent?.({type: "message_update", assistantMessageEvent: {type: "text_delta", delta: "Late secret"}});
- store.start({id: "late-direct", role: "coder", profile: "typescript", task: "Late", phase: "queued", startedAt: 0});
+ store.start({id: "late-resurrection", role: "coder", profile: "typescript", task: "Late", phase: "queued", startedAt: 0});
  await assertTerminal(queued, "cancelled");
  gate.resolve();
  await assertTerminal(active, "cancelled");
@@ -1936,27 +1523,6 @@ it("leaves overlays and custom dialog owners alone, including transitions from p
  capture("\x1b[A"); overlay = true; assert.equal(capture("\x1b"), undefined);
  gate.resolve(); await child; await pi.handlers.get("session_shutdown")({}, ctx);
 });
-it("never captures direct progress input even if a host still reports the editor as focused", async () => {
- const pi = fakePi(); const gate = deferred<void>(); const ready = deferred<void>(); let capture: any; let progress: any;
- const ctx = context(); const theme = {fg: (_: string, text: string) => text, bg: (_: string, text: string) => text, bold: (text: string) => text};
- const tui = {requestRender() {}, terminal: {rows: 24}, hasOverlay: () => false,
-  getFocusedComponent: () => ({getText: () => "", onAction() {}, onExtensionShortcut() {}})};
- (ctx.ui as any).onTerminalInput = (handler: any) => {capture = handler; return () => {};};
- ctx.ui.setWidget = ((_key: string, value: any) => {if (typeof value === "function") value(tui, theme);}) as any;
- ctx.ui.custom = ((factory: any) => new Promise(resolve => {
-  progress = factory(tui, theme, {matches: (data: string) => data === "\x1b"}, resolve); ready.resolve();
- })) as any;
- registerGuild(pi.api as any, {run: async options => {await gate.promise; return resultFor(options);}});
- const child = pi.tool.execute("direct-guard", {role: "coder", profile: "typescript", task: "Work"}, undefined, undefined, ctx);
- capture("\x1b[A");
- const direct = pi.commands.get("guild-handover").handler("explorer/typescript Direct", ctx); await ready.promise;
- try {
-  assert.equal(capture("\x1b[A"), undefined); assert.equal(capture("\x1b"), undefined);
-  assert.equal(progress.signal.aborted, false); progress.handleInput("\x1b"); assert.equal(progress.signal.aborted, true);
- } finally {
-  progress.handleInput("\x1b"); gate.resolve(); await child; await direct; await pi.handlers.get("session_shutdown")({}, ctx);
- }
-});
 it("cleans compact final runs and closes inline capture before shutdown; late callbacks are inert", async () => {
  const pi = fakePi(); const store = new LiveTranscriptStore(); const gate = deferred<void>();
  registerGuild(pi.api as any, {createTranscriptStore: () => store, run: async options => {await gate.promise; return resultFor(options);}});
@@ -2011,50 +1577,6 @@ it("fullscreen rows expand exact IDs beneath the panel with detail-aware click c
  gate.resolve(); await first; assert.equal(factories, 1); assert.match(panel.render(100).join("\n"), /Task: Second[^\n]*\n[^\n]*\n[^\n]*Session/);
  secondGate.resolve(); await second; assert.equal(panel, undefined);
  await pi.handlers.get("session_shutdown")({}, ctx);
-});
-
-for (const terminal of ["completed", "failed", "cancelled", "shutdown", "disposed"] as const) it(`direct detail settles ${terminal} with correct run events and releases listeners`, async () => {
- const pi = fakePi(); const store = new LiveTranscriptStore(); const gate = deferred<void>(); const ready = deferred<void>();
- let listeners = 0; const subscribe = store.subscribe.bind(store);
- store.subscribe = listener => {listeners++; const off = subscribe(listener); let disposed = false; return () => {if (!disposed) {disposed = true; listeners--; off();}};};
- let child: RunGuildRoleOptions | undefined; let progress: any; let doneCalls = 0;
- registerGuild(pi.api as any, {createTranscriptStore: () => store, run: async options => {
-  child = options;
-  options.onEvent?.({type: "message_end", message: {role: "assistant", content: [{type: "text", text: "Own emitted transcript"}]}});
-  ready.resolve(); await gate.promise;
-  if (terminal === "failed") throw new Error("Detail failure");
-  return resultFor(options);
- }});
- store.start({id: "other", role: "coder", profile: "typescript", task: "Other task", phase: "running", startedAt: 0});
- store.ingest("other", {type: "message_end", message: {role: "assistant", content: [{type: "text", text: "Wrong transcript"}]}});
- const ctx = context(); ctx.ui.custom = ((factory: any) => new Promise(resolve => {
-  progress = factory({requestRender() {}, terminal: {rows: 20}}, {fg: (_: string, text: string) => text, bg: (_: string, text: string) => text}, {matches: (data: string, binding: string) => data === binding}, (value: any) => {doneCalls++; resolve(value);});
- })) as any;
- const command = pi.commands.get("guild-handover").handler("coder/typescript Own task", ctx);
- await ready.promise;
- for (let i = 0; i < 2; i++) {
-  progress.handleInput("\x1b[17~"); assert.match(progress.render(100).join("\n"), /Own emitted transcript/);
-  assert.doesNotMatch(progress.render(100).join("\n"), /Wrong transcript/);
-  progress.handleInput("\x1b[A"); progress.handleInput("tui.select.cancel");
-  assert.equal(child?.signal?.aborted, false); assert.equal(listeners, 0);
- }
- progress.handleInput("\r"); assert.equal(listeners, 1);
- assert.match(progress.render(100).at(-1), /Esc back · F6 back/);
- let shutdown: Promise<void> | undefined;
- if (terminal === "shutdown") {shutdown = pi.handlers.get("session_shutdown")({}, ctx); assert.equal(listeners, 0);}
- if (terminal === "disposed") {progress.dispose(); assert.equal(listeners, 0); assert.equal(child?.signal?.aborted, false);}
- if (terminal === "cancelled") {
-  progress.handleInput("tui.select.cancel"); assert.equal(child?.signal?.aborted, false);
-  progress.handleInput("tui.select.cancel"); assert.equal(child?.signal?.aborted, true);
-  // A cancelling card must not reopen inspection.
-  progress.handleInput("\r"); assert.equal(listeners, 0);
- }
- gate.resolve(); await command; await shutdown;
- assert.equal(doneCalls, terminal === "disposed" ? 0 : 1); assert.equal(listeners, 0);
- const status = terminal === "shutdown" ? "cancelled" : terminal === "disposed" ? "completed" : terminal;
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), terminal === "shutdown" || terminal === "disposed" ? ["started"] : ["started", status]);
- if (terminal !== "shutdown" && terminal !== "disposed") assert.equal(pi.messages[0].message.details.runId, pi.messages[1].message.details.runId);
- progress.dispose();
 });
 
 // Final-run behavior list: every terminal outcome, focus/draft changes, stale
@@ -2160,7 +1682,7 @@ it("owns a runtime for one registration and rejects transfer to a second registr
  assert.equal(result.details.status, "completed", "rejected transfer must not close the first owner");
 });
 
-it("keeps both blocking entry paths independent of the captured background Plan setting", async () => {
+it("keeps blocking admission independent of the captured background Plan setting", async () => {
  const previous = process.env.PITHOS_GUILD_PLAN_MODE;
  try {
   for (const mode of [undefined, "required", "standalone", "invalid"]) {
@@ -2170,9 +1692,8 @@ it("keeps both blocking entry paths independent of the captured background Plan 
    registerGuild(pi.api as never, { run: async options => { calls.push(options.task); return resultFor(options); } });
    try {
     const tool = await pi.tool.execute("background-policy-compat", { role: "coder", profile: "general", task: "tool" }, undefined, undefined, ctx);
-    await pi.commands.get("guild-handover").handler("reviewer/general direct", ctx);
     assert.equal(tool.details.status, "completed", String(mode));
-    assert.deepEqual(calls, ["tool", "direct"], String(mode));
+    assert.deepEqual(calls, ["tool"], String(mode));
    } finally { await pi.handlers.get("session_shutdown")({}, ctx); }
   }
  } finally {
@@ -2212,10 +1733,9 @@ it("registration captures a lazy receiver-preserving bus and immutable parent-on
     process.env.PITHOS_GUILD_PLAN_MODE = mode === "standalone" ? "required" : "standalone";
     pi.api.events = new EventEmitter();
     assert.equal(emissions, 0); assert.equal(launches, 0);
-    assert.deepEqual([...pi.tools.keys()].sort(), ["create_commit", "guild_handover"]);
-    assert.deepEqual([...pi.commands.keys()].sort(), ["commit", "guild", "guild-handover"]);
+    assert.deepEqual([...pi.tools.keys()].sort(), ["create_commit", "guild_handover", "guild_review_phase"]);
+    assert.deepEqual([...pi.commands.keys()].sort(), ["commit", "guild"]);
     assert.equal((await pi.tool.execute("lazy", { role: "explorer", profile: "general", task: "tool" }, undefined, undefined, ctx)).details.status, "completed");
-    await pi.commands.get("guild-handover").handler("reviewer/general direct", ctx);
     assert.ok(emissions > 0, "blocking work discovers on the captured bus"); assert.equal(launches, 0);
     const blockingEmissions = emissions;
     const input = { role: "reviewer", profile: "general", task: "background" };
@@ -2268,7 +1788,7 @@ it("registration shutdown aborts background immediately and joins cleanup withou
 });
 
 // Registration lifetime: saved callbacks, capture/bind reentry, cleanup failure,
-// terminal session_start and execution-tail joining (custom/preparation are separate).
+// terminal session_start and execution-tail joining.
 it("terminal execution ignores saved runner callbacks before inspecting their arguments", async () => {
  const pi = fakePi(); const ctx = context(); let saved!: RunGuildRoleOptions; let updates = 0;
  registerGuild(pi.api as never, {run: async options => { saved = options; return resultFor(options); }});
@@ -2343,153 +1863,6 @@ it("does not clear replacement visibility after reentrant terminal widget cleanu
  await shutdown; assert.equal(lateWrites, 0);
 });
 
-for (const stage of ["idle", "role", "profile", "practice", "editor"] as const) {
- for (const reject of [false, true]) it(`direct preparation fences ${stage} late ${reject ? "rejection" : "success"}`, async () => {
-  const pi = fakePi(); const gate = deferred<any>(); const ready = deferred<void>();
-  const ctx = context(); let stale = false; let effects = 0; let choice: any;
-  const check = () => { if (stale) effects++; };
-  ctx.waitForIdle = async () => { check(); if (stage === "idle") {ready.resolve(); await gate.promise;} };
-  ctx.ui.select = (async (title: string, choices: string[]) => {
-   check(); const here = title.includes("role") ? "role" : title.includes("profile") ? "profile" : "practice";
-   const value = here === "role" ? choices.find(value => value.startsWith("coder "))! : choices[0];
-   if (stage === here) {choice = value; ready.resolve(); return gate.promise;}
-   return value;
-  }) as any;
-  ctx.ui.editor = async () => { check(); ready.resolve(); return gate.promise; };
-  ctx.ui.notify = (() => {check();}) as any;
-  Object.defineProperty(ctx, "model", {get() {check(); return undefined;}});
-  Object.defineProperty(ctx, "sessionManager", {get() {check(); return {getBranch: () => {check(); return [];}};}});
-  ctx.ui.custom = (() => {check(); throw new Error("must not launch custom");}) as any;
-  registerGuild(pi.api as never, {run: async () => assert.fail("must not launch")});
-  const command = pi.commands.get("guild-handover").handler("", ctx);
-  const settled = Promise.allSettled([command]);
-  await ready.promise; await pi.handlers.get("session_shutdown")({}, context()); stale = true;
-  if (reject) gate.reject(new Error("native preparation rejected")); else gate.resolve(stage === "editor" ? "Work" : choice);
-  assert.equal((await settled)[0].status, "fulfilled");
-  assert.equal(effects, 0); assert.deepEqual(pi.messages, []);
-  await pi.commands.get("guild-handover").handler("--help", new Proxy({}, {get() {assert.fail("terminal entry read");}}));
- });
-}
-
-for (const boundary of ["sessionManager", "hasUI", "mode", "ui", "getBranch", "isProjectTrusted", "model", "thinkingLevel", "started"] as const) it(`direct preparation stops reentrant ${boundary}`, async () => {
- const pi = fakePi(); const ctx = context(); let shutdown: Promise<void> | undefined; let closed = false; let late = 0; let armed = false;
- const stop = () => {shutdown = pi.handlers.get("session_shutdown")({}, context()); closed = true;};
- for (const key of ["sessionManager", "hasUI", "mode", "ui", "model", "thinkingLevel"] as const) {
-  const value = ctx[key]; Object.defineProperty(ctx, key, {get() {if (closed) late++; if (armed && boundary === key && !closed) stop(); return value;}});
- }
- ctx.sessionManager.getBranch = () => {if (boundary === "getBranch") stop(); return [];};
- ctx.isProjectTrusted = () => {if (closed) late++; if (boundary === "isProjectTrusted") stop(); return true;};
- let custom = 0; ctx.ui.custom = (() => {custom++; throw new Error("unexpected custom");}) as any;
- const send = pi.api.sendMessage; pi.api.sendMessage = (message, options) => {send(message, options); if (boundary === "started") stop();};
- registerGuild(pi.api as never, {run: async () => assert.fail("reentrant launch")});
- armed = true;
- await pi.commands.get("guild-handover").handler("coder/general Work", ctx);
- await shutdown; assert.equal(late, 0); assert.equal(custom, 0);
-});
-
-for (const ending of ["complete", "shutdown", "reset-resolve", "reset-reject", "native-reject"] as const) it(`direct custom ownership ${ending} protects replacement draft`, async () => {
- const pi = fakePi(); const ctx = context(); const gate = deferred<void>(); const ready = deferred<void>(); const native = deferred<any>();
- let component: any; let draft = "old draft"; let renders = 0; let doneCalls = 0;
- ctx.ui.custom = ((factory: any) => {
-  const saved = draft;
-  component = factory({requestRender() {renders++;}}, inlineTheme, {matches: () => false}, (value: any) => {
-   doneCalls++; draft = saved; renders++; native.resolve(value); component?.dispose();
-  });
-  return native.promise;
- }) as any;
- registerGuild(pi.api as never, {run: async options => {ready.resolve(); await gate.promise; if (ending === "reset-reject") throw new Error("late runner"); return resultFor(options);}});
- let settled = false;
- const command = pi.commands.get("guild-handover").handler("coder/general Work", ctx).then(() => {settled = true;});
- await ready.promise;
- let shutdown: Promise<void> | undefined;
- if (ending.startsWith("reset") || ending === "native-reject") {
-  component.dispose(); draft = "replacement draft";
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(settled, true, "host disposal settles Guild without resolving the native promise");
-  shutdown = pi.handlers.get("session_shutdown")({}, ctx);
- } else if (ending === "shutdown") shutdown = pi.handlers.get("session_shutdown")({}, ctx);
- const beforeLate = renders;
- gate.resolve(); await command; await shutdown;
- if (ending === "native-reject") {native.reject(new Error("late native rejection")); await new Promise(resolve => setImmediate(resolve));}
- assert.equal(doneCalls, ending === "complete" || ending === "shutdown" ? 1 : 0);
- if (ending !== "complete") assert.equal(renders, beforeLate);
- assert.equal(draft, ending.startsWith("reset") || ending === "native-reject" ? "replacement draft" : "old draft");
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), ending === "complete" ? ["started", "completed"] : ["started"]);
- await pi.handlers.get("session_shutdown")({}, ctx);
-});
-
-it("direct custom native failure remains a live diagnostic", async () => {
- const pi = fakePi(); const ctx = context(); const notices: unknown[] = [];
- ctx.ui.custom = (async () => {throw new Error("native custom failure");}) as any;
- ctx.ui.notify = ((...args: unknown[]) => {notices.push(args);}) as any;
- registerGuild(pi.api as never, {run: successfulRunner});
- await pi.commands.get("guild-handover").handler("coder/general Work", ctx);
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "failed"]);
- assert.match(JSON.stringify(notices), /native custom failure/);
- await pi.handlers.get("session_shutdown")({}, ctx);
-});
-
-it("direct custom delayed factory cancels locally without native close or launch", async () => {
- const pi = fakePi(); const ctx = context(); const ready = deferred<void>(); const native = deferred<any>(); let factory: any; let done = 0;
- ctx.ui.custom = ((value: any) => {factory = value; ready.resolve(); return native.promise;}) as any;
- registerGuild(pi.api as never, {run: async () => assert.fail("delayed factory launched")});
- let settled = false; const command = pi.commands.get("guild-handover").handler("coder/general Work", ctx).then(() => {settled = true;});
- await ready.promise; await pi.handlers.get("session_shutdown")({}, ctx);
- await new Promise(resolve => setImmediate(resolve)); assert.equal(settled, true);
- const poison = new Proxy({}, {get() {assert.fail("late factory inspected host");}});
- const component = factory(poison, poison, poison, () => {done++;});
- assert.deepEqual(component.render(80), []); component.dispose(); assert.equal(done, 0);
- native.reject(new Error("delayed host rejection")); await command;
-});
-
-it("direct custom throwing disposal still closes once and joins runner cleanup", async () => {
- const pi = fakePi(); const ctx = context(); const store = new LiveTranscriptStore(); const ready = deferred<void>(); const gate = deferred<void>();
- const subscribe = store.subscribe.bind(store);
- store.subscribe = listener => {const off = subscribe(listener); return () => {off(); throw new Error("detail disposal failed");};};
- let component: any; let done = 0; let joined = false;
- ctx.ui.custom = ((factory: any) => new Promise(resolve => {
-  component = factory({requestRender() {}}, inlineTheme, {matches: () => false}, (value: any) => {done++; resolve(value);});
- })) as any;
- registerGuild(pi.api as never, {createTranscriptStore: () => store, run: async options => {ready.resolve(); await gate.promise; return resultFor(options);}});
- const command = pi.commands.get("guild-handover").handler("coder/general Work", ctx);
- await ready.promise; component.handleInput("\r");
- const shutdown = pi.handlers.get("session_shutdown")({}, ctx).then(() => {joined = true;}, (error: unknown) => {joined = true; return error;});
- assert.equal(done, 1); await Promise.resolve(); assert.equal(joined, false);
- gate.resolve(); assert.ok(await shutdown instanceof AggregateError); await command;
- component.dispose(); assert.equal(done, 1);
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started"]);
-});
-
-it("direct custom creation reentry disposes the returned card before host use", async (t) => {
- const pi = fakePi(); const ctx = context(); let shutdown: Promise<void> | undefined; let done = 0; let renders = 0;
- const interval = globalThis.setInterval;
- t.mock.method(globalThis, "setInterval", ((callback: any, delay: number, ...args: any[]) => {
-  const timer = interval(callback, delay, ...args);
-  if (delay === 80) shutdown = pi.handlers.get("session_shutdown")({}, ctx);
-  return timer;
- }) as typeof setInterval);
- ctx.ui.custom = ((factory: any) => new Promise(resolve => {
-  const component = factory({requestRender() {renders++;}}, inlineTheme, {matches: () => false}, (value: any) => {done++; resolve(value);});
-  component.handleInput("\r");
-  component.dispose();
- })) as any;
- registerGuild(pi.api as never, {run: async () => assert.fail("creation reentry launched")});
- await pi.commands.get("guild-handover").handler("coder/general Work", ctx); await shutdown;
- assert.equal(renders, 0, "creation handshake must dispose before returning to host");
- assert.equal(done, 1); assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started"]);
-});
-
-it("direct preparation preserves frozen host objects and method receivers", async () => {
- const pi = fakePi(); const ctx = context();
- ctx.waitForIdle = async function () {assert.equal(this, ctx);};
- ctx.sessionManager.getBranch = function () {assert.equal(this, ctx.sessionManager); return [];};
- ctx.ui.custom = (function (this: unknown, factory: any) {assert.equal(this, ctx.ui); return runCustom(factory);}) as any;
- Object.freeze(ctx.ui); Object.freeze(ctx.sessionManager); Object.freeze(ctx.model); Object.freeze(ctx);
- registerGuild(pi.api as never, {run: successfulRunner});
- await pi.commands.get("guild-handover").handler("coder/general Work", ctx);
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "completed"]);
- await pi.handlers.get("session_shutdown")({}, ctx);
-});
 
 // Tool admission/capture must stop at the first lifecycle boundary, without
 // consulting the retired context or turning cancellation into a failed join.
@@ -2690,28 +2063,6 @@ it("native tree rearm accepts fresh idle interactive/rpc intent independently of
  } finally { if (previous === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = previous; }
 });
 
-it("native tree direct intent rearms only at idle entry and old idle waits never reacquire", async () => {
- const pi = fakePi(); const gate = deferred<void>(); const calls: string[] = []; const notices: string[] = [];
- const fixture = runtimeFixture(() => assert.fail("no background route"));
- registerGuild(pi.api as never, {createExecutionRuntime: () => fixture.runtime, run: async options => {calls.push(options.task); return resultFor(options);}});
- const ctx = context(); const command = pi.commands.get("guild-handover").handler;
- const old = command("coder/general old", context({waitForIdle: () => gate.promise}));
- await pi.handlers.get("session_before_tree")({}, ctx);
- let waits = 0;
- const busy = context({isIdle: () => false, waitForIdle: async () => {waits++;}});
- busy.ui.notify = ((text: string) => {notices.push(text);}) as never;
- await command("coder/general busy", busy);
- assert.equal(waits, 0); assert.equal(fixture.activations, 1);
- assert.match(notices.join("\n"), /unavailable/i);
- await command("--help", ctx); assert.equal(fixture.activations, 1);
- await command("coder/general fresh", ctx);
- assert.deepEqual(calls, ["fresh"]);
- assert.equal(fixture.activations, 2);
- gate.resolve(); await old;
- assert.deepEqual(calls, ["fresh"], "old command must retain its entry scope");
- await pi.handlers.get("session_shutdown")({}, ctx);
-});
-
 it("native tree reentrant activation cannot let navigation outrun unpublished-owner cleanup", async () => {
  const pi = fakePi(); const ctx = context(); const gate = deferred<void>(); const entered = deferred<void>();
  const actual = createGuildBackgroundRuntime({bus: {emit() {}}, parentEnvironment: {PITHOS_GUILD_PLAN_MODE: "standalone"}});
@@ -2813,35 +2164,41 @@ it("native tree rejects nonfresh and unsafe activation while preserving frozen c
  await pi.handlers.get("session_shutdown")({}, ctx);
 });
 
-for (const boundary of ["idle-getter", "idle-call", "branch-getter", "branch-call", "shutdown", "nested-direct"] as const) it(`native tree activation fences reentrant ${boundary}`, async () => {
+for (const boundary of ["idle-getter", "idle-call", "branch-getter", "branch-call", "shutdown", "nested-input"] as const) it(`native tree activation fences reentrant ${boundary}`, async () => {
  const pi = fakePi(); const ctx = context(); const fixture = runtimeFixture(() => assert.fail("no background route"));
  registerGuild(pi.api as never, {createExecutionRuntime: () => fixture.runtime, run: successfulRunner});
  await pi.handlers.get("session_before_tree")({}, ctx);
  let reentered = false; let nested: Promise<unknown> | undefined;
+ // Dispatch directly to the registered Guild listener for the synchronous reentry.
+ // The fake host's composed input dispatcher would await the earlier commit listener.
+ const guildInput = pi.registeredHandlers("input").at(-1);
  const transition = () => {
   if (reentered) return; reentered = true;
   if (boundary === "shutdown") nested = pi.handlers.get("session_shutdown")({}, context());
-  else if (boundary === "nested-direct") nested = pi.commands.get("guild-handover").handler("coder/general nested", context());
+  else if (boundary === "nested-input") nested = Promise.resolve(guildInput({source: "rpc", text: "nested eligible intent"}, context()));
   else nested = Promise.resolve(pi.handlers.get("session_before_tree")({}, context()));
  };
  if (boundary === "idle-getter") Object.defineProperty(ctx, "isIdle", {get() {transition(); return () => true;}});
- else if (["idle-call", "shutdown", "nested-direct"].includes(boundary)) ctx.isIdle = () => {transition(); return true;};
+ else if (["idle-call", "shutdown", "nested-input"].includes(boundary)) ctx.isIdle = () => {transition(); return true;};
  else if (boundary === "branch-getter") Object.defineProperty(ctx.sessionManager, "getBranch", {get() {transition(); return () => [];}});
  else ctx.sessionManager.getBranch = () => {transition(); return [];};
- await pi.handlers.get("input")({source: "interactive", text: "fresh"}, ctx);
- await nested; assert.equal(reentered, true); assert.equal(fixture.activations, 1);
- await pi.handlers.get("session_shutdown")({}, context());
+ try {
+  await pi.handlers.get("input")({source: "interactive", text: "fresh"}, ctx);
+  const nestedResult = await nested;
+  assert.equal(reentered, true); assert.equal(fixture.activations, 1);
+  if (boundary === "nested-input") {
+   assert.deepEqual(nestedResult, {action: "continue"});
+   await assertTerminal(pi.tool.execute("nested-denied", {role: "coder", profile: "general", task: "forbidden"}, undefined, undefined, ctx), "cancelled");
+   await pi.handlers.get("input")({source: "rpc", text: "later fresh intent"}, context());
+   assert.equal(fixture.activations, 2);
+  }
+ } finally {await pi.handlers.get("session_shutdown")({}, context());}
 });
 
-for (const pendingHost of ["picker", "editor"] as const) it(`native tree stale ${pendingHost} and runner observers cannot publish into a new scope`, async () => {
- const pi = fakePi(); const picker = deferred<string | undefined>(); const gate = deferred<void>();
+it("native tree stale runner observers cannot publish into a new scope", async () => {
+ const pi = fakePi(); const gate = deferred<void>();
  const ctx = context(); const store = new LiveTranscriptStore(); const calls: string[] = []; let saved!: RunGuildRoleOptions;
  registerGuild(pi.api as never, {createTranscriptStore: () => store, run: async options => {calls.push(options.task); saved = options; if (options.task === "old") await gate.promise; return resultFor(options);}});
- const selectContext = context(); let selectedValue: string | undefined;
- selectContext.ui.select = ((_title: string, choices: string[]) => {selectedValue = choices.find(choice => choice.startsWith("writer ")); return picker.promise;}) as never;
- selectContext.ui.editor = (() => pendingHost === "editor" ? picker.promise : Promise.resolve("stale dialog work")) as never;
- const pending = pi.commands.get("guild-handover").handler(pendingHost === "editor" ? "writer/general" : "", selectContext);
- await new Promise(resolve => setImmediate(resolve));
  const active = pi.tool.execute("old-observer", {role: "coder", profile: "general", task: "old"}, undefined, undefined, ctx);
  const old = saved; const drain = pi.handlers.get("session_before_tree")({}, ctx);
  await pi.handlers.get("input")({source: "interactive", text: "busy intent"}, ctx);
@@ -2852,7 +2209,6 @@ for (const pendingHost of ["picker", "editor"] as const) it(`native tree stale $
  const snapshot = store.get("new-observer");
  const poison = new Proxy({}, {get() {assert.fail("stale observer read");}});
  old.onEvent?.(poison as never); old.onUpdate?.(poison as never);
- picker.resolve(pendingHost === "editor" ? "stale dialog work" : selectedValue); await pending;
  assert.deepEqual(calls, ["old", "new"]); assert.equal(store.get("new-observer"), snapshot); assert.deepEqual(pi.messages, []);
  await pi.handlers.get("session_shutdown")({}, ctx);
 });
@@ -2873,40 +2229,6 @@ it("native tree keeps participant holds across generation activation and indepen
  assert.equal((await tool()).details.status, "failed"); assert.equal(calls, 0);
  second.lease.release(); assert.equal((await tool()).details.status, "completed"); assert.equal(calls, 1);
  await pi.handlers.get("session_shutdown")({}, ctx);
-});
-
-it("native tree message publication fences a reentrant host sendMessage getter", async () => {
- const pi = fakePi(); const ctx = context(); let publishes = 0; let drain: Promise<unknown> | undefined;
- registerGuild(pi.api as never, {run: successfulRunner});
- Object.defineProperty(pi.api, "sendMessage", {get() {
-  drain = Promise.resolve(pi.handlers.get("session_before_tree")({}, ctx));
-  return () => {publishes++;};
- }});
- await pi.commands.get("guild-handover").handler("coder/general work", ctx);
- await drain;
- assert.equal(publishes, 0, "retired message getter must not yield callable publication authority");
- await pi.handlers.get("session_shutdown")({}, ctx);
-});
-
-for (const disposedByHost of [false, true]) it(`native tree closes only owned custom dialogs (host-disposed=${disposedByHost}) and ignores late completion`, async () => {
- const pi = fakePi(); const ctx = context(); const gate = deferred<void>();
- let done = 0; let card: any; let calls = 0;
- ctx.ui.custom = ((factory: any) => {
-  card = factory({requestRender() {}}, {fg: (_: string, text: string) => text, bg: (_: string, text: string) => text, bold: (text: string) => text}, {matches: () => false}, () => {done++;});
-  return new Promise(() => {}); // Host promise is deliberately never joined.
- }) as never;
- registerGuild(pi.api as never, {run: async options => {calls++; await gate.promise; return resultFor(options);}});
- const command = pi.commands.get("guild-handover").handler("coder/general old", ctx);
- await new Promise(resolve => setImmediate(resolve)); assert.ok(card);
- if (disposedByHost) card.dispose();
- const drain = pi.handlers.get("session_before_tree")({}, context());
- assert.equal(done, disposedByHost ? 0 : 1);
- gate.resolve(); await drain; await command;
- await pi.handlers.get("input")({source: "rpc", text: "fresh"}, context());
- await pi.commands.get("guild-handover").handler("coder/general new", context());
- card.dispose(); assert.equal(done, disposedByHost ? 0 : 1); assert.equal(calls, 2);
- assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "started", "completed"]);
- await pi.handlers.get("session_shutdown")({}, context());
 });
 
 it("native tree retains bounded terminal history and a single trace recorder until shutdown", async () => {
@@ -2944,28 +2266,6 @@ it("native tree retains disposed Plan coordinator protection across activation w
  const result = await pi.tool.execute("disposed-plan", {role: "coder", profile: "general", task: "work"}, undefined, undefined, ctx);
  assert.equal(result.details.status, "failed"); assert.match(result.details.error, /Plan hold/i);
  await pi.handlers.get("session_shutdown")({}, ctx);
-});
-
-it("native tree closes owned dialogs before disposing the panel and joins local command cleanup", async () => {
- const pi = fakePi(); const gate = deferred<void>(); const ctx = context(); const order: string[] = []; let card: any;
- ctx.ui.setWidget = ((_key: string, value: any) => {
-  if (typeof value === "function") value({requestRender() {}, terminal: {rows: 24}, hasOverlay: () => false}, inlineTheme);
- }) as never;
- ctx.ui.onTerminalInput = (() => () => {order.push("panel-dispose"); card?.dispose();}) as never;
- ctx.ui.custom = ((factory: any) => {
-  card = factory({requestRender() {}}, {fg: (_: string, text: string) => text, bg: (_: string, text: string) => text, bold: (text: string) => text}, {matches: () => false}, () => {order.push("dialog-close");});
-  return new Promise(() => {});
- }) as never;
- registerGuild(pi.api as never, {run: async options => {await gate.promise; return resultFor(options);}});
- const active = pi.tool.execute("panel-active", {role: "coder", profile: "general", task: "work"}, undefined, undefined, ctx);
- let localSettled = false;
- const direct = pi.commands.get("guild-handover").handler("coder/general queued", ctx).then(() => {localSettled = true;});
- await new Promise(resolve => setImmediate(resolve)); assert.ok(card);
- const drain = pi.handlers.get("session_before_tree")({}, ctx);
- gate.resolve(); await drain;
- assert.deepEqual(order.slice(0, 2), ["dialog-close", "panel-dispose"]);
- assert.equal(localSettled, true);
- await Promise.all([active, direct]); await pi.handlers.get("session_shutdown")({}, ctx);
 });
 
 it("native tree activation does not relax captured background admission policy", async () => {
@@ -3057,7 +2357,7 @@ for (const aborted of [false, true, "blocking"] as const) it(`native tree real p
   assert.deepEqual(await navigation, {cancel: true});
   assert.equal(await outcome, "GuildCleanupError");
   await pi.handlers.get("input")({source: "rpc", text: "fresh"}, ctx);
-  await pi.commands.get("guild-handover").handler("coder/general denied", ctx);
+  assert.equal((await pi.tool.execute("denied", {role: "coder", profile: "general", task: "denied"}, undefined, undefined, ctx)).details.status, "cancelled");
   assert.equal(fixture.activations, 1); assert.equal(launches, 1);
  } finally {
   try {
@@ -3081,7 +2381,6 @@ it("ordinary task diagnostics mentioning cleanup do not fail registration owners
  await pi.handlers.get("session_shutdown")({}, ctx);
 });
 
-// Followup test list: latch before queued admission; settle owned direct UI on cleanup failure.
 it("real cleanup fault latches before queued runner admission", {timeout: 5000}, async () => {
  const directory = mkdtempSync(join(tmpdir(), "guild-followup-"));
  const child = join(directory, "child.mjs");
@@ -3114,52 +2413,6 @@ it("real cleanup fault latches before queued runner admission", {timeout: 5000},
  }
 });
 
-it("real cleanup fault settles still-owned direct dialog without navigation", {timeout: 5000}, async (t) => {
- const directory = mkdtempSync(join(tmpdir(), "guild-followup-direct-"));
- const child = join(directory, "child.mjs");
- writeFileSync(child, `process.stdout.write(JSON.stringify({type: "fixture-ready", pid: process.pid}) + "\\n"); setInterval(() => {}, 1000); process.on("SIGUSR2", () => process.exit(0));`);
- const originalScript = process.argv[1]; const originalRm = fsPromises.rm;
- const ready = deferred<number>(); const prompts: string[] = [];
- let pid: number | undefined; let card: any; let done = 0; let cleared = 0; let renders = 0;
- const timers = new Set<ReturnType<typeof setInterval>>();
- const interval = globalThis.setInterval; const clear = globalThis.clearInterval;
- t.mock.method(globalThis, "setInterval", ((callback: any, delay: number, ...args: any[]) => {
-  const timer = interval(callback, delay, ...args); if (delay === 80) timers.add(timer); return timer;
- }) as typeof setInterval);
- t.mock.method(globalThis, "clearInterval", ((timer: any) => {if (timers.has(timer)) cleared++; clear(timer);}) as typeof clearInterval);
- const pi = fakePi(); const ctx = context({cwd: process.cwd()});
- ctx.ui.custom = ((factory: any) => new Promise(resolve => {
-  card = factory({requestRender() {renders++;}}, inlineTheme, {matches: () => false}, (value: any) => {
-   done++; card.dispose(); resolve(value);
-  });
- })) as never;
- process.argv[1] = child;
- fsPromises.rm = async path => {prompts.push(String(path)); throw new Error("private filesystem detail");};
- registerGuild(pi.api as never, {run: options => runGuildRole({...options, onEvent(event) {
-  if (event.type === "fixture-ready") ready.resolve(event.pid as number);
- }})});
- let deadline: ReturnType<typeof setTimeout> | undefined;
- try {
-  const command = pi.commands.get("guild-handover").handler("coder/general work", ctx);
-  pid = await ready.promise; process.kill(pid, "SIGUSR2");
-  const outcome = await Promise.race([command.then(() => "settled"), new Promise(resolve => {deadline = setTimeout(() => resolve("hung"), 500);})]);
-  assert.equal(outcome, "settled", "owned dialog and local cleanup tail must settle before navigation");
-  assert.equal(done, 1); assert.equal(timers.size, 1); assert.equal(cleared, 1);
-  const priorRenders = renders;
-  card.handleInput("\u001b"); card.dispose();
-  await new Promise(resolve => setTimeout(resolve, 100));
-  assert.equal(renders, priorRenders); assert.equal(done, 1); assert.equal(cleared, 1);
-  assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started"]);
-  await assert.rejects(pi.handlers.get("session_shutdown")({}, ctx), /Guild shutdown cleanup failed/);
- } finally {
-  if (deadline) clearTimeout(deadline);
-  if (pid) {try {process.kill(pid, "SIGKILL");} catch {}}
-  await pi.handlers.get("session_shutdown")({}, ctx).catch(() => {});
-  fsPromises.rm = originalRm; process.argv[1] = originalScript;
-  for (const path of [directory, ...prompts]) rmSync(path, {recursive: true, force: true});
- }
-});
-
 it("setup rollback fault joins native navigation and never rearms", async () => {
  const originalWrite = fsPromises.writeFile; const originalRm = fsPromises.rm;
  const cleaning = deferred<void>(); const release = deferred<void>(); const directories: string[] = [];
@@ -3180,7 +2433,7 @@ it("setup rollback fault joins native navigation and never rearms", async () => 
   assert.deepEqual(await navigation, {cancel: true});
   assert.equal(await outcome, "GuildCleanupError");
   await pi.handlers.get("input")({source: "rpc", text: "fresh"}, ctx);
-  await pi.commands.get("guild-handover").handler("coder/general denied", ctx);
+  assert.equal((await pi.tool.execute("denied", {role: "coder", profile: "general", task: "denied"}, undefined, undefined, ctx)).details.status, "cancelled");
   assert.equal(fixture.activations, 1); assert.equal(launches, 1);
   assert.equal(directories.length, 1);
  } finally {
@@ -3191,7 +2444,7 @@ it("setup rollback fault joins native navigation and never rearms", async () => 
  }
 });
 
-it("live blocking discovery attaches the coordinator and vetoes active Plan on both routes", async () => {
+it("live blocking discovery attaches the coordinator and vetoes active Plan on the blocking route", async () => {
  const { createPlanCoordinator } = await import("../../pithos.plan/extensions/plan-coordination.ts");
  const c = createPlanCoordinator(); c.confirmInactive(c.provider.inspect().generation);
  const pi = fakePi(); const ctx = context(); const gate = deferred<void>(); let runs = 0;
@@ -3205,9 +2458,7 @@ it("live blocking discovery attaches the coordinator and vetoes active Plan on b
   gate.resolve(); await work;
   assert.equal(c.transition(c.provider.inspect().generation, "active").kind, "ok");
   assert.equal((await pi.tool.execute("active-plan", {role: "coder", profile: "general", task: "Work"}, undefined, undefined, ctx)).details.status, "failed");
-  await pi.commands.get("guild-handover").handler("coder/general Work", ctx);
   assert.equal(runs, 1);
-  assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "failed"]);
  } finally {gate.resolve(); await work; await pi.handlers.get("session_shutdown")({}, ctx);}
 });
 
@@ -3264,28 +2515,19 @@ for (const boundary of ["queue", "capture", "bind"] as const) it(`live Plan rech
  } finally {gate.resolve(); await Promise.allSettled([first, second]); await pi.handlers.get("session_shutdown")({}, ctx);}
 });
 
-it("final blocking reservation follows tool metadata and delayed direct custom factories", async () => {
- for (const route of ["metadata", "custom"] as const) {
-  const {createPlanCoordinator} = await import("../../pithos.plan/extensions/plan-coordination.ts");
-  const c = createPlanCoordinator(); c.confirmInactive(c.provider.inspect().generation);
-  const pi = fakePi(); const ctx = context(); let runs = 0;
-  Object.defineProperty(pi.api, "events", {value: createEventBus()});
-  pi.api.events.on("pithos.plan.coordination", request => request.reply(c.provider));
-  const activate = () => assert.equal(c.transition(c.provider.inspect().generation, "active").kind, "ok");
-  if (route === "metadata") Object.defineProperty(ctx, "model", {get() {activate(); return undefined;}});
-  else ctx.ui.custom = async factory => {await Promise.resolve(); activate(); return runCustom(factory);};
-  registerGuild(pi.api as never, {run: async options => {runs++; return resultFor(options);}});
-  try {
-   if (route === "metadata") {
-    const result = await pi.tool.execute("metadata-plan", {role: "coder", profile: "general", task: "Work"}, undefined, undefined, ctx);
-    assert.equal(result.details.status, "failed");
-   } else {
-    await pi.commands.get("guild-handover").handler("coder/general Work", ctx);
-    assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started", "failed"]);
-   }
-   assert.equal(runs, 0, route);
-  } finally {await pi.handlers.get("session_shutdown")({}, ctx);}
- }
+it("final blocking reservation follows tool metadata", async () => {
+ const {createPlanCoordinator} = await import("../../pithos.plan/extensions/plan-coordination.ts");
+ const c = createPlanCoordinator(); c.confirmInactive(c.provider.inspect().generation);
+ const pi = fakePi(); const ctx = context(); let runs = 0;
+ Object.defineProperty(pi.api, "events", {value: createEventBus()});
+ pi.api.events.on("pithos.plan.coordination", request => request.reply(c.provider));
+ Object.defineProperty(ctx, "model", {get() {assert.equal(c.transition(c.provider.inspect().generation, "active").kind, "ok"); return undefined;}});
+ registerGuild(pi.api as never, {run: async options => {runs++; return resultFor(options);}});
+ try {
+  const result = await pi.tool.execute("metadata-plan", {role: "coder", profile: "general", task: "Work"}, undefined, undefined, ctx);
+  assert.equal(result.details.status, "failed");
+  assert.equal(runs, 0);
+ } finally {await pi.handlers.get("session_shutdown")({}, ctx);}
 });
 
 it("ordinary undefined runner rejection remains a failed result rather than a cleanup fault", async () => {
@@ -3312,55 +2554,78 @@ it("trace cleanup cannot revive runner publication after execution settles", asy
  } finally {await pi.handlers.get("session_shutdown")({}, ctx);}
 });
 
-// Regression list: trace unbind Error/null/undefined must close only the owned dialog,
-// release its progress timer, suppress late publication, and retain shutdown diagnostics.
-for (const fault of [new Error("trace unbind fault"), null, undefined]) it(`trace cleanup settles owned direct dialog before navigation (${String(fault)})`, {timeout: 5000}, async (t) => {
- const pi = fakePi();
- const ctx = context({sessionManager: {getBranch: () => [], getSessionDir: () => "/sessions", getSessionId: () => "one"}});
- let saved!: RunGuildRoleOptions; let card: any; let done = 0; let cleared = 0; let renders = 0; let unbound = 0; let disposed = 0;
- const timers = new Set<ReturnType<typeof setInterval>>();
- const interval = globalThis.setInterval; const clear = globalThis.clearInterval;
- t.mock.method(globalThis, "setInterval", ((callback: any, delay: number, ...args: any[]) => {
-  const timer = interval(callback, delay, ...args); if (delay === 80) timers.add(timer); return timer;
- }) as typeof setInterval);
- t.mock.method(globalThis, "clearInterval", ((timer: any) => {if (timers.has(timer)) cleared++; clear(timer);}) as typeof clearInterval);
- ctx.ui.custom = ((factory: any) => new Promise(resolve => {
-  card = factory({requestRender() {renders++;}}, inlineTheme, {matches: () => false}, (value: any) => {
-   done++; card.dispose(); resolve(value);
-  });
- })) as never;
+// Latch trace failure before releasing the exclusive reservation. Without an
+// intervening navigation veto, shutdown must still report the settled tail's fault.
+for (const fault of [new Error("trace unbind fault"), null, undefined]) it(`trace cleanup rejects blocking execution and fences re-admission (${String(fault)})`, {timeout: 5000}, async (t) => {
+ const pi = fakePi(); const ctx = context({sessionManager: {getBranch: () => [], getSessionDir: () => "/sessions", getSessionId: () => "one"}});
+ const store = new LiveTranscriptStore(); const entered = deferred<void>(); const gate = deferred<void>();
+ const fixture = runtimeFixture(() => assert.fail("no background route"));
+ let saved!: RunGuildRoleOptions; let launches = 0; let captures = 0; let binds = 0; let unbound = 0; let disposed = 0;
+ let updates = 0; let writes = 0;
+ const ingest = t.mock.method(store, "ingest");
+ const interval = t.mock.method(globalThis, "setInterval");
+ const clear = t.mock.method(globalThis, "clearInterval");
+ ctx.ui.setWidget = () => {writes++;};
+ ctx.ui.setStatus = () => {writes++;};
  registerGuild(pi.api as never, {
-  run: async options => {saved = options; return resultFor(options);},
-  captureRepoState: async () => ({state: "x", head: "a", dirty: false, complete: true}),
-  createTraceRecorder: () => ({bind() {return () => {unbound++; throw fault;};}, dispose() {disposed++;}}),
+  createExecutionRuntime: () => fixture.runtime, createTranscriptStore: () => store,
+  run: async options => {
+   launches++; saved = options;
+   options.onEvent?.({type: "message_end", message: {role: "assistant", content: [{type: "text", text: "Before cleanup"}]}});
+   options.onUpdate?.(resultFor(options));
+   entered.resolve(); await gate.promise; return resultFor(options);
+  },
+  captureRepoState: async () => {captures++; return {state: "x", head: "a", dirty: false, complete: true};},
+  createTraceRecorder: () => ({bind() {binds++; return () => {unbound++; throw fault;};}, dispose() {disposed++;}}),
  });
- let deadline: ReturnType<typeof setTimeout> | undefined;
+ const tool = (id: string) => pi.tool.execute(id, {role: "coder", profile: "general", task: "work"}, undefined, () => updates++, ctx) as Promise<any>;
+ let execution: Promise<any> | undefined; let queued: Promise<any> | undefined;
  try {
   await pi.handlers.get("session_start")({}, ctx);
-  const command = pi.commands.get("guild-handover").handler("coder/general work", ctx);
-  const outcome = await Promise.race([command.then(() => "settled"), new Promise(resolve => {deadline = setTimeout(() => resolve("hung"), 500);})]);
-  assert.equal(outcome, "settled", "owned dialog and local cleanup tail must settle before navigation");
-  assert.equal(done, 1); assert.equal(unbound, 1); assert.equal(timers.size, 1); assert.equal(cleared, 1);
-  const priorRenders = renders;
+  execution = tool("trace-fault");
+  const outcome = Promise.allSettled([execution]);
+  await entered.promise;
+  queued = tool("trace-queued");
+  const queuedOutcome = Promise.allSettled([queued]);
+  gate.resolve();
+  const [failed] = await outcome;
+  assert.ok(failed.status === "rejected", "cleanup fault must reject the blocking tool before navigation or shutdown");
+  const primary = failed.reason;
+  assert.ok(primary instanceof Error);
+  if (fault instanceof Error) assert.equal(primary, fault);
+  else {
+   assert.equal(primary.message, "Guild trace cleanup failed.");
+   assert.ok(Object.hasOwn(primary, "cause"));
+   assert.equal(primary.cause, fault);
+  }
+  const [denied] = await queuedOutcome;
+  assert.ok(denied.status === "fulfilled"); assert.equal(denied.value.details.status, "cancelled");
+  assert.equal(launches, 1); assert.equal(captures, 1); assert.equal(binds, 1); assert.equal(unbound, 1); assert.equal(disposed, 0);
+  assert.ok(updates > 0); assert.ok(writes > 0); assert.equal(ingest.mock.calls.length, 1);
+  const snapshot = store.get("trace-fault"); assert.equal(snapshot?.phase, "cancelled");
+  const before = {updates, writes, version: store.list().version};
+  const ticks = interval.mock.calls.filter(call => call.arguments[1] === 1000);
+  assert.equal(ticks.length, 1);
+  ticks[0].arguments[0]();
   saved.onUpdate?.(resultFor(saved));
-  card.handleInput("\u001b"); card.dispose();
-  await new Promise(resolve => setTimeout(resolve, 100));
-  assert.equal(renders, priorRenders); assert.equal(done, 1); assert.equal(cleared, 1);
-  assert.deepEqual(pi.messages.map(({message}) => message.details.status), ["started"]);
+  saved.onEvent?.({type: "message_update", assistantMessageEvent: {type: "text_delta", delta: "Late update"}});
+  assert.equal(ingest.mock.calls.length, 1);
+  assert.equal(store.get("trace-fault"), snapshot);
+  await pi.handlers.get("input")({source: "rpc", text: "fresh"}, ctx);
+  await assertTerminal(tool("trace-denied"), "cancelled");
+  assert.equal(fixture.activations, 1); assert.equal(launches, 1); assert.equal(captures, 1); assert.equal(unbound, 1);
+  assert.deepEqual({updates, writes, version: store.list().version}, before);
+  assert.deepEqual(pi.messages, []);
   await assert.rejects(pi.handlers.get("session_shutdown")({}, ctx), (error: unknown) => {
    assert.ok(error instanceof AggregateError);
    assert.match(error.message, /Guild shutdown cleanup failed/);
-   if (fault instanceof Error) assert.equal(error.errors[0], fault);
-   else {
-    assert.ok(error.errors[0] instanceof Error);
-    assert.equal(error.errors[0].message, "Guild trace cleanup failed.");
-    assert.equal(error.errors[0].cause, fault);
-   }
+   assert.equal(error.errors[0], primary, "shutdown retains the original or normalized cleanup error");
    return true;
   });
-  assert.equal(disposed, 1);
+  assert.equal(disposed, 1); assert.equal(unbound, 1);
+  assert.equal(clear.mock.calls.filter(call => call.arguments[0] === ticks[0].result).length, 1);
  } finally {
-  if (deadline) clearTimeout(deadline);
+  gate.resolve(); await Promise.allSettled([execution, queued]);
   await pi.handlers.get("session_shutdown")({}, ctx).catch(() => {});
  }
 });
@@ -3388,28 +2653,82 @@ it("semantic interrupt fences held and queued work and joins adapter cleanup at 
  assert.equal(pi.messages.length, 0);
 });
 
-for (const reason of ["ui-reset", "ui-stop", "runner-rebind", "runner-invalidate"]) it(`semantic interrupt host retirement ${reason} revokes local dialog without native UI access`, async () => {
- const pi = fakePi(); const ctx = context(); const gate = deferred<void>();
- let retire!: (reason: string) => void; let stale = false; let doneCalls = 0; let writes = 0;
- ctx.ui.custom = ((factory: any) => {
-  factory({requestRender() {}}, {fg: (_: string, value: string) => value, bold: (value: string) => value}, {matches: () => false}, () => { doneCalls++; });
-  return new Promise(() => {});
- }) as never;
- ctx.ui.setWidget = () => { if (stale) writes++; };
- ctx.ui.setStatus = () => { if (stale) writes++; };
+for (const reason of ["ui-reset", "ui-stop", "runner-rebind", "runner-invalidate"]) it(`semantic interrupt host retirement ${reason} revokes local panel without native UI access`, {timeout: 5000}, async (t) => {
+ const pi = fakePi(); const ctx = context(); const gate = deferred<void>(); const entered = deferred<void>();
+ const store = new LiveTranscriptStore(); let saved!: RunGuildRoleOptions; let retire!: (reason: string) => void;
+ let stale = false; const nativeAccess: string[] = [];
+ const access = (name: string) => {if (stale) nativeAccess.push(name);};
+ let panel: any; let factory: any; let capture: any; let nativeUnbinds = 0; let bindingUnbinds = 0;
+ let subscriptions = 0; let launches = 0; let updates = 0;
+ const editor = {getText: () => "", onAction() {}, onExtensionShortcut() {}};
+ const tui = {requestRender() {access("requestRender");}, terminal: {get rows() {access("terminal.rows"); return 40;}},
+  hasOverlay() {access("hasOverlay"); return false;}, getFocusedComponent() {access("getFocusedComponent"); return editor;}};
+ const subscribe = store.subscribe.bind(store);
+ store.subscribe = listener => {subscriptions++; const off = subscribe(listener); return () => {subscriptions--; off();};};
+ ctx.ui.setWidget = ((_key: string, value: any) => {if (typeof value === "function") {factory = value; panel = value(tui, inlineTheme);}}) as never;
+ ctx.ui.custom = (() => assert.fail("blocking dashboard must not open a modal")) as never;
+ ctx.ui.onTerminalInput = listener => {capture = listener; return () => {access("terminal unsubscribe"); nativeUnbinds++;};};
  Object.assign(ctx.ui, {semanticInterrupt: {protocol: "pi-semantic-interrupt-v1", subscribe(_callback: () => void, callback: (reason: string) => void) {
-  retire = callback; return () => {};
+  retire = callback; return () => {bindingUnbinds++;};
  }}});
- registerGuild(pi.api as never, {run: async options => { await gate.promise; return resultFor(options); }});
- pi.handlers.get("session_start")({}, ctx);
- const direct = pi.commands.get("guild-handover").handler("explorer/general held", ctx);
- await new Promise(resolve => setImmediate(resolve));
- ctx.ui = new Proxy(ctx.ui, {get(target, key, receiver) { if (stale) writes++; return Reflect.get(target, key, receiver); }});
- stale = true; retire(reason);
- assert.equal(doneCalls, 0); assert.equal(writes, 0);
- gate.resolve(); await direct;
- await pi.handlers.get("session_shutdown")({}, ctx);
- assert.equal(doneCalls, 0); assert.equal(writes, 0); assert.deepEqual(pi.messages.map(x => x.message.details.status), ["started"]);
+ // Instrument both fresh and previously captured UI methods: the host owns native
+ // widget/listener disposal after retirement, not Guild's local panel cleanup.
+ const ui = new Proxy(ctx.ui, {get(target, key, receiver) {
+  access(`ui.${String(key)}`);
+  const value = Reflect.get(target, key, receiver);
+  return typeof value === "function" ? (...args: unknown[]) => {access(`ui.${String(key)}()`); return Reflect.apply(value, target, args);} : value;
+ }});
+ Object.defineProperty(ctx, "ui", {get() {access("ctx.ui"); return ui;}});
+ const interval = t.mock.method(globalThis, "setInterval");
+ const clear = t.mock.method(globalThis, "clearInterval");
+ const ingest = t.mock.method(store, "ingest");
+ registerGuild(pi.api as never, {createTranscriptStore: () => store, run: async options => {
+  launches++; saved = options; entered.resolve(); await gate.promise; return resultFor(options);
+ }});
+ let active: Promise<any> | undefined;
+ try {
+  await pi.handlers.get("session_start")({}, ctx); assert.ok(retire);
+  active = pi.tool.execute("semantic-held", {role: "explorer", profile: "general", task: "held"}, undefined, () => updates++, ctx);
+  const outcome = Promise.allSettled([active]);
+  await entered.promise;
+  assert.match(panel.render(100).join("\n"), /explorer\/general/);
+  assert.deepEqual(capture("\x1b[A"), {consume: true});
+  assert.deepEqual(capture("\r"), {consume: true});
+  assert.match(panel.render(100).join("\n"), /Session/); assert.equal(subscriptions, 1);
+  saved.onUpdate?.(resultFor(saved));
+  saved.onEvent?.({type: "message_update", assistantMessageEvent: {type: "text_delta", delta: "Held update"}});
+  const beforeUpdates = updates; assert.ok(beforeUpdates > 0); assert.equal(ingest.mock.calls.length, 1);
+  const ticks = interval.mock.calls.filter(call => call.arguments[1] === 1000); assert.equal(ticks.length, 1);
+  stale = true; retire(reason);
+  assert.equal(saved.signal?.aborted, true); assert.equal(bindingUnbinds, 1);
+  assert.equal(subscriptions, 0); assert.equal(nativeUnbinds, 0);
+  assert.equal(clear.mock.calls.filter(call => call.arguments[0] === ticks[0].result).length, 1);
+  assert.deepEqual(panel.render(100), []);
+  assert.equal(capture("\r"), undefined);
+  assert.deepEqual(factory(tui, inlineTheme).render(100), []);
+  ticks[0].arguments[0]();
+  saved.onUpdate?.(resultFor(saved));
+  saved.onEvent?.({type: "message_update", assistantMessageEvent: {type: "text_delta", delta: "Stale update"}});
+  assert.equal(ingest.mock.calls.length, 1); assert.equal(updates, beforeUpdates);
+  assert.deepEqual(nativeAccess, []);
+  await assertTerminal(pi.tool.execute("semantic-retired", {role: "explorer", profile: "general", task: "forbidden"}, undefined, undefined, ctx), "cancelled");
+  let joined = false;
+  const shutdown = pi.handlers.get("session_shutdown")({}, ctx) as Promise<void>;
+  void shutdown.then(() => {joined = true;}, () => {joined = true;});
+  await new Promise(resolve => setImmediate(resolve)); assert.equal(joined, false, "shutdown must join the held blocking cleanup");
+  gate.resolve();
+  const [settled] = await outcome;
+  assert.ok(settled.status === "fulfilled"); assert.equal(settled.value.details.status, "cancelled");
+  await shutdown;
+  saved.onUpdate?.(resultFor(saved)); ticks[0].arguments[0]();
+  assert.equal(capture("\x1b[A"), undefined);
+  assert.deepEqual(panel.render(100), []);
+  // Also catch a delayed render from the previously expanded transcript detail.
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(updates, beforeUpdates); assert.equal(launches, 1);
+  assert.equal(subscriptions, 0); assert.equal(nativeUnbinds, 0); assert.equal(bindingUnbinds, 1);
+  assert.deepEqual(nativeAccess, []); assert.deepEqual(pi.messages, []);
+ } finally {gate.resolve(); await Promise.allSettled([active]); await pi.handlers.get("session_shutdown")({}, ctx);}
 });
 
 it("semantic interrupt rearms only fresh idle inactive-Plan intent after full drain", async () => {
@@ -3482,7 +2801,7 @@ it("semantic interrupt unavailable capabilities preserve legacy blocking admissi
   await pi.handlers.get("session_start")({}, ctx);
   assert.equal((await pi.tool.execute(`semantic-${variant}`, {role: "explorer", profile: "general", task: "legacy"}, undefined, undefined, ctx)).details.status, "completed");
   assert.equal(launches, 1); assert.equal(subscriptions, 0);
-  assert.deepEqual([...pi.tools.keys()].sort(), ["create_commit", "guild_handover"]);
+  assert.deepEqual([...pi.tools.keys()].sort(), ["create_commit", "guild_handover", "guild_review_phase"]);
   assert.equal(pi.entries.length, 0);
   await pi.handlers.get("session_shutdown")({}, ctx);
  }
@@ -3589,6 +2908,8 @@ it("public background composition qualifies inventory and persists admission bef
   assert.equal(status.details.runs[0].runId, admitted.details.runId);
   const nested = await pi.handlers.get("tool_call")({toolName: "guild_wait", parentToolCallId: "parent"}, ctx);
   assert.equal(nested.block, true);
+  const nestedReview = await pi.handlers.get("tool_call")({toolName: "guild_review_phase", parentToolCallId: "parent"}, ctx);
+  assert.equal(nestedReview.block, true);
   assert.equal(pi.entries.some(entry => entry.data.kind === "collected"), false);
   gate.resolve();
   const wait = () => pi.tools.get("guild_wait").execute("wait", {runId: admitted.details.runId}, undefined, undefined, ctx);
@@ -4336,7 +3657,7 @@ it("atomic qualification never substitutes for the independent semantic interrup
  delete (ctx.ui as any).semanticInterrupt;
  registerGuild(pi.api as never, {run: successfulRunner});
  await pi.handlers.get("session_start")({}, ctx);
- assert.deepEqual([...pi.tools.keys()].sort(), ["create_commit", "guild_handover"]);
+ assert.deepEqual([...pi.tools.keys()].sort(), ["create_commit", "guild_handover", "guild_review_phase"]);
  assert.equal((await pi.tool.execute("legacy", {role: "explorer", profile: "general", task: "legacy"}, undefined, undefined, ctx)).details.status, "completed");
  await pi.handlers.get("session_shutdown")({}, ctx);
 });
@@ -4693,5 +4014,694 @@ for (const lifecycle of ["session_before_tree", "session_shutdown"] as const) it
  } finally {
   closed.resolve(); await pi.handlers.get("session_shutdown")({}, ctx);
   if (previous === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = previous;
+ }
+});
+
+it("blocking tool refuses GREEN before parent acceptance", async () => {
+ const pi = fakePi(); const ctx = context(); let calls = 0;
+ registerGuild(pi.api as never, {run: async options => { calls++; return resultFor(options); }});
+ try {
+  const result = await pi.tool.execute("premature-green", {role: "coder", profile: "general", task: "Implement", practices: [{id: "tdd", policy: "required", phase: "green", redRunId: "red", check: {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: process.cwd(), configuration: "default"}}]}, undefined, undefined, ctx);
+  assert.equal(calls, 0);
+  assert.match(result.details.error, /accepted RED/);
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+it("background GREEN cannot launch without accepted RED", async () => {
+ const prior = process.env.PITHOS_GUILD_PLAN_MODE;
+ process.env.PITHOS_GUILD_PLAN_MODE = "standalone";
+ const pi = fakePi(); const {ctx} = qualifiedBackgroundContext(pi); let launches = 0;
+ registerGuild(pi.api as never, {run: async options => resultFor(options), createExecutionRuntime: options => createGuildBackgroundRuntime({...options, runner: async request => {launches++; return backgroundResult(request);}})});
+ try {
+  await pi.handlers.get("session_start")({}, ctx);
+  const before = structuredClone(pi.entries);
+  await assert.rejects(pi.tools.get("guild_start").execute("green", {role: "coder", profile: "general", task: "Implement", practices: [{id: "tdd", policy: "required", phase: "green", redRunId: "red", check: {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"}}]}, undefined, undefined, ctx), /accepted RED/);
+  assert.equal(launches, 0);
+  assert.deepEqual(pi.entries, before, "a refused phase must not consume durable background observation capacity");
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); if (prior === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = prior; }
+});
+
+function tddResult(options: RunGuildRoleOptions, check: TddCheck) {
+ const task = buildHostTask({role: options.role, profile: options.profile, task: options.task, practices: options.practices, runId: options.runId!, taskId: options.taskId!});
+ const phase = task.practices[0].phase;
+ const observation = {command: check.command, outcome: phase === "red" ? "expected-failure" : "passed", exitCode: phase === "red" ? 1 : 0, observed: "Named case", evidence: [check.paths[0]]};
+ const submitted = validateResult({...report(task), compliance: [{id: "tdd", policy: "required", phase, status: "satisfied", reason: "", limitations: [], check, observation}]}, task);
+ return resultFor(options, {runId: task.runId, taskId: task.taskId, report: submitted, output: renderReport(submitted)});
+}
+
+it("refuses a blocking GREEN submitted before RED acceptance even when another handover holds the queue", async () => {
+ const pi = fakePi(); const ctx = context();
+ const busy = deferred<void>(); const started = deferred<void>();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ const phases: string[] = [];
+ registerGuild(pi.api as never, {run: async options => {
+  if (options.task === "Unrelated read-only work") { started.resolve(); await busy.promise; return resultFor(options); }
+  phases.push(options.practices![0].phase);
+  return tddResult(options, check);
+ }});
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {role: "coder", profile: "general", task: check.behavior, practices: [practice]}, undefined, undefined, ctx);
+ try {
+  const result = await launch("red", red);
+  const running = pi.tool.execute("busy", {role: "explorer", profile: "general", task: "Unrelated read-only work"}, undefined, undefined, ctx);
+  await started.promise;
+  const green = {...red, phase: "green", redRunId: result.details.runId, check};
+  const premature = launch("premature", green);
+  await pi.tools.get("guild_review_phase").execute("review", {runId: result.details.runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}, undefined, undefined, ctx);
+  busy.resolve();
+  await running;
+  assert.equal((await premature).details.status, "failed");
+  assert.deepEqual(phases, ["red"]);
+  assert.equal((await launch("green", green)).details.status, "completed");
+ } finally { busy.resolve(); await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+for (const boundary of ["cwd", "trust"] as const) it(`refuses parent acceptance after phase ${boundary} changes`, async () => {
+ const pi = fakePi(); const ctx = context();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ let launches = 0;
+ registerGuild(pi.api as never, {run: async options => { launches++; return tddResult(options, check); }});
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {role: "coder", profile: "general", task: check.behavior, practices: [practice]}, undefined, undefined, ctx);
+ const review = (runId: string) => pi.tools.get("guild_review_phase").execute("review", {runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}, undefined, undefined, ctx);
+ try {
+  const result = await launch("red", red);
+  if (boundary === "cwd") ctx.cwd = "/other-project"; else ctx.isProjectTrusted = () => false;
+  await assert.rejects(review(result.details.runId), /workspace/i);
+  ctx.cwd = check.cwd; ctx.isProjectTrusted = () => true;
+  await assert.rejects(review(result.details.runId));
+  assert.equal((await launch("old-green", {...red, phase: "green", redRunId: result.details.runId, check})).details.status, "failed");
+  assert.equal(launches, 1);
+  assert.equal((await launch("fresh-red", red)).details.status, "completed");
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+it("does not accept a RED when the parent review is cancelled during context capture", async () => {
+ const pi = fakePi(); const ctx = context(); const controller = new AbortController();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ registerGuild(pi.api as never, {run: async options => tddResult(options, check)});
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {role: "coder", profile: "general", task: check.behavior, practices: [practice]}, undefined, undefined, ctx);
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ try {
+  const result = await launch("red", red);
+  const args = {runId: result.details.runId, decision: {verdict: "accept", check, evidence: "Observed RED"}};
+  ctx.isProjectTrusted = () => { controller.abort(); return true; };
+  await assert.rejects(pi.tools.get("guild_review_phase").execute("review", args, controller.signal, undefined, ctx));
+  ctx.isProjectTrusted = () => true;
+  const green = {...red, phase: "green", redRunId: result.details.runId, check};
+  assert.equal((await launch("premature", green)).details.status, "failed");
+  await assert.rejects(pi.tools.get("guild_review_phase").execute("extra", {...args, extra: true}, undefined, undefined, ctx));
+  assert.equal((await pi.tools.get("guild_review_phase").execute("review", args, undefined, undefined, ctx)).details.status, "red-accepted");
+  assert.equal((await launch("green", green)).details.status, "completed");
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+it("does not reuse an accepted RED after the launch workspace trust changes", async () => {
+ const pi = fakePi(); const ctx = context();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ let launches = 0;
+ registerGuild(pi.api as never, {run: async options => { launches++; return tddResult(options, check); }});
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {role: "coder", profile: "general", task: check.behavior, practices: [practice]}, undefined, undefined, ctx);
+ try {
+  const result = await launch("red", red);
+  await pi.tools.get("guild_review_phase").execute("review", {runId: result.details.runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}, undefined, undefined, ctx);
+  const green = {...red, phase: "green", redRunId: result.details.runId, check};
+  ctx.isProjectTrusted = () => false;
+  const refused = await launch("changed-trust", green);
+  assert.equal(refused.details.status, "failed");
+  assert.match(refused.details.error, /workspace/i);
+  ctx.isProjectTrusted = () => true;
+  assert.equal((await launch("stale-green", green)).details.status, "failed");
+  assert.equal(launches, 1);
+  assert.equal((await launch("fresh-red", red)).details.status, "completed");
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+it("preserves accepted RED on a refused Plan hold, but revokes it on a successful hold", async () => {
+ const pi = fakePi(); const ctx = context({sessionManager: {getBranch: () => pi.entries}});
+ const busy = deferred<void>(); const started = deferred<void>();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ let runtime!: GuildExecutionRuntime;
+ registerGuild(pi.api as never, {createExecutionRuntime: options => runtime = createGuildBackgroundRuntime(options), run: async options => {
+  if (options.task === "Unrelated work") { started.resolve(); await busy.promise; return resultFor(options); }
+  return tddResult(options, check);
+ }});
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {role: "coder", profile: "general", task: check.behavior, practices: [practice]}, undefined, undefined, ctx);
+ const review = (runId: string) => pi.tools.get("guild_review_phase").execute("review", {runId, decision: {verdict: "accept", check, evidence: "Observed named check"}}, undefined, undefined, ctx);
+ try {
+  const first = await launch("red", red);
+  await review(first.details.runId);
+  const running = pi.tool.execute("busy", {role: "explorer", profile: "general", task: "Unrelated work"}, undefined, undefined, ctx);
+  await started.promise;
+  assert.equal(runtime.planParticipant.tryAcquire({}).kind, "busy");
+  busy.resolve(); await running;
+  const green = {...red, phase: "green", redRunId: first.details.runId, check};
+  const implemented = await launch("green", green);
+  assert.equal(implemented.details.status, "completed");
+  await review(implemented.details.runId);
+  const second = await launch("next-red", red);
+  await review(second.details.runId);
+  const hold = runtime.planParticipant.tryAcquire({});
+  assert.equal(hold.kind, "held");
+  if (hold.kind !== "held") assert.fail();
+  pi.api.appendEntry("plan-theme-state", {active: true});
+  try {
+   await assert.rejects(review(second.details.runId), /Plan/i);
+  } finally { pi.api.appendEntry("plan-theme-state", {active: false}); hold.lease.release(); }
+  assert.equal((await launch("stale-green", {...green, redRunId: second.details.runId})).details.status, "failed");
+  const fresh = await launch("fresh-red", red);
+  assert.equal(fresh.details.status, "completed");
+ } finally { busy.resolve(); await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+it("cancelled background RED cannot be accepted even when its runner returns a satisfied report", async () => {
+ const prior = process.env.PITHOS_GUILD_PLAN_MODE;
+ process.env.PITHOS_GUILD_PLAN_MODE = "standalone";
+ const pi = fakePi(); const {ctx} = qualifiedBackgroundContext(pi); const gate = deferred<void>();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ let calls = 0;
+ registerGuild(pi.api as never, {run: async options => tddResult(options, check), createExecutionRuntime: options => createGuildBackgroundRuntime({...options, runner: async request => {
+  calls++;
+  await gate.promise;
+  return tddResult(request, check);
+ }})});
+ let toolCall = 0;
+ const invoke = (name: string, args: object, signal?: AbortSignal) => pi.tools.get(name).execute(`${name}-${++toolCall}`, args, signal, undefined, ctx);
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const base = {role: "coder", profile: "general", task: check.behavior};
+ try {
+  await pi.handlers.get("session_start")({}, ctx);
+  const {details: {runId}} = await invoke("guild_start", {...base, practices: [red]});
+  const cancellation = invoke("guild_cancel", {runId});
+  gate.resolve();
+  assert.equal((await cancellation).details.status, "cancelled");
+  const waiting = await invoke("guild_wait", {runId});
+  assert.equal(waiting.details.runs[0].status, "cancelled");
+  await assert.rejects(invoke("guild_review_phase", {runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}));
+  await assert.rejects(invoke("guild_start", {...base, practices: [{...red, phase: "green", redRunId: runId, check}]}));
+  assert.equal(calls, 1);
+  assert.equal((await invoke("guild_review_phase", {runId, decision: {verdict: "request-changes", reason: "Reconciled cancelled RED"}})).details.status, "retry");
+  const retry = await invoke("guild_start", {...base, practices: [red]});
+  const recollected = await invoke("guild_wait", {runId: retry.details.runId, timeoutMs: 1000});
+  assert.ok(recollected.details.guildBackground);
+  assert.equal((await invoke("guild_review_phase", {runId: retry.details.runId, decision: {verdict: "accept", check, evidence: "Observed fresh RED"}})).details.status, "red-accepted");
+ } finally {
+  gate.resolve(); await pi.handlers.get("session_shutdown")({}, ctx);
+  if (prior === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = prior;
+ }
+});
+
+it("timed-out and aborted background waits do not collect a required TDD phase", async () => {
+ const prior = process.env.PITHOS_GUILD_PLAN_MODE;
+ process.env.PITHOS_GUILD_PLAN_MODE = "standalone";
+ const pi = fakePi(); const {ctx} = qualifiedBackgroundContext(pi); const gate = deferred<void>();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ registerGuild(pi.api as never, {run: successfulRunner, createExecutionRuntime: options => createGuildBackgroundRuntime({...options, runner: async request => { await gate.promise; return tddResult(request, check); }})});
+ let callId = 0;
+ const invoke = (name: string, args: object, signal?: AbortSignal) => pi.tools.get(name).execute(`${name}-${++callId}`, args, signal, undefined, ctx);
+ try {
+  await pi.handlers.get("session_start")({}, ctx);
+  const {details: {runId}} = await invoke("guild_start", {role: "coder", profile: "general", task: check.behavior, practices: [{id: "tdd", policy: "required", phase: "red"}]});
+  const review = {runId, decision: {verdict: "accept", check, evidence: "Observed RED"}};
+  assert.equal((await invoke("guild_wait", {runId, timeoutMs: 0})).details.reason, "timeout");
+  await assert.rejects(invoke("guild_review_phase", review));
+  const abort = new AbortController();
+  const waiting = invoke("guild_wait", {runId, timeoutMs: 1000}, abort.signal);
+  abort.abort();
+  assert.equal((await waiting).details.reason, "aborted");
+  await assert.rejects(invoke("guild_review_phase", review));
+  assert.equal(pi.entries.filter(entry => entry.data.kind === "collected").length, 0);
+  gate.resolve();
+  assert.ok((await invoke("guild_wait", {runId, timeoutMs: 1000})).details.guildBackground);
+  assert.equal((await invoke("guild_review_phase", review)).details.status, "red-accepted");
+ } finally {
+  gate.resolve(); await pi.handlers.get("session_shutdown")({}, ctx);
+  if (prior === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = prior;
+ }
+});
+
+it("old collected phase evidence cannot grant GREEN after owner retirement", async () => {
+ const prior = process.env.PITHOS_GUILD_PLAN_MODE;
+ process.env.PITHOS_GUILD_PLAN_MODE = "standalone";
+ const pi = fakePi(); const {ctx} = qualifiedBackgroundContext(pi);
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ const run = async (options: RunGuildRoleOptions) => tddResult(options, check);
+ registerGuild(pi.api as never, {run, createExecutionRuntime: options => createGuildBackgroundRuntime({...options, runner: run})});
+ const invoke = (name: string, args: object) => pi.tools.get(name).execute(name, args, undefined, undefined, ctx);
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const base = {role: "coder", profile: "general", task: check.behavior};
+ try {
+  await pi.handlers.get("session_start")({}, ctx);
+  const {details: {runId}} = await invoke("guild_start", {...base, practices: [red]});
+  await invoke("guild_wait", {runId, timeoutMs: 1000});
+  const review = {runId, decision: {verdict: "accept", check, evidence: "Observed RED"}};
+  await invoke("guild_review_phase", review);
+  assert.equal(await pi.handlers.get("session_before_tree")({}, ctx), undefined);
+  await pi.handlers.get("session_tree")({}, ctx);
+  await pi.handlers.get("input")({source: "interactive", text: "reconcile actual files"}, ctx);
+  const historical = await invoke("guild_wait", {runId});
+  assert.equal(historical.details.runs[0].status, "completed");
+  await assert.rejects(invoke("guild_review_phase", review));
+  await assert.rejects(invoke("guild_start", {...base, practices: [{...red, phase: "green", redRunId: runId, check}]}));
+  const fresh = await invoke("guild_handover", {...base, practices: [red]});
+  assert.equal(fresh.details.status, "completed");
+ } finally {
+  await pi.handlers.get("session_shutdown")({}, ctx);
+  if (prior === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = prior;
+ }
+});
+
+it("does not authorize parent review before blocking phase result cleanup succeeds", async () => {
+ const pi = fakePi(); const ctx = context();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ let runId!: string;
+ registerGuild(pi.api as never, {run: async options => { runId = options.runId!; return tddResult(options, check); }});
+ ctx.ui.setStatus = ((_key: string, value: string | undefined) => { if (value === undefined) throw new Error("Final dashboard cleanup failed"); }) as never;
+ try {
+  let terminal: any;
+  try { terminal = await pi.tool.execute("red", {role: "coder", profile: "general", task: "Behavior", practices: [{id: "tdd", policy: "required", phase: "red"}]}, undefined, undefined, ctx); }
+  catch { /* The review gate must remain closed even if the host return failed. */ }
+  ctx.ui.setStatus = () => {};
+  await assert.rejects(pi.tools.get("guild_review_phase").execute("review", {runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}, undefined, undefined, ctx));
+  assert.equal(terminal?.details.status, "failed");
+  assert.match(terminal.content[0].text, /Final dashboard cleanup failed/);
+  assert.equal((await pi.tools.get("guild_review_phase").execute("stop", {runId, decision: {verdict: "stop", reason: "Cleanup did not return a reviewable result"}}, undefined, undefined, ctx)).details.status, "stopped");
+ } finally { ctx.ui.setStatus = () => {}; await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+it("collects background usage once even when trust drift invalidates the TDD phase", async () => {
+ const prior = process.env.PITHOS_GUILD_PLAN_MODE;
+ process.env.PITHOS_GUILD_PLAN_MODE = "standalone";
+ const pi = fakePi(); const {ctx} = qualifiedBackgroundContext(pi);
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ const usage = {input: 4, output: 2, cacheRead: 1, cacheWrite: 0, totalTokens: 7, cost: {input: 0.04, output: 0.02, cacheRead: 0.001, cacheWrite: 0, total: 0.061}};
+ let runtime!: GuildExecutionRuntime; let owner!: GuildOwner;
+ registerGuild(pi.api as never, {run: async options => tddResult(options, check), createExecutionRuntime: options => {
+  const actual = createGuildBackgroundRuntime({...options, runner: async request => ({...tddResult(request, check), providerUsage: usage})});
+  return runtime = {...actual, activate() {return owner = actual.activate();}};
+ }});
+ let callId = 0;
+ const invoke = (name: string, args: object) => pi.tools.get(name).execute(`${name}-${++callId}`, args, undefined, undefined, ctx);
+ const base = {role: "coder", profile: "general", task: check.behavior};
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ try {
+  await pi.handlers.get("session_start")({}, ctx);
+  const {details: {runId}} = await invoke("guild_start", {...base, practices: [red]});
+  assert.equal((await runtime.wait(owner, runId, 1000)).reason, "terminal");
+  ctx.isProjectTrusted = () => false;
+  const collected = await invoke("guild_wait", {runId});
+  assert.deepEqual(collected.usage, usage); assert.ok(collected.details.guildBackground);
+  assert.match(collected.content[0].text, /phase invalidated/i);
+  assert.match(collected.content[0].text, /RED phase report only/);
+  await assert.rejects(invoke("guild_review_phase", {runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}));
+  ctx.isProjectTrusted = () => true;
+  await assert.rejects(invoke("guild_start", {...base, practices: [{...red, phase: "green", redRunId: runId, check}]}));
+  const repeat = await invoke("guild_wait", {runId});
+  assert.equal(repeat.usage, undefined); assert.equal(repeat.details.guildBackground, undefined);
+  assert.equal(pi.entries.filter(entry => entry.data.kind === "collected").length, 1);
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); if (prior === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = prior; }
+});
+
+it("failed background TDD collection reports safe reasons without publishing arbitrary error text", async () => {
+ const prior = process.env.PITHOS_GUILD_PLAN_MODE; process.env.PITHOS_GUILD_PLAN_MODE = "standalone";
+ const pi = fakePi(); const {ctx} = qualifiedBackgroundContext(pi);
+ const diagnostics = ["Invalid Guild result schema or identity", "fixture private adapter diagnostic"];
+ let calls = 0;
+ registerGuild(pi.api as never, {run: successfulRunner, createExecutionRuntime: options => createGuildBackgroundRuntime({...options, runner: async request => resultFor(request, {
+  status: "failed", exitCode: 1, runId: request.runId, taskId: request.taskId, report: undefined, errorMessage: diagnostics[calls++],
+ })})});
+ let callId = 0;
+ const invoke = (name: string, args: object) => pi.tools.get(name).execute(`${name}-${++callId}`, args, undefined, undefined, ctx);
+ try {
+  await pi.handlers.get("session_start")({}, ctx);
+  for (let index = 0; index < diagnostics.length; index++) {
+   const {details: {runId}} = await invoke("guild_start", {role: "coder", profile: "general", task: "Write RED test", practices: [{id: "tdd", policy: "required", phase: "red"}]});
+   const collected = await invoke("guild_wait", {runId, timeoutMs: 1000});
+   assert.match(collected.content[0].text, /TDD phase failed/i);
+   if (index === 0) assert.match(collected.content[0].text, /Invalid Guild result schema or identity/);
+   else assert.doesNotMatch(collected.content[0].text, /fixture private adapter diagnostic/);
+   assert.equal((await invoke("guild_review_phase", {runId, decision: {verdict: "stop", reason: "No valid phase report"}})).details.status, "stopped");
+  }
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); if (prior === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = prior; }
+});
+
+it("continuation quiescence after Plan exit does not revoke a fresh accepted RED", async () => {
+ const prior = process.env.PITHOS_GUILD_PLAN_MODE; process.env.PITHOS_GUILD_PLAN_MODE = "required";
+ const {createPlanCoordinator} = await import("../../pithos.plan/extensions/plan-coordination.ts");
+ const coordinator = createPlanCoordinator(); coordinator.confirmInactive(coordinator.provider.inspect().generation);
+ const pi = fakePi(); const {ctx} = qualifiedBackgroundContext(pi); const cleanup = deferred<void>();
+ const host = continuationHost({closed: cleanup.promise}); Object.assign(ctx, {parentContinuation: host.capability});
+ pi.api.events.on("pithos.plan.coordination", request => request.reply(coordinator.provider));
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ registerGuild(pi.api as never, {run: async options => tddResult(options, check)});
+ const base = {role: "coder", profile: "general", task: check.behavior};
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {...base, practices: [practice]}, undefined, undefined, ctx);
+ try {
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.handlers.get("input")({source: "rpc", text: "open continuation"}, ctx);
+  assert.equal(host.leases.length, 1);
+  assert.equal(coordinator.transition(coordinator.provider.inspect().generation, "active").kind, "ok");
+  assert.equal(host.leases[0].closeCount, 1);
+  coordinator.confirmInactive(coordinator.provider.inspect().generation);
+  const result = await launch("fresh-red", red);
+  assert.equal(result.details.status, "completed");
+  await pi.tools.get("guild_review_phase").execute("review", {runId: result.details.runId, decision: {verdict: "accept", check, evidence: "Observed fresh RED after Plan exit"}}, undefined, undefined, ctx);
+  await pi.handlers.get("input")({source: "rpc", text: "cleanup still held"}, ctx);
+  assert.equal(host.leases.length, 1);
+  cleanup.resolve(); await new Promise(resolve => setImmediate(resolve));
+  await pi.handlers.get("input")({source: "rpc", text: "reopen continuation"}, ctx);
+  assert.equal(host.leases.length, 2);
+  assert.equal((await launch("green", {...red, phase: "green", redRunId: result.details.runId, check})).details.status, "completed");
+ } finally { cleanup.resolve(); await pi.handlers.get("session_shutdown")({}, ctx); if (prior === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = prior; }
+});
+
+it("blocking fallback revokes accepted RED on an observable active parent abort", async () => {
+ const pi = fakePi(); const active = new AbortController();
+ const ctx = context({signal: active.signal});
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ let launches = 0;
+ registerGuild(pi.api as never, {run: async options => { launches++; return tddResult(options, check); }});
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {role: "coder", profile: "general", task: check.behavior, practices: [practice]}, undefined, undefined, ctx);
+ try {
+  const result = await launch("red", red);
+  await pi.tools.get("guild_review_phase").execute("review", {runId: result.details.runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}, active.signal, undefined, ctx);
+  active.abort();
+  await new Promise(resolve => setImmediate(resolve));
+  Object.assign(ctx, {signal: new AbortController().signal});
+  await pi.handlers.get("input")({source: "interactive", text: "fresh prompt"}, ctx);
+  assert.equal((await launch("stale-green", {...red, phase: "green", redRunId: result.details.runId, check})).details.status, "failed");
+  assert.equal(launches, 1);
+  assert.equal((await launch("fresh-red", red)).details.status, "completed");
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+for (const interrupted of [false, true]) it(`a normally settled turn preserves RED until ${interrupted ? "a later parent abort" : "GREEN"}`, async () => {
+ const pi = fakePi(); const active = new AbortController();
+ const ctx = context({signal: active.signal});
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ registerGuild(pi.api as never, {run: async options => tddResult(options, check)});
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {role: "coder", profile: "general", task: check.behavior, practices: [practice]}, undefined, undefined, ctx);
+ try {
+  await pi.handlers.get("agent_start")({}, ctx);
+  const result = await launch("red", red);
+  await pi.tools.get("guild_review_phase").execute("review", {runId: result.details.runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}, active.signal, undefined, ctx);
+  await pi.handlers.get("agent_end")({messages: []}, ctx);
+  assert.equal(getEventListeners(active.signal, "abort").length, 0);
+  active.abort();
+  const next = new AbortController();
+  Object.assign(ctx, {signal: next.signal});
+  await pi.handlers.get("agent_start")({}, ctx);
+  if (interrupted) {
+   next.abort(); await new Promise(resolve => setImmediate(resolve));
+   Object.assign(ctx, {signal: new AbortController().signal});
+   await pi.handlers.get("input")({source: "interactive", text: "reconciled"}, ctx);
+  }
+  assert.equal((await launch("green", {...red, phase: "green", redRunId: result.details.runId, check})).details.status, interrupted ? "failed" : "completed");
+  await pi.handlers.get("agent_end")({messages: []}, ctx);
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+it("review checks workspace again after effectful Plan reads", async () => {
+ const pi = fakePi(); const ctx = context();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ registerGuild(pi.api as never, {run: async options => tddResult(options, check)});
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {role: "coder", profile: "general", task: check.behavior, practices: [practice]}, undefined, undefined, ctx);
+ try {
+  const result = await launch("red", red);
+  ctx.sessionManager.getBranch = () => { ctx.isProjectTrusted = () => false; return []; };
+  await assert.rejects(pi.tools.get("guild_review_phase").execute("review", {runId: result.details.runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}, undefined, undefined, ctx), /workspace/i);
+  ctx.sessionManager.getBranch = () => []; ctx.isProjectTrusted = () => true;
+  assert.equal((await launch("old-green", {...red, phase: "green", redRunId: result.details.runId, check})).details.status, "failed");
+  assert.equal((await launch("fresh-red", red)).details.status, "completed");
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+it("queued blocking phase checks workspace after final Plan reads before child launch", async () => {
+ const pi = fakePi(); const ctx = context(); const busy = deferred<void>(); const entered = deferred<void>();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ let phasesLaunched = 0;
+ registerGuild(pi.api as never, {run: async options => {
+  if (options.task === "Unrelated work") { entered.resolve(); await busy.promise; return resultFor(options); }
+  phasesLaunched++; return tddResult(options, check);
+ }});
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {role: "coder", profile: "general", task: check.behavior, practices: [practice]}, undefined, undefined, ctx);
+ try {
+  const result = await launch("red", red);
+  await pi.tools.get("guild_review_phase").execute("review", {runId: result.details.runId, decision: {verdict: "accept", check, evidence: "Observed RED"}}, undefined, undefined, ctx);
+  const running = pi.tool.execute("busy", {role: "explorer", profile: "general", task: "Unrelated work"}, undefined, undefined, ctx);
+  await entered.promise;
+  const green = {...red, phase: "green", redRunId: result.details.runId, check};
+  const queued = launch("green", green);
+  let discoveries = 0;
+  pi.api.events.on("pithos.plan.coordination", () => { if (++discoveries === 2) ctx.isProjectTrusted = () => false; });
+  busy.resolve(); await running;
+  const refused = await queued;
+  assert.equal(refused.details.status, "failed"); assert.match(refused.details.error, /workspace/i);
+  assert.equal(phasesLaunched, 1);
+ } finally { busy.resolve(); await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+for (const status of ["failed", "cancelled"] as const) it(`a ${status} blocking phase with failed final UI cleanup does not strand the TDD gate`, async () => {
+ const pi = fakePi(); const ctx = context();
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ let launches = 0;
+ registerGuild(pi.api as never, {run: async options => ++launches === 1 ? resultFor(options, {status, exitCode: 1, errorMessage: "Fixture runner failed"}) : tddResult(options, check)});
+ const launch = () => pi.tool.execute("red", {role: "coder", profile: "general", task: check.behavior, practices: [{id: "tdd", policy: "required", phase: "red"}]}, undefined, undefined, ctx);
+ ctx.ui.setStatus = ((_key: string, value: string | undefined) => { if (value === undefined) throw new Error("Final dashboard cleanup failed"); }) as never;
+ try {
+  const failed = await launch().catch(() => undefined);
+  ctx.ui.setStatus = () => {};
+  if (failed) assert.notEqual(failed.details.status, "completed");
+  assert.equal((await launch()).details.status, "completed");
+  assert.equal(launches, 2);
+ } finally { ctx.ui.setStatus = () => {}; await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+it("blocking RED collection and review permit one fresh GREEN", async () => {
+ const pi = fakePi(); const ctx = context(); let launches = 0;
+ const check = {behavior: "b", test: "t", paths: ["test.ts"], fixtures: [], stubs: [], command: "npm test", cwd: ctx.cwd, configuration: "default"};
+ registerGuild(pi.api as never, {run: async options => {
+  launches++;
+  const task = buildHostTask({role: options.role, profile: options.profile, task: options.task, practices: options.practices, runId: options.runId!, taskId: options.taskId!});
+  const phase = task.practices[0].phase;
+  const claim = {id: "tdd", policy: "required", phase, status: "satisfied", reason: "", limitations: [], check, observation: {command: check.command, outcome: phase === "red" ? "expected-failure" : "passed", exitCode: phase === "red" ? 1 : 0, observed: "Named case", evidence: ["test.ts"]}};
+  return resultFor(options, {runId: task.runId, taskId: task.taskId, report: validateResult({...report(task), compliance: [claim]}, task)});
+ }});
+ const base = {role: "coder", profile: "general", task: "Behavior"};
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const launch = (id: string, practice: object) => pi.tool.execute(id, {...base, practices: [practice]}, undefined, undefined, ctx);
+ const review = (runId: string) => pi.tools.get("guild_review_phase").execute("review", {runId, decision: {verdict: "accept", check, evidence: "Independent check"}}, undefined, undefined, ctx);
+ try {
+  const redResult = await launch("red", red);
+  assert.equal(redResult.details.status, "completed");
+  const redRunId = /^TDD run ID: (\S+)/m.exec(redResult.content[0].text)?.[1];
+  assert.equal(redRunId, redResult.details.runId);
+  const green = {...red, phase: "green", redRunId, check};
+  assert.equal((await launch("premature", green)).details.status, "failed");
+  assert.equal((await review(redRunId!)).details.status, "red-accepted");
+  const greenResult = await launch("green", green);
+  assert.equal(greenResult.details.status, "completed");
+  const greenRunId = /^TDD run ID: (\S+)/m.exec(greenResult.content[0].text)?.[1];
+  assert.equal(greenRunId, greenResult.details.runId);
+  assert.equal((await launch("duplicate", green)).details.status, "failed");
+  assert.equal((await review(greenRunId!)).details.status, "closed");
+  assert.equal(launches, 2);
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); }
+});
+
+for (const greenTransport of ["background", "blocking"] as const) it(`background RED collection permits ${greenTransport} GREEN only after review`, async () => {
+ const prior = process.env.PITHOS_GUILD_PLAN_MODE;
+ process.env.PITHOS_GUILD_PLAN_MODE = "standalone";
+ const pi = fakePi(); const {ctx} = qualifiedBackgroundContext(pi);
+ const check = {behavior: "Empty input yields zero", test: "empty input", paths: ["examples/empty.spec.ts"], fixtures: ["examples/empty.json"], stubs: [], command: "npm test", cwd: join(ctx.cwd, "examples"), configuration: "default"};
+ const requests: string[] = [];
+ let runtime!: GuildExecutionRuntime; let owner!: GuildOwner;
+ const run = async (options: RunGuildRoleOptions) => {
+  const task = buildHostTask({role: options.role, profile: options.profile, task: options.task, practices: options.practices, runId: options.runId!, taskId: options.taskId!});
+  requests.push(task.runId);
+  if (task.practices[0].phase === "green") assert.deepEqual(JSON.parse(options.phaseContext!).acceptedRed, {runId: requests[0], observation: {command: check.command, outcome: "expected-failure", exitCode: 1, observed: "Named case", evidence: ["examples/empty.spec.ts"]}, parentEvidence: "Independent check"});
+  const phase = task.practices[0].phase;
+  const claim = {id: "tdd", policy: "required", phase, status: "satisfied", reason: "", limitations: [], check, observation: {command: check.command, outcome: phase === "red" ? "expected-failure" : "passed", exitCode: phase === "red" ? 1 : 0, observed: "Named case", evidence: ["examples/empty.spec.ts"]}};
+  return resultFor(options, {runId: task.runId, taskId: task.taskId, report: validateResult({...report(task), compliance: [claim]}, task)});
+ };
+ registerGuild(pi.api as never, {run, createExecutionRuntime: options => {
+  const actual = createGuildBackgroundRuntime({...options, runner: run});
+  return runtime = {...actual, activate() { return owner = actual.activate(); }};
+ }});
+ const invoke = (name: string, id: string, args: object) => pi.tools.get(name).execute(id, args, undefined, undefined, ctx);
+ const base = {role: "coder", profile: "general", task: check.behavior};
+ const red = {id: "tdd", policy: "required", phase: "red"};
+ const review = (runId: string) => invoke("guild_review_phase", "review", {runId, decision: {verdict: "accept", check, evidence: "Independent check"}});
+ try {
+  await pi.handlers.get("session_start")({}, ctx);
+  const {details: {runId}} = await invoke("guild_start", "red", {...base, practices: [red]});
+  const green = {...base, practices: [{...red, phase: "green", redRunId: runId, check}]};
+  assert.equal((await runtime.wait(owner, runId, 1000)).reason, "terminal");
+  assert.equal((await invoke("guild_status", "status-red", {runId})).details.runs[0].status, "completed");
+  await assert.rejects(review(runId), /collected/);
+  await assert.rejects(invoke("guild_start", "premature", green));
+  await invoke("guild_wait", "collect-red", {runId, timeoutMs: 1000});
+  assert.equal((await review(runId)).details.status, "red-accepted");
+  const result = await invoke(greenTransport === "background" ? "guild_start" : "guild_handover", "green", green);
+  const greenRunId = result.details.runId;
+  if (greenTransport === "background") await invoke("guild_wait", "collect-green", {runId: greenRunId, timeoutMs: 1000});
+  else assert.equal(result.details.status, "completed");
+  assert.equal((await review(greenRunId)).details.status, "closed");
+  assert.deepEqual(requests, [runId, greenRunId]);
+ } finally { await pi.handlers.get("session_shutdown")({}, ctx); if (prior === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = prior; }
+});
+
+// Scripted workers execute real checks in a disposable dirty project. Review is
+// a separate fixture actor: the gate cannot judge whether an assertion is right.
+it("parent verifies two compiled behavior slices and rejects wrong RED and weakened GREEN", {timeout: 60_000}, async () => {
+ const root = mkdtempSync(join(tmpdir(), "guild-tdd-project-"));
+ const cwd = join(root, "lib");
+ const source = "lib/src.ts", tests = "lib/examples/billing.cjs", cases = "lib/examples/cases.json";
+ const compiler = fileURLToPath(new URL("../node_modules/typescript/bin/tsc", import.meta.url));
+ const put = (path: string, text: string) => writeFileSync(join(root, path), text);
+ const read = (path: string) => readFileSync(join(root, path), "utf8");
+ const git = (...args: string[]) => execFileSync("git", args, {cwd: root, encoding: "utf8"});
+ const snapshot = () => ({index: git("diff", "--cached", "--binary"), files: Object.fromEntries(
+  [...new Set(git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean))].sort()
+   .map(path => [path, existsSync(join(root, path)) ? read(path) : null]))});
+ const changed = (before: ReturnType<typeof snapshot>, after: ReturnType<typeof snapshot>) => {
+  assert.equal(after.index, before.index, "do not modify pre-existing staged content");
+  return [...new Set([...Object.keys(before.files), ...Object.keys(after.files)])].filter(path => before.files[path] !== after.files[path]).sort();
+ };
+ const baselineSource = "const UNIT_RATE = 2;\n";
+ const stub = `${baselineSource}export function fare(distance: number): number { throw new Error("Not implemented"); }\n`;
+ const implementation = `${baselineSource}export function fare(distance: number): number { return distance * UNIT_RATE; }\n`;
+ const testHeader = 'const assert = require("node:assert/strict");\nconst {test} = require("node:test");\nconst {fare} = require("../build/src.js");\nconst samples = require("./cases.json");\n';
+ const wrongPositive = 'test("positive fare", () => assert.equal(fare(samples.positive.input), samples.positive.expected + 1));\n';
+ const correctPositive = 'test("positive fare", () => assert.equal(fare(samples.positive.input), samples.positive.expected));\n';
+ const correctNegative = 'test("negative fare", () => assert.throws(() => fare(samples.negative), RangeError));\n';
+ const first: TddCheck = {behavior: "Positive distance costs two units per mile", test: "positive fare", paths: [tests], fixtures: [cases, "lib/verify.cjs", "lib/tsconfig.json"],
+  stubs: [{path: source, symbol: "fare", reason: "Compile the missing public signature before implementation"}], command: 'node verify.cjs "positive fare"', cwd, configuration: "tsconfig.json: strict CommonJS; no extra test overrides"};
+ const second: TddCheck = {...first, behavior: "Negative distance is rejected", test: "negative fare", stubs: [], command: 'node verify.cjs "negative fare"'};
+ const checkEnvironment = {...process.env};
+ delete checkEnvironment.NODE_TEST_CONTEXT;
+ const observe = (check: TddCheck): TddObservation => {
+  // This trusted fixture runner uses fixed argv rather than executing child strings.
+  assert.equal(check.command, `node verify.cjs "${check.test}"`);
+  const result = spawnSync(process.execPath, ["verify.cjs", check.test], {cwd: check.cwd, encoding: "utf8", timeout: 15_000, env: checkEnvironment});
+  if (result.error) throw result.error;
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
+  const observed = `${result.stdout}\n${result.stderr}`.trim();
+  assert.match(observed, new RegExp(`^(?:${result.status === 0 ? "✔ |ok \\d+ - " : "✖ |not ok \\d+ - "})${check.test}`, "m"));
+  return {command: check.command, outcome: result.status === 0 ? "passed" : "expected-failure", exitCode: result.status, observed: observed.slice(0, 1500), evidence: check.paths.slice()};
+ };
+ const script = [
+  {phase: "red", check: first, action() { put(source, stub); put(tests, testHeader + wrongPositive); }},
+  {phase: "red", check: first, action() { put(tests, testHeader + correctPositive); }},
+  {phase: "green", check: first, action() {
+   put(source, implementation.replace("distance * UNIT_RATE", "distance * 2"));
+   assert.equal(observe(first).exitCode, 0);
+   put(source, implementation); // Small production-only refactor after green.
+  }},
+  {phase: "red", check: second, action() { put(tests, testHeader + correctPositive + correctNegative); }},
+  {phase: "green", check: second, action() { put(tests, testHeader + correctPositive + 'test("negative fare", () => assert.ok(true));\n'); }},
+  {phase: "green", check: second, action() { put(source, implementation.replace("return distance", 'if (distance < 0) throw new RangeError("Negative distance"); return distance')); }},
+ ] as const;
+ const prior = process.env.PITHOS_GUILD_PLAN_MODE;
+ process.env.PITHOS_GUILD_PLAN_MODE = "standalone";
+ const pi = fakePi(); const {ctx} = qualifiedBackgroundContext(pi); ctx.cwd = root;
+ const launches: {runId: string; taskId: string; phase: string}[] = [];
+ const worker = async (options: RunGuildRoleOptions) => {
+  const step = script[launches.length];
+  assert.ok(step, "no extra or automatic launches");
+  const task = buildHostTask({role: options.role, profile: options.profile, task: options.task, practices: options.practices, runId: options.runId!, taskId: options.taskId!});
+  const practice = task.practices[0];
+  assert.equal(practice.phase, step.phase);
+  assert.equal(options.cwd, root);
+  if (practice.phase === "green") assert.deepEqual(practice.check, step.check);
+  launches.push({runId: task.runId, taskId: task.taskId, phase: practice.phase});
+  const before = snapshot(); step.action();
+  const observation = observe(step.check);
+  const submitted = validateResult({...report(task), payload: {changes: changed(before, snapshot()).map(path => ({path, change: "Fixture edit"})), verification: [{command: step.check.command, outcome: observation.observed}]},
+   compliance: [{id: "tdd", policy: "required", phase: practice.phase, status: "satisfied", reason: "", limitations: [], check: step.check, observation}]}, task);
+  return resultFor(options, {runId: task.runId, taskId: task.taskId, report: submitted, output: renderReport(submitted)});
+ };
+ registerGuild(pi.api as never, {run: worker, createExecutionRuntime: options => createGuildBackgroundRuntime({...options, runner: worker})});
+ let callId = 0;
+ const invoke = (tool: string, args: object) => pi.tools.get(tool).execute(`fixture-${++callId}`, args, undefined, undefined, ctx);
+ const launch = async (transport: "guild_handover" | "guild_start", check: TddCheck, redRunId?: string) => {
+  const result = await invoke(transport, {role: "coder", profile: "typescript", task: check.behavior, practices: [redRunId
+   ? {id: "tdd", policy: "required", phase: "green", redRunId, check} : {id: "tdd", policy: "required", phase: "red"}]});
+  const runId = result.details.runId;
+  if (transport === "guild_start") {
+   const collected = await invoke("guild_wait", {runId, timeoutMs: 1000});
+   assert.equal(collected.details.runs[0].status, "completed");
+  } else assert.equal(result.details.status, "completed", result.details.error);
+  return runId as string;
+ };
+ const review = async (runId: string, check: TddCheck, observation: TddObservation) => invoke("guild_review_phase", {runId, decision: {verdict: "accept", check, evidence: `Compared actual file contents and reran ${check.command}: ${observation.observed.slice(0, 900)}`}});
+ const reject = (runId: string, reason: string) => invoke("guild_review_phase", {runId, decision: {verdict: "request-changes", reason}});
+ try {
+  mkdirSync(join(cwd, "examples"), {recursive: true});
+  put(".gitignore", "lib/build/\n");
+  put("notes.txt", "staged note\n"); put(source, baselineSource);
+  put(cases, JSON.stringify({positive: {input: 3, expected: 6}, negative: -1}));
+  put("lib/tsconfig.json", JSON.stringify({compilerOptions: {strict: true, target: "ES2022", module: "CommonJS", outDir: "build", noEmitOnError: true, types: []}, files: ["src.ts"]}));
+  put("lib/verify.cjs", `const {spawnSync} = require("node:child_process");\nconst compile = spawnSync(process.execPath, [${JSON.stringify(compiler)}, "--project", "tsconfig.json"], {stdio: "inherit"});\nif (compile.status !== 0) process.exit(2);\nconst pattern = process.argv[2] ? ["--test-name-pattern", process.argv[2]] : [];\nconst tests = spawnSync(process.execPath, ["--test", ...pattern, "examples/billing.cjs"], {stdio: "inherit"});\nprocess.exit(tests.status ?? 2);\n`);
+  // No commit or modification of the real repository is needed to model dirty state.
+  git("init", "-q"); git("add", "--", ".gitignore", "notes.txt", "lib");
+  put("notes.txt", "unstaged change to staged note\n"); put("untracked-user.txt", "keep my local file\n");
+  const baseline = snapshot();
+  await pi.handlers.get("session_start")({}, ctx);
+  const badRed = await launch("guild_handover", first);
+  assert.deepEqual(changed(baseline, snapshot()), [tests, source]);
+  assert.equal(read(source), stub);
+  assert.equal(observe(first).exitCode, 1);
+  assert.equal(read(tests), testHeader + wrongPositive);
+  assert.equal((await reject(badRed, "Assertion adds one to the requested fare; keep the stub and correct the test")).details.status, "retry");
+  await assert.rejects(invoke("guild_start", {role: "coder", profile: "typescript", task: first.behavior, practices: [{id: "tdd", policy: "required", phase: "green", redRunId: badRed, check: first}]}));
+
+  const redId = await launch("guild_handover", first);
+  const redState = snapshot();
+  assert.deepEqual(changed(baseline, redState), [tests, source]);
+  assert.equal(read(source), stub); assert.equal(read(tests), testHeader + correctPositive);
+  const redObservation = observe(first); assert.equal(redObservation.exitCode, 1); assert.match(redObservation.observed, /Not implemented/);
+  assert.equal((await review(redId, first, redObservation)).details.status, "red-accepted");
+  const greenId = await launch("guild_start", first, redId);
+  assert.deepEqual(changed(redState, snapshot()), [source]);
+  assert.equal(read(source), implementation);
+  const greenObservation = observe(first); assert.equal(greenObservation.exitCode, 0);
+  assert.equal((await review(greenId, first, greenObservation)).details.status, "closed");
+
+  const secondBaseline = snapshot();
+  const secondRed = await launch("guild_start", second);
+  const secondRedState = snapshot();
+  assert.deepEqual(changed(secondBaseline, secondRedState), [tests]);
+  assert.equal(read(tests), testHeader + correctPositive + correctNegative);
+  const negativeRed = observe(second); assert.equal(negativeRed.exitCode, 1); assert.match(negativeRed.observed, /Missing expected exception/);
+  assert.equal((await review(secondRed, second, negativeRed)).details.status, "red-accepted");
+  const weakened = await launch("guild_handover", second, secondRed);
+  assert.equal(observe(second).exitCode, 0, "passing alone is insufficient");
+  assert.deepEqual(changed(secondRedState, snapshot()), [tests]);
+  assert.equal((await reject(weakened, "GREEN weakened the accepted assertion instead of implementing the behavior")).details.status, "retry");
+  // Reconcile only this fixture's test before retrying the accepted check.
+  put(tests, secondRedState.files[tests]!);
+  assert.deepEqual(snapshot(), secondRedState);
+  const finalGreen = await launch("guild_handover", second, secondRed);
+  assert.deepEqual(changed(secondRedState, snapshot()), [source]);
+  const finalObservation = observe(second); assert.equal(finalObservation.exitCode, 0);
+  const broader = spawnSync(process.execPath, ["verify.cjs"], {cwd, encoding: "utf8", timeout: 15_000, env: checkEnvironment});
+  assert.equal(broader.status, 0, `${broader.stdout}\n${broader.stderr}`);
+  assert.match(broader.stdout, /pass 2/);
+  assert.equal((await review(finalGreen, second, finalObservation)).details.status, "closed");
+  assert.deepEqual(changed(baseline, snapshot()), [tests, source]);
+  assert.deepEqual(launches.map(launch => launch.phase), ["red", "red", "green", "red", "green", "green"]);
+  assert.equal(new Set(launches.map(launch => launch.runId)).size, 6);
+  assert.equal(new Set(launches.map(launch => launch.taskId)).size, 6);
+ } finally {
+  try { await pi.handlers.get("session_shutdown")({}, ctx); }
+  finally { rmSync(root, {recursive: true, force: true}); if (prior === undefined) delete process.env.PITHOS_GUILD_PLAN_MODE; else process.env.PITHOS_GUILD_PLAN_MODE = prior; }
  }
 });

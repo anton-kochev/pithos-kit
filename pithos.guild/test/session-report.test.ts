@@ -20,8 +20,8 @@ function currentDetails(overrides: Record<string, unknown> = {}) {
 	return {
 		status: "completed", role: "coder", profile: "general", runId: "call-1", startedAt: 1, elapsedMs: 5000,
 		usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost: 0.5, contextTokens: 15, turns: 3 },
-		usageKnown: true, usageFields: ["input", "output", "cost"], practices: [{ id: "tdd", policy: "required" }], taskOutcome: "succeeded",
-		report: { payload: { changes: [{ path: "src/a.ts", change: "Added" }] }, compliance: [{ id: "tdd", status: "satisfied" }] },
+		usageKnown: true, usageFields: ["input", "output", "cost"], practices: [{ id: "tdd", policy: "required", phase: "red" }], taskOutcome: "succeeded",
+		report: { payload: { changes: [{ path: "src/a.ts", change: "Added" }] }, compliance: [{ id: "tdd", phase: "red", status: "satisfied" }] },
 		...overrides,
 	};
 }
@@ -52,7 +52,7 @@ it("reports a current tool handover with Pi usage, TDD, trace submissions and po
 	assert.equal(handovers.length, 1);
 	assert.deepEqual(handovers[0], {
 		sessionId: "s1", file, startedAt: "2026-10-01T10:00:00.000Z", entry: "tool", runId: "call-1", target: "coder/general",
-		status: "completed", taskOutcome: "succeeded", tdd: "satisfied", durationMs: 5000, turns: 3, childCost: 0.6,
+		status: "completed", taskOutcome: "succeeded", tdd: "red:satisfied", durationMs: 5000, turns: 3, childCost: 0.6,
 		outputBytes: 6, rework: true, trace: { file: join(root, "guild", "s1", "child-1.jsonl"), rejectedSubmissions: 1, exitCode: 0, truncated: false, repoState: { state: "call-1.state", head: "abc", dirty: true, complete: true } },
 	});
 	assert.equal(summary.sessions, 1);

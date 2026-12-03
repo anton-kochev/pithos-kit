@@ -6,7 +6,7 @@ import { ResultStream } from "../src/result-stream.ts";
 import { buildTask, report } from "./protocol-fixtures.ts";
 
 function connected() {
- const task = buildTask({role: "coder", profile: "general", task: "Work", practices: [{id: "tdd", policy: "required"}]});
+ const task = buildTask({role: "coder", profile: "general", task: "Work", practices: [{id: "tdd", policy: "required", phase: "red"}]});
  const stream = new ResultStream(task);
  const handlers = new Map<string, Function>();
  let tool: any;
@@ -22,7 +22,7 @@ function connected() {
  handlers.get("session_start")?.({}, ctx);
  const ready = handlers.get("before_agent_start")?.({systemPrompt: "base"}, ctx).message;
  stream.event({type: "message_end", message: {role: "custom", ...ready}});
- const blocked = {...report(task), taskOutcome: "blocked", blockers: ["Tests unavailable"], compliance: [{id: "tdd", policy: "required", status: "blocked", reason: "Cannot execute tests", cycles: [], limitations: ["No executed red"]}]};
+ const blocked = {...report(task), taskOutcome: "blocked", blockers: ["Tests unavailable"], compliance: [{id: "tdd", policy: "required", phase: "red", status: "blocked", reason: "Cannot execute tests", limitations: ["No executed red"]}]};
  const submit = async (id: string, args: unknown) => {
   emit("message_end", {message: {role: "assistant", content: [{type: "toolCall", name: SUBMIT_TOOL, id, arguments: args}]}});
   emit("tool_execution_start", {toolName: SUBMIT_TOOL, toolCallId: id, args});

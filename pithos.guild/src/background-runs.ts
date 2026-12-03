@@ -107,10 +107,17 @@ export class BackgroundRunRegistry<C = undefined> {
     }
   }
 
+  private outstandingCount(): number {
+    return this.exclusiveOutstanding + [...this.records.values()].filter(record => !isTerminal(record.status)).length;
+  }
+
+  /** Observation only: reopening a delivery adapter is not a Plan transition. */
+  isQuiescent(): boolean { return !this.closed && !this.planHolds.size && this.outstandingCount() === 0; }
+
   /** Synchronous idle admission lease; release affects only this owner and registry instance. */
   tryAcquirePlanHold(owner: object): PlanHoldResult {
     if (this.closed) return { kind: "unavailable", reason: "Registry has shut down." };
-    const outstanding = this.exclusiveOutstanding + [...this.records.values()].filter(record => !isTerminal(record.status)).length;
+    const outstanding = this.outstandingCount();
     if (outstanding) return { kind: "busy", outstanding };
     let lease = this.planHolds.get(owner);
     if (!lease) {

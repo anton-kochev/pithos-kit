@@ -7,7 +7,7 @@ import { discoverBlockingPlan, revalidatePlan, type CoordinationBus } from "./pl
 export function createBlockingAdmission(runtime: Pick<GuildExecutionRuntime, "isCurrent" | "planParticipant">, bus: CoordinationBus) {
  let checking = false;
  let reentered = false;
- return function admit<T>(owner: GuildOwner, capture: () => BackgroundAdmissionContext, commit: () => T): T {
+ return function admit<T>(owner: GuildOwner, capture: () => BackgroundAdmissionContext, commit: () => T, assertFinalContext?: () => void): T {
   if (checking) { reentered = true; throw new Error("Reentrant blocking admission."); }
   checking = true;
   reentered = false;
@@ -20,6 +20,8 @@ export function createBlockingAdmission(runtime: Pick<GuildExecutionRuntime, "is
    if (readiness.kind === "blocked") throw new Error(`Blocking admission blocked: ${readiness.reason}`);
    if (readPersistedPlanState(context) !== "inactive") throw new Error("Persisted Plan state is not inactive.");
    if (!revalidatePlan(readiness)) throw new Error("Plan provider changed before admission.");
+   // Check read-only workspace identity after the effectful Plan callbacks.
+   assertFinalContext?.();
    if (reentered) throw new Error("Reentrant blocking admission.");
    if (!runtime.isCurrent(owner)) throw new Error("Invalid or stale Guild owner.");
   } finally { checking = false; }
