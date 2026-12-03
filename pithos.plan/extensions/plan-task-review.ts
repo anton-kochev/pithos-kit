@@ -195,6 +195,7 @@ export class PlanTaskReviewAttempt {
 		}
 		const operation = readOperation(input);
 		if (!operation) return reject("Task review permits list scope all, show, create todo, and update unfinished tasks without status changes. No other actions or fields are allowed.");
+		if (operation.action === "list" && this.tasks !== undefined) return reject("The full checklist was already listed. Review stopped; retry with /plan save or /plan exit.");
 		if (operation.action !== "list" && !this.tasks) return reject("List all tasks and wait for its successful result before any other review operation.");
 		if (operation.action === "show" || operation.action === "update") {
 			const task = this.tasks?.find((task) => task.id === operation.id);

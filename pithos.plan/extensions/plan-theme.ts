@@ -2320,6 +2320,10 @@ export default function planTheme(pi: ExtensionAPI, dependencies: PlanThemeDepen
 				if (activeTaskReview === review) cancelTaskReview();
 				return { block: true, reason: "The published plan task review was superseded or Telos is unavailable; retry it explicitly." };
 			}
+			if (review.attempt.failure) {
+				ctx.abort();
+				return { block: true, reason: "The task review failed and cannot run more tools. Retry with /plan save or /plan exit." };
+			}
 			const reason = review.attempt.admit(event.toolCallId, event.toolName, event.input,
 				() => {
 					if (!reviewIsCurrent(review, ctx)) return false;

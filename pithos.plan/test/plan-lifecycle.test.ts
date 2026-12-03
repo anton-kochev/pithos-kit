@@ -652,6 +652,7 @@ describe("Plan Telos review lifecycle", () => {
 					assert.match(choosers[0], /Telos.*guarded writes.*exit.*pending/i);
 				}
 				assert.equal(await readFile(join(harness.ctx.cwd, publication.details.path), "utf8"), content);
+				const challenge = await reviewChallenge(harness);
 				const list = await reviewToolCall(harness, "legacy-list", { action: "list", scope: "all" });
 				await finishReviewToolTurn(harness, list, { rejected: false, tasks: [REVIEW_TASK] });
 				if (command === "/plan save") {
@@ -659,7 +660,7 @@ describe("Plan Telos review lifecycle", () => {
 					assert.equal(gate?.block, true);
 					assert.match(gate?.reason, /lacks compatible guarded task writes.*\/tasks/i);
 				}
-				await reviewAck(harness, await reviewChallenge(harness), "already-covered");
+				await reviewAck(harness, challenge, "already-covered");
 				assert.equal(taskReviewState(harness).active, command === "/plan save");
 				assert.equal(taskReviewState(harness).taskReview.outcome, command === "/plan save" ? "pending" : "already-covered");
 			});
@@ -692,6 +693,29 @@ describe("Plan Telos review lifecycle", () => {
 			await publishForReview(harness, 1);
 			assert.equal(approvals.length, 1);
 			assert.doesNotMatch(approvals[0], /Telos lacks.*guarded writes/i);
+		});
+	});
+
+	it("advances past an empty checklist and stops a model that keeps listing on exit", async () => {
+		await withHarness({ additionalTools: [TELOS_TOOL], confirm: async () => true, select: async () => "Create plan" }, async (harness) => {
+			await input(harness, "/plan");
+			await checkpointPlan(harness, "# Add verification tests\n", 0);
+			await publishForReview(harness, 1, "/plan exit");
+			const instructions = async () => (await harness.handlers.get("context")({ messages: [] }, harness.ctx)).messages[0].content[0].text;
+			const operation = { action: "list", scope: "all" };
+			assert.match(await instructions(), /Start with/);
+			const first = await reviewToolCall(harness, "first-list", operation);
+			await finishReviewToolTurn(harness, first, { rejected: false, tasks: [] });
+			assert.doesNotMatch(await instructions(), /Start with/);
+			assert.match(await instructions(), /checklist is empty/i);
+			const repeat = (id: string) => harness.handlers.get("tool_call")({ ...first, toolCallId: id }, harness.ctx);
+			assert.equal((await repeat("second-list"))?.block, true);
+			assert.doesNotMatch(await instructions(), /Start with|PLAN_TASK_REVIEW /);
+			assert.equal((await repeat("third-list"))?.block, true);
+			assert.equal(harness.getAbortCount(), 1);
+			await harness.handlers.get("agent_settled")({ type: "agent_settled", aborted: true }, harness.ctx);
+			assert.equal(taskReviewState(harness).taskReview.outcome, "pending");
+			assert.equal(taskReviewState(harness).active, true);
 		});
 	});
 
