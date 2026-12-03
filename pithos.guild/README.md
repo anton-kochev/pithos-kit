@@ -20,7 +20,7 @@ The blocking path requires Pi **1.0.0 or newer**, unchanged. Installing Guild al
 
 ### Background support in Pithos
 
-Guild has been verified with the Pithos runtime overlays for **Pi 1.5.0**, **1.5.2**, and **1.7.0**. To use 1.7.0, set `pi.version` to `"1.7.0"` in `.pithos` and rebuild the project image with a Pithos build that ships the [1.7.0 overlay](https://github.com/anton-kochev/pithos/tree/da5dc952bb80680647002d9f4311f82e75ca7ca7/scripts/pi-guild-runtime/versions/1.7.0). The image build checks the installed Pi files before applying the overlay. The launcher selects the patched Node runtime at startup; no manual activation is needed. An unsupported version or mismatched installation stays on stock Pi.
+Previous Guild releases have been verified with the Pithos runtime overlays for **Pi 1.5.0**, **1.5.2**, and **1.7.0**. These installed-runtime results predate the parent-controlled TDD changes in 0.16.0; native deployment qualification has not yet been rerun for those changes. To use 1.7.0, set `pi.version` to `"1.7.0"` in `.pithos` and rebuild the project image with a Pithos build that ships the [1.7.0 overlay](https://github.com/anton-kochev/pithos/tree/da5dc952bb80680647002d9f4311f82e75ca7ca7/scripts/pi-guild-runtime/versions/1.7.0). The image build checks the installed Pi files before applying the overlay. The launcher selects the patched Node runtime at startup; no manual activation is needed. An unsupported version or mismatched installation stays on stock Pi.
 
 Guild still checks the live capabilities and Plan state. By default, background admission requires a compatible inactive Plan extension; an intentionally Plan-free setup must explicitly assert `PITHOS_GUILD_PLAN_MODE=standalone`. These checks are not bypassed by Pithos startup. Existing blocking handovers remain available without the background capabilities.
 
@@ -31,7 +31,7 @@ The supported Pithos launcher can select the stock runtime instead when `~/.pi/a
 Install the current release:
 
 ```bash
-pi install npm:@pithos-kit/guild@0.15.0
+pi install npm:@pithos-kit/guild@0.16.0
 ```
 
 For local development from this repository:
@@ -52,7 +52,7 @@ pi -e ./pithos.guild
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/guild": "npm:0.15.0"
+    "@pithos-kit/guild": "npm:0.16.0"
 ```
 
 ## Roles and profiles
@@ -505,7 +505,7 @@ The packed Guild version must match the checkout running the probe. The host man
 
 Ordinary `npm test` runs the portable manifest and release-version checks. The installed-file mutation and packed-runtime integration tests are opt-in through `GUILD_DEPLOYED_TEST_ROOT` and `GUILD_DEPLOYED_TEST_PACKAGE`; their default skips are not evidence of deployment qualification. Require a successful exit from the explicit deployed command, including the separate idle and writer/new-request tests.
 
-The current release check passed on the launcher's **Node 24.22.2**: all **16 connected cases**, the separate idle-question case, and all **4 validation tests with deployment checks enabled** against a real **70-file npm package**. The default Guild suite reported **921 passed and 2 opt-in skips**, with those deployment checks run separately; typecheck, Plan **391**, Atlas **127** plus typecheck, and root **3** also passed. Local evidence is in `/tmp/guild-release-15-parent-*.log`; temporary logs are not published attestations.
+The pre-0.16.0 release check passed on the launcher's **Node 24.22.2**: all **16 connected cases**, the separate idle-question case, and all **4 validation tests with deployment checks enabled** against a real **70-file npm package**. The default Guild suite reported **921 passed and 2 opt-in skips**, with those deployment checks run separately; typecheck, Plan **391**, Atlas **127** plus typecheck, and root **3** also passed. Local evidence is in `/tmp/guild-release-15-parent-*.log`; temporary logs are not published attestations.
 
 The Pi 1.5.2 port passed the same opt-in checks on **Node 24.20.0** in a Pithos project image, against a packed Guild package: all **5 deployment tests** (16 connected cases, idle question, writer/new request, installed mutations) for both 1.5.2 and 1.5.0, with the default suite at **956 passed and 2 opt-in skips** and typecheck clean.
 

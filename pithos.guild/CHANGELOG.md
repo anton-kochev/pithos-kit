@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
 
 ### Breaking changes
 
@@ -19,4 +19,4 @@
 - Parent guidance requires independent comparison of actual phase-start and final files, including pre-existing dirty work, and reproduction of the named check at both boundaries. Phase reports no longer imply that the whole behavior is complete.
 - Phase authority belongs to the live parent scope. Notifications and stale identities cannot authorize progression; observable interruptions, Plan entry, and workspace/trust changes can revoke open phases. Invalidated background results can still be collected with their one-time usage attribution when observation ownership remains valid.
 
-Local TDD and ordinary handovers without required TDD are unchanged. The role roster is unchanged. Guild enforces phase ordering and identity, not test quality or filesystem confinement; the parent remains responsible for verification and reconciliation. Background delegation still requires qualified host capabilities.
+Local TDD and ordinary handovers without required TDD are unchanged. The role roster is unchanged. Guild enforces phase ordering and identity, not test quality or filesystem confinement; the parent remains responsible for verification and reconciliation. Background delegation still requires qualified host capabilities. The recorded installed-runtime qualification for the earlier releases has not been repeated for this TDD workflow.

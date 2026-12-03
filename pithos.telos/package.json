@@ -1,6 +1,6 @@
 {
   "name": "@pithos-kit/telos",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Telos: session-scoped task checklists with live progress for Pi.",
   "keywords": [
     "pi-package",
@@ -74,7 +74,8 @@
   "files": [
     "extensions",
     "src",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "test": "node --import tsx --test test/*.test.ts"

@@ -65,7 +65,7 @@
     },
     {
       "name": "@pithos-kit/atlas",
-      "version": "0.11.0",
+      "version": "0.11.1",
       "description": "Session names, catalog, diagnostics, configuration, and guarded Pi runtime patches for pithos-kit.",
       "pi": {
         "extensions": [
@@ -227,7 +227,7 @@
     },
     {
       "name": "@pithos-kit/guild",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "description": "Bounded software-development and writing Guild roles with technical discovery, delivery planning, content craft, architecture, review, comments, Conventional Commit, and TDD guidance.",
       "pi": {
         "extensions": [
@@ -409,7 +409,7 @@
     },
     {
       "name": "@pithos-kit/plan",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "description": "Session-owned read-only planning with durable checkpoints, explicit lifecycle commands, previews, and conflict-safe atomic publication for Pi.",
       "pi": {
         "extensions": [
@@ -522,7 +522,7 @@
     },
     {
       "name": "@pithos-kit/telos",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "description": "Telos: session-scoped task checklists with live progress for Pi.",
       "pi": {
         "extensions": [
@@ -597,7 +597,7 @@
     },
     {
       "name": "@pithos-kit/translate",
-      "version": "3.2.0",
+      "version": "3.3.0",
       "description": "Translate interactive input into English and assistant output into a chosen language for Pi.",
       "pi": {
         "extensions": [

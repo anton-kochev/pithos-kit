@@ -24,7 +24,7 @@ pi install -l ./pithos.plan
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/plan": "npm:0.6.1"
+    "@pithos-kit/plan": "npm:0.7.0"
 ```
 
 ## Command lifecycle
@@ -90,8 +90,9 @@ prompt discovery even when package resource filters are used.
 
 ### Translated previews
 
-With compatible versions of [Translate](../pithos.translate/README.md) and Plan,
-`/translate output-on` also applies to `/plan preview` and **Preview the plan**
+With Plan 0.7.0 and [Translate](../pithos.translate/README.md) 3.3.0 or
+compatible later versions, `/translate output-on` also applies to
+`/plan preview` and **Preview the plan**
 from `/plan save` and `/plan exit` in the interactive TUI. The original appears
 right away and stays scrollable. An animated **Translating plan…** indicator
 appears in the target row while the request runs. When the translation is ready,
@@ -216,9 +217,12 @@ dependency; when it is absent at publication and no review is already pending,
 ordinary save and exit behavior is unchanged.
 
 The review is semantic, not a task-per-step conversion. The agent must list all
-tasks (including completed and archived ones), assess existing coverage, and
-inspect individual tasks if useful. After the finalized full list and each
-successful task change, model context includes the complete validated task
+tasks (including completed and archived ones) once per review attempt, assess
+existing coverage, and inspect individual tasks if useful. An empty list is a
+valid snapshot. Repeating the full list after success fails the attempt; retry
+with `/plan save` or `/plan exit` rather than continuing to list. After the
+finalized full list and each successful task change, model context includes
+the complete validated task
 snapshot as untrusted JSON data alongside the exact plan. This exposes notes
 and dependencies without requiring an additional `show` for each task and does
 not change the ordinary Telos list display. The agent creates only missing
@@ -231,8 +235,9 @@ judgment is the main agent's, not a mechanical completeness check.
 
 During review, only Telos review tool calls are admitted, one operation per
 assistant response. Task mutations require Telos's compatible v1 guarded-write
-contract and a finalized full-list result. Telos checks the task snapshot in
-its mutation queue, and Plan rechecks the published digest and review ownership
+contract (introduced in Telos 0.7.0) and a finalized full-list result. Telos
+checks the task snapshot in its mutation queue, and Plan rechecks the published
+digest and review ownership
 at the guarded commit boundary. Telos is not available to the agent for ordinary
 drafting. Plan does not write Telos artifacts itself.
 

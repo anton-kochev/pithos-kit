@@ -153,7 +153,7 @@ async function start(t: TestContext, source: TelosSource = "package", options: {
 	agent.setActiveToolsByName(ORIGINAL_TOOLS);
 	assert.deepEqual(agent.getActiveToolNames(), ORIGINAL_TOOLS);
 
-	async function prompt(text: string, ...steps: FauxResponseStep[]) {
+	async function runPrompt(text: string, steps: FauxResponseStep[], expectAbort = false) {
 		const before = faux.state.callCount;
 		const beforeEntries = manager.getEntries().length;
 		faux.setResponses(steps.map((step): FauxResponseStep => typeof step !== "function" ? step : async (...args) => {
@@ -180,9 +180,17 @@ async function start(t: TestContext, source: TelosSource = "package", options: {
 		assert.equal(faux.state.callCount - before, steps.length, notifications.join("\n"));
 		assert.equal(faux.getPendingResponseCount(), 0);
 		assert.equal(agent.isIdle, true);
-		assert.deepEqual(manager.getEntries().slice(beforeEntries).filter((entry) => entry.type === "message" && entry.message.role === "assistant" &&
-			(entry.message.stopReason === "error" || entry.message.stopReason === "aborted")), []);
+		const interrupted = manager.getEntries().slice(beforeEntries).filter((entry) => entry.type === "message" && entry.message.role === "assistant" &&
+			(entry.message.stopReason === "error" || entry.message.stopReason === "aborted"));
+		if (expectAbort) {
+			assert.equal(interrupted.length, 1, "Expected only the deliberate review abort");
+			const entry = interrupted[0];
+			assert.ok(entry.type === "message" && entry.message.role === "assistant");
+			assert.match(entry.message.errorMessage ?? "", /\baborted\b/i);
+		} else assert.deepEqual(interrupted, []);
 	}
+	const prompt = (text: string, ...steps: FauxResponseStep[]) => runPrompt(text, steps);
+	const promptAborted = (text: string, ...steps: FauxResponseStep[]) => runPrompt(text, steps, true);
 
 	// Materialize a real physical session before creating owner-bound task artifacts.
 	await prompt("Open a disposable test session.", fauxAssistantMessage("Ready."));
@@ -203,16 +211,20 @@ async function start(t: TestContext, source: TelosSource = "package", options: {
 		assert.ok(owner.observed, "the checklist should belong to an observed physical session");
 		return load.artifact.tasks;
 	}
-	function toolResult(context: TranscriptContext, id: string, name: string, isError = false) {
+	function persistedToolResult(id: string, name: string, isError = false) {
 		const entry = entries().findLast((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolCallId === id);
 		assert.ok(entry?.type === "message" && entry.message.role === "toolResult", `Missing persisted result for ${id}`);
 		assert.equal(entry.message.toolName, name);
 		assert.equal(entry.message.isError, isError, JSON.stringify(entry.message.content));
+		return entry.message;
+	}
+	function toolResult(context: TranscriptContext, id: string, name: string, isError = false) {
+		const result = persistedToolResult(id, name, isError);
 		const visible = context.messages.findLast((message) => message.role === "toolResult" && message.toolCallId === id);
 		assert.ok(visible?.role === "toolResult", `Missing provider-visible result for ${id}`);
 		assert.equal(visible.isError, isError);
-		assert.deepEqual(visible.content, entry.message.content);
-		return entry.message;
+		assert.deepEqual(visible.content, result.content);
+		return result;
 	}
 	function telosResult(context: TranscriptContext, id: string) {
 		const details = toolResult(context, id, "telos_tasks").details as { rejected?: boolean; tasks?: Task[]; task?: Task };
@@ -246,7 +258,7 @@ async function start(t: TestContext, source: TelosSource = "package", options: {
 		return { file, receipt };
 	}
 	function review(context: TranscriptContext, content: string, revision: number, options: {
-		expectedTasks?: readonly Task[] | null; hasCheckpoint?: boolean; failed?: boolean;
+		expectedTasks?: readonly Task[] | null; hasCheckpoint?: boolean;
 	} = {}) {
 		const { receipt } = published(content, revision, "pending", true, options.hasCheckpoint);
 		// Plan retains its identifiable read/internal tool loadout during review, but does not expose
@@ -265,9 +277,8 @@ async function start(t: TestContext, source: TelosSource = "package", options: {
 		const challenge = /^PLAN_TASK_REVIEW ([a-f0-9-]{36}) already-covered$/mu.exec(header.text)?.[1];
 		assert.ok(challenge);
 		assert.ok(header.text.includes(`PLAN_TASK_REVIEW ${challenge} updated`));
-		if (options.failed) assert.match(header.text, /This review attempt failed/);
 		if (options.expectedTasks === null) {
-			assert.equal(projection.content.length, 3, "No task snapshot before a finalized full list or after failure");
+			assert.equal(projection.content.length, 3, "No task snapshot before a finalized full list");
 		} else if (options.expectedTasks !== undefined) {
 			// Check the model-visible user projection, not the persisted toolResult.details
 			// (providers receive the text content of tool results, not those details).
@@ -290,7 +301,7 @@ async function start(t: TestContext, source: TelosSource = "package", options: {
 		assert.equal(state().checkpointRevision, revision);
 		assert.equal(state().checkpointDigest, digest(content));
 	}
-	return { agent, manager, entries, prompt, tasks, taskFile, state, toolResult, telosResult, assertList, published, review, checkpoint, approvals, notifications, errors };
+	return { agent, manager, entries, prompt, promptAborted, tasks, taskFile, state, persistedToolResult, toolResult, telosResult, assertList, published, review, checkpoint, approvals, notifications, errors };
 }
 
 it("reviews actual Telos writes after save, skips unchanged bytes, and exits only after reviewing the changed publication", { timeout: 30_000 }, async (t) => {
@@ -404,7 +415,7 @@ it("keeps a published exit and task progress pending when a real manual change i
 	let challenge: string;
 	let manualChecklist: ReturnType<typeof fileSnapshot>;
 	let covered: Task[];
-	await h.prompt("/plan exit",
+	await h.promptAborted("/plan exit",
 		call("publish-exit", "create_plan", { revision: 1 }),
 		(context) => {
 			challenge = h.review(context, PLAN_CONTENT, 1);
@@ -429,15 +440,11 @@ it("keeps a published exit and task progress pending when a real manual change i
 			manualChecklist = fileSnapshot(h.taskFile);
 			return call("stale-add", "telos_tasks", { action: "create", title: covered[1].title, dependencies: [unfinished.id] });
 		},
-		(context) => {
-			const rejected = h.toolResult(context, "stale-add", "telos_tasks", true);
-			assert.match(JSON.stringify(rejected.content), /task review attempt cannot continue; retry the published plan review explicitly/i);
-			assert.deepEqual(fileSnapshot(h.taskFile), manualChecklist);
-			assert.equal(h.review(context, PLAN_CONTENT, 1, { expectedTasks: null, failed: true }), challenge);
-			// Even a correctly spelled acknowledgement cannot settle a failed attempt.
-			return fauxAssistantMessage(`Reviewed the checklist.\nPLAN_TASK_REVIEW ${challenge} updated`);
-		},
+		// The manual mutation has already invalidated the attempt. The prompt
+		// must settle after blocking this write, without another model request.
 	);
+	const rejected = h.persistedToolResult("stale-add", "telos_tasks", true);
+	assert.deepEqual(rejected.content, [{ type: "text", text: "Operation aborted" }]);
 	const failed = h.published(PLAN_CONTENT, 1, "pending");
 	assert.deepEqual(h.agent.getActiveToolNames().sort(), [...PLAN_TOOLS].sort());
 	assert.deepEqual(fileSnapshot(h.taskFile), manualChecklist!);

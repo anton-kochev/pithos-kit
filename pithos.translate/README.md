@@ -21,7 +21,7 @@ pi install -l ./pithos.translate
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/translate": "npm:3.2.0"
+    "@pithos-kit/translate": "npm:3.3.0"
 ```
 
 ## Commands
@@ -183,13 +183,13 @@ Historical successful output translations on the active branch continue renderin
 
 ### Clio inbox review
 
-When both extensions support this integration, `/translate output-on` also enables translation for `/clio review` in the TUI. Translate uses the same scoped language, exact model and timeout. It makes at most one request per item shown, for the explanation, action labels and visible doc excerpt—not the whole file or inbox. It uses surrounding Markdown only in Pi to mask code and links across preview boundaries. The configured provider receives the protected text, and its pricing and privacy terms apply.
+With Clio 0.10.0 or a compatible later version, `/translate output-on` also enables translation for `/clio review` in the TUI. Translate uses the same scoped language, exact model and timeout. It makes at most one request per item shown, for the explanation, action labels and visible doc excerpt—not the whole file or inbox. It uses surrounding Markdown only in Pi to mask code and links across preview boundaries. The configured provider receives the protected text, and its pricing and privacy terms apply.
 
 Clio displays the translation alongside its original preview and always commits the original proposal. Unlike automatic assistant translations, review translations are never stored in the session transcript or sent to the main coding model. Output off, missing configuration or a failed translation leaves the original review available.
 
 ### Plan previews
 
-When both extensions support the integration, [Plan](../pithos.plan/README.md) follows `/translate output-on` in the TUI for `/plan preview` and **Preview the plan** from `/plan save` or `/plan exit`. Translate uses the same scoped language, exact model, and timeout. Each open can send the full checkpoint in one request after [Markdown protection](#faithful-markdown-protection). This does not redact sensitive prose; the configured provider's privacy terms, pricing, and limits apply.
+[Plan](../pithos.plan/README.md) 0.7.0 and compatible later versions follow `/translate output-on` in the TUI for `/plan preview` and **Preview the plan** from `/plan save` or `/plan exit`. Translate uses the same scoped language, exact model, and timeout. Each open can send the full checkpoint in one request after [Markdown protection](#faithful-markdown-protection). This does not redact sensitive prose; the configured provider's privacy terms, pricing, and limits apply.
 
 Plan shows the original while the request runs, then displays a labeled reading copy with the original below it. Closing the preview cancels a pending request. If translation is off, unavailable, or fails, the original stays visible. Plan never stores the reading copy in the session or uses it for approval or publication. RPC previews stay original-only.
 
