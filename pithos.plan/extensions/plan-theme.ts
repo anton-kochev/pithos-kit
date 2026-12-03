@@ -346,7 +346,13 @@ export default function planTheme(pi: ExtensionAPI, dependencies: PlanThemeDepen
 			}
 			return;
 		}
-		if (!planRestrictionsHeld() || request.kind !== "guard" || typeof request.reply !== "function") return;
+		if (!planRestrictionsHeld() || typeof request.reply !== "function") return;
+		if (request.kind === "result-evidence") {
+			const receive = review?.attempt.captureResultEvidence(request);
+			if (receive) request.reply((details: unknown) => { if (activeTaskReview === review) receive(details); });
+			return;
+		}
+		if (request.kind !== "guard") return;
 		const authorize = review?.attempt.captureAuthorization();
 		request.reply({ version: 1, authorize: (operation: unknown) =>
 			activeTaskReview === review ? authorize?.(operation) : undefined,

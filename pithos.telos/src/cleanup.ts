@@ -51,13 +51,13 @@ async function inspect(filePath: string, cwd: string, current: TaskSession): Pro
 	await assertSafePath(filePath);
 	const before = await lstat(filePath);
 	if (!before.isFile() || before.isSymbolicLink()) return;
-	const text = await readFile(filePath, "utf8");
-	const {owner} = parseOwnedArtifact(text, filePath, cwd);
+	const bytes = await readFile(filePath);
+	const {owner} = parseOwnedArtifact(bytes, filePath, cwd);
 	if (owner.sessionId === current.sessionId || owner.sessionFile === current.sessionFile || !owner.observed) return;
 	const after = await lstat(filePath);
 	if (!sameIdentity(before, after) || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return;
 	if (!await sessionAbsent(owner)) return;
-	return {cwd, owner, hash: contentHash(text), identity: identity(after), size: after.size, mtimeMs: after.mtimeMs, ctimeMs: after.ctimeMs};
+	return {cwd, owner, hash: contentHash(bytes), identity: identity(after), size: after.size, mtimeMs: after.mtimeMs, ctimeMs: after.ctimeMs};
 }
 function captureCurrent(cwd: string, current: TaskSession): TaskSession {
 	const owner = snapshotSession(current);
@@ -71,7 +71,7 @@ export async function discoverCleanupCandidates(cwd: string, current: TaskSessio
 	let root: string;
 	try { root = await validRoot(canonical); } catch { return []; }
 	for (const name of await readdir(root)) {
-		if (!/^[a-f0-9]{64}\.md$/.test(name)) continue;
+		if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
 		const filePath = join(root, name);
 		try {
 			const binding = await withFileMutationQueue(filePath, () => inspect(filePath, canonical, active));

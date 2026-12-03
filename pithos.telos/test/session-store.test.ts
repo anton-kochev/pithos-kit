@@ -39,19 +39,31 @@ it("persists complete owner-bound artifacts, isolates new IDs, and leaves legacy
  await writeFile(sessionFile, JSON.stringify({type: "session", id, cwd}) + "\n");
  const owner = capture(cwd, id, sessionFile);
  assert.equal(owner.ephemeral, false);
- assert.match(owner.filePath!, /[a-f0-9]{64}\.md$/);
- await mkdir(join(cwd, ".pi"));
+ assert.match(owner.filePath!, /[a-f0-9]{64}\.json$/);
+ await mkdir(dirname(owner.filePath!), {recursive: true});
  const legacy = join(cwd, ".pi", "telos-tasks.md");
- await writeFile(legacy, "legacy untouched");
- await Promise.all(Array.from({length: 8}, (_, i) => runSessionOperation(owner, {action: "create", title: `disk ${i}`})));
+ const legacySession = owner.filePath!.replace(/\.json$/, ".md");
+ const legacyBytes = "---\ntelos_version: 1\ntasks: []\n---\n\n# Tasks\n";
+ await writeFile(legacy, legacyBytes);
+ await writeFile(legacySession, legacyBytes);
+ assert.equal((await loadSessionTasks(owner)).existed, false);
+ await assert.rejects(() => stat(owner.filePath!), {code: "ENOENT"});
+ await Promise.all(Array.from({length: 8}, (_, i) => runSessionOperation(owner, {action: "create", title: `disk ${i}`, notes: "café\nSecond line"})));
  const text = await readFile(owner.filePath!, "utf8");
- assert.match(text, /telos_owner:/);
+ const stored = JSON.parse(text);
+ assert.equal(stored.telos_version, 2);
+ assert.equal(stored.telos_owner.sessionId, id);
+ assert.equal(stored.telos_owner.cwd, owner.cwd);
+ assert.equal(stored.telos_owner.sessionFile, owner.sessionFile);
+ assert.equal(stored.tasks.length, 8);
+ assert.ok(stored.tasks.every((task: any) => task.notes === "café\nSecond line" && Array.isArray(task.comments) && task.comments.length === 0));
  const reload = await import("../src/session-store.ts?reload-disk");
  assert.equal((await reload.loadSessionTasks(owner)).artifact.tasks.length, 8);
  assert.equal((await loadSessionTasks(capture(cwd, "fork", sessionFile))).artifact.tasks.length, 0);
  await assert.rejects(() => loadSessionTasks({...owner, sessionId: "spoof"}), /owner/);
  await assert.rejects(() => loadSessionTasks({...owner, sessionFile: join(cwd, "other.jsonl")}), /owner/);
- assert.equal(await readFile(legacy, "utf8"), "legacy untouched");
+ assert.equal(await readFile(legacy, "utf8"), legacyBytes);
+ assert.equal(await readFile(legacySession, "utf8"), legacyBytes);
  } finally { await rm(cwd, {recursive: true, force: true}); }
 });
 
@@ -70,6 +82,45 @@ it("loads persisted tasks after a process restart without process-local memory",
  const loaded = JSON.parse(stdout);
  assert.equal(loaded.existed, true);
  assert.equal(loaded.artifact.tasks[0].title, "survives restart");
+ } finally { await rm(cwd, {recursive: true, force: true}); }
+});
+
+it("serializes competing comments for the last slot and preserves a full thread during other writes", async () => {
+ const cwd = await realpath(await mkdtemp(join(tmpdir(), "telos-comments-")));
+ try {
+ for (const saved of [false, true]) {
+ const sessionId = saved ? "disk-history" : "memory-history";
+ const sessionFile = saved ? join(cwd, "history.jsonl") : undefined;
+ if (sessionFile) await writeFile(sessionFile, JSON.stringify({type: "session", id: sessionId, cwd}) + "\n");
+ const owner = capture(cwd, sessionId, sessionFile);
+ const created = await runSessionOperation(owner, {action: "create", title: "Track verification"});
+ const id = created.task!.id;
+ const comment = (text: string) => runSessionOperation(owner, {action: "comment", id, text, author: "user"});
+ for (let i = 0; i < 99; i++) await comment(`Comment ${i}`);
+ const prior = (await loadSessionTasks(owner)).artifact.tasks[0].comments;
+ assert.equal(prior.length, 99);
+ const outcomes = await Promise.allSettled([comment("Candidate A"), comment("Candidate B")]);
+ assert.equal(outcomes.filter((outcome) => outcome.status === "fulfilled").length, 1);
+ const rejected = outcomes.find((outcome) => outcome.status === "rejected");
+ assert.ok(rejected && rejected.status === "rejected");
+ assert.match(String(rejected.reason), /100 comments/);
+ const full = (await loadSessionTasks(owner)).artifact.tasks[0].comments;
+ assert.equal(full.length, 100);
+ assert.deepEqual(full.slice(0, 99), prior);
+ assert.ok(["Candidate A", "Candidate B"].includes(full[99].text));
+ const snapshot = async () => owner.filePath ? readFile(owner.filePath, "utf8") : (await loadSessionTasks(owner)).artifact;
+ const fullState = await snapshot();
+ await assert.rejects(() => comment("Too late"), /100 comments/);
+ assert.deepEqual(await snapshot(), fullState);
+ await runSessionOperation(owner, {action: "update", id, notes: "Editable notes"});
+ await runSessionOperation(owner, {action: "complete", id});
+ await runSessionOperation(owner, {action: "archive", id});
+ const reload = await import("../src/session-store.ts?reload-history");
+ const loaded = (await reload.loadSessionTasks(owner)).artifact.tasks[0];
+ assert.equal(loaded.status, "archived");
+ assert.equal(loaded.notes, "Editable notes");
+ assert.deepEqual(loaded.comments, full);
+ }
  } finally { await rm(cwd, {recursive: true, force: true}); }
 });
 
@@ -216,7 +267,7 @@ it("does not commit a guarded memory mutation revoked or aborted during operatio
  }};
  const permit = requestPlanReviewPermit(bus, "update-memory", owner, operation, controller.signal);
  assert(permit);
- await assert.rejects(() => runSessionOperation(owner, operation, permit), /Plan review/i);
+ await assert.rejects(() => runSessionOperation(owner, operation, {permit}), /Plan review/i);
  assert.deepEqual((await loadSessionTasks(owner)).artifact, before.artifact);
  }
  assert.deepEqual(await readdir(root), []);

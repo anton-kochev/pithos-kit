@@ -1,14 +1,14 @@
 import { lstat, readFile, realpath } from "node:fs/promises";
-import { parse, stringify } from "yaml";
 import { realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import {
-	type ArtifactLoad, isMutatingOperation, assertSafePath, parseArtifactText, serializeArtifact, atomicWriteText,
+	type ArtifactLoad, isMutatingOperation, assertSafePath, atomicWriteText,
 } from "./artifact.ts";
 import {
-	applyTaskOperation, createEmptyArtifact, validateArtifact,
+	applyTaskOperation, assertTaskHistoryPreserved, createEmptyArtifact, validateArtifact,
 	type TaskArtifact, type TaskOperation, type TaskOperationResult,
 } from "./tasks.ts";
 import { assertReviewOperation, assertReviewSnapshot, PlanReviewError, type PlanReviewPermit } from "./plan-review.ts";
@@ -21,7 +21,7 @@ export type TaskSession = Readonly<{
 	sessionFile?: string;
 }>;
 export const EPHEMERAL_NOTICE = "Tasks for this unsaved session are memory-only and will not survive process exit.";
-const memoryKey = Symbol.for("pithos.telos.session-memory.v1");
+const memoryKey = Symbol.for("pithos.telos.session-memory.v2");
 const shared = globalThis as typeof globalThis & {[memoryKey]?: Map<string, TaskArtifact>};
 const memory = shared[memoryKey] ??= new Map<string, TaskArtifact>();
 const lifecycleKey = Symbol.for("pithos.telos.session-lifecycle.v1");
@@ -43,7 +43,7 @@ function assertLive(owner: TaskSession): void {
 
 export function canonicalCwd(cwd: string): string { return realpathSync(resolve(cwd)); }
 export function sessionArtifactPath(cwd: string, id: string): string {
-	return join(cwd, ".pi", "telos", "sessions", createHash("sha256").update(id).digest("hex") + ".md");
+	return join(cwd, ".pi", "telos", "sessions", createHash("sha256").update(id).digest("hex") + ".json");
 }
 function sessionLocator(cwd: string, file: string): string {
 	const absolute = resolve(cwd, file);
@@ -100,12 +100,19 @@ export async function loadSessionTasks(session: TaskSession): Promise<ArtifactLo
 	const artifact = memory.get(key(owner));
 	return {artifact: artifact ? validateArtifact(artifact) : createEmptyArtifact(), existed: artifact !== undefined};
 }
-export async function runSessionOperation(session: TaskSession, operation: TaskOperation, permit?: PlanReviewPermit): Promise<TaskOperationResult> {
-	permit?.assertCurrent();
+type SessionOperationOptions = {permit?: PlanReviewPermit; assertCurrent?: () => void};
+
+export async function runSessionOperation(session: TaskSession, operation: TaskOperation, options: SessionOperationOptions = {}): Promise<TaskOperationResult> {
+	const {permit} = options;
+	const assertCurrent = () => {
+		permit?.assertCurrent();
+		options.assertCurrent?.();
+	};
+	assertCurrent();
 	const owner = snapshotSession(session);
 	assertLive(owner);
 	const pending = withFileMutationQueue(owner.filePath ?? key(owner), async () => {
-		permit?.assertCurrent();
+		assertCurrent();
 		const before = await loadSessionTasks(owner);
 		if (permit) {
 			assertReviewSnapshot(permit, before.artifact.tasks);
@@ -113,22 +120,24 @@ export async function runSessionOperation(session: TaskSession, operation: TaskO
 		}
 		const result = applyTaskOperation(before.artifact, operation);
 		if (!result.rejected && isMutatingOperation(operation)) {
+			assertTaskHistoryPreserved(before.artifact, result.artifact, operation);
 			if (owner.ephemeral) {
 				const artifact = validateArtifact(result.artifact);
-				permit?.assertCurrent();
+				assertCurrent();
 				// Keep the existing owner generation fence at the memory commit boundary.
 				assertLive(owner);
 				memory.set(key(owner), artifact);
 			} else {
 				const previous = await readOwnedArtifact(owner);
 				if (permit) assertReviewSnapshot(permit, previous.load.artifact.tasks);
-				const observed = await observeSessionFile(owner) ?? (previous.owner?.sessionFile === owner.sessionFile ? previous.owner.observed : undefined);
+				if (!isDeepStrictEqual(previous.load.artifact, before.artifact)) throw new Error("Task checklist changed while saving; retry the operation");
+				const observed = await observeSessionFile(owner) ?? (previous.owner?.sessionFile === owner.sessionFile ? previous.owner?.observed : undefined);
 				if (previous.owner && previous.owner.sessionFile !== owner.sessionFile && !observed) throw new Error("Artifact owner mismatch: unverified session location");
 				const metadata: OwnerMetadata = {
 					version: 1, cwd: owner.cwd, sessionId: owner.sessionId, sessionFile: owner.sessionFile!,
 					...(observed ? {observed} : {}),
 				};
-				await atomicWriteText(owner.filePath!, serializeOwnedArtifact(result.artifact, metadata), permit?.assertCurrent);
+				await atomicWriteText(owner.filePath!, serializeOwnedArtifact(result.artifact, metadata), assertCurrent);
 			}
 		}
 		return result;
@@ -138,7 +147,7 @@ export async function runSessionOperation(session: TaskSession, operation: TaskO
 		return await pending;
 	} catch (error) {
 		if (error instanceof PlanReviewError) throw error;
-		// Validation and YAML errors can embed task content. Do not echo them through a rejected review.
+		// Validation errors can include private task data. Do not echo them through a rejected review.
 		throw new PlanReviewError("could not validate or commit task mutation");
 	}
 }
@@ -153,45 +162,54 @@ export type OwnerMetadata = {
 };
 export function identity(info: FileIdentity): FileIdentity { return {dev: info.dev, ino: info.ino}; }
 export function sameIdentity(a: FileIdentity, b: FileIdentity): boolean { return a.dev === b.dev && a.ino === b.ino; }
-export function contentHash(text: string): string { return createHash("sha256").update(text).digest("hex"); }
+export function contentHash(text: string | Uint8Array): string { return createHash("sha256").update(text).digest("hex"); }
 function validIdentity(value: unknown): value is FileIdentity {
 	if (typeof value !== "object" || value === null) return false;
 	const item = value as FileIdentity;
 	return Number.isSafeInteger(item.dev) && item.dev >= 0 && Number.isSafeInteger(item.ino) && item.ino > 0;
 }
-export function parseOwnedArtifact(text: string, filePath: string, cwd: string): {load: ArtifactLoad; owner: OwnerMetadata} {
-	const load = {artifact: parseArtifactText(text), existed: true};
-	const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)!;
-	const owner = parse(match[1])?.telos_owner as OwnerMetadata;
+export function parseOwnedArtifact(source: string | Uint8Array, filePath: string, cwd: string): {load: ArtifactLoad; owner: OwnerMetadata} {
+	let raw: unknown;
+	try {
+		// A replacement-character decode would silently repair corrupt comment
+		// bytes on the next write. Validate the original UTF-8 instead.
+		const text = typeof source === "string" ? source : new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(source);
+		raw = JSON.parse(text);
+	} catch { throw new Error("Invalid Telos JSON artifact"); }
+	const load = {artifact: validateArtifact(raw), existed: true};
+	const owner = (raw as {telos_owner?: OwnerMetadata}).telos_owner;
 	if (!owner || owner.version !== 1 || owner.cwd !== cwd || typeof owner.sessionId !== "string" || !owner.sessionId ||
 		typeof owner.sessionFile !== "string" || !isAbsolute(owner.sessionFile) || resolve(owner.sessionFile) !== owner.sessionFile ||
 		sessionArtifactPath(cwd, owner.sessionId) !== filePath || owner.sessionFile === filePath) {
 		throw new Error("Invalid artifact owner metadata");
 	}
-	if (owner.observed) {
-		if (!validIdentity(owner.observed.file) || !validIdentity(owner.observed.parent) || !/^[a-f0-9]{64}$/.test(owner.observed.headerHash)) {
+	if (owner.observed !== undefined) {
+		if (!owner.observed || !validIdentity(owner.observed.file) || !validIdentity(owner.observed.parent) ||
+			typeof owner.observed.header !== "string" || typeof owner.observed.headerHash !== "string" || !/^[a-f0-9]{64}$/.test(owner.observed.headerHash)) {
 			throw new Error("Invalid observed owner identity");
 		}
-		const header = JSON.parse(owner.observed.header);
-		if (contentHash(owner.observed.header) !== owner.observed.headerHash || header.type !== "session" || header.id !== owner.sessionId || header.cwd !== owner.cwd) {
+		let header;
+		try { header = JSON.parse(owner.observed.header); }
+		catch { throw new Error("Invalid observed owner header"); }
+		if (contentHash(owner.observed.header) !== owner.observed.headerHash || header?.type !== "session" || header.id !== owner.sessionId || header.cwd !== owner.cwd) {
 			throw new Error("Invalid observed owner header");
 		}
 	}
 	return {load, owner};
 }
 function serializeOwnedArtifact(artifact: TaskArtifact, owner: OwnerMetadata): string {
-	return serializeArtifact(artifact).replace(/^---\n/, `---\n${stringify({telos_owner: owner}, {lineWidth: 0})}`);
+	return JSON.stringify({ ...validateArtifact(artifact), telos_owner: owner }, null, 2) + "\n";
 }
 export async function readOwnedArtifact(owner: TaskSession): Promise<{load: ArtifactLoad; owner?: OwnerMetadata}> {
 	await assertSafePath(owner.filePath!);
-	let text: string;
+	let bytes: Buffer;
 	try {
-		text = await readFile(owner.filePath!, "utf8");
+		bytes = await readFile(owner.filePath!);
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		return {load: {artifact: createEmptyArtifact(), existed: false}};
 	}
-	const parsed = parseOwnedArtifact(text, owner.filePath!, owner.cwd);
+	const parsed = parseOwnedArtifact(bytes, owner.filePath!, owner.cwd);
 	if (parsed.owner.sessionId !== owner.sessionId || (parsed.owner.sessionFile !== owner.sessionFile && !await observeSessionFile(owner))) throw new Error("Artifact owner mismatch");
 	return parsed;
 }

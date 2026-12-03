@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { TaskSession } from "./session-store.ts";
-import { validateArtifact, type Task, type TaskOperation } from "./tasks.ts";
+import { TELOS_ARTIFACT_VERSION, validateArtifact, type Task, type TaskOperation, type TaskOperationResult } from "./tasks.ts";
 
 const PLAN_REVIEW_CHANNEL = "pithos.telos.plan-review";
 type ReviewBus = ExtensionAPI["events"];
@@ -80,12 +80,37 @@ export function requestPlanReviewPermit(events: ReviewBus | undefined, toolCallI
 		const { version, expectedTasks, isCurrent } = permit;
 		if (version !== 1 || typeof isCurrent !== "function") throw new Error();
 		// Copy the validated list now; later changes to the provider's snapshot must not alter the queued precondition.
-		const snapshot = validateArtifact({ telos_version: 1, tasks: expectedTasks }).tasks;
+		const snapshot = validateArtifact({telos_version: TELOS_ARTIFACT_VERSION, tasks: expectedTasks}).tasks;
 		const checkCurrent = isCurrent.bind(permit);
 		return { expectedTasks: snapshot, assertCurrent: () => assertCurrent(checkCurrent, signal) };
 	} catch {
 		throw new PlanReviewError("invalid task mutation permit");
 	}
+}
+
+// Pi may serialize tool-result details to a provider. Deliver full history
+// only off the bus to the local reviewer of this exact operation result. A
+// missing or ambiguous recipient never turns an already committed write into
+// a tool error; Plan will reject an attempt lacking the required evidence.
+export function offerPlanReviewResult(events: ReviewBus | undefined, toolCallId: string, session: TaskSession, operation: TaskOperation, result: TaskOperationResult, permit?: PlanReviewPermit): void {
+	if (!events || result.rejected || !(permit || operation.action === "show" || (operation.action === "list" && operation.scope === "all"))) return;
+	let accepting = true;
+	let recipient: unknown;
+	let replies = 0;
+	try {
+		events.emit(PLAN_REVIEW_CHANNEL, {
+			version: 1, kind: "result-evidence", toolCallId, sessionId: session.sessionId, cwd: session.cwd,
+			reply(value: unknown) {
+				if (accepting && ++replies === 1) recipient = value;
+				ignoreAsyncRejection(value);
+			},
+		});
+		accepting = false;
+		if (replies === 1 && typeof recipient === "function") {
+			ignoreAsyncRejection(recipient(structuredClone({rejected: false, ...(result.tasks ? {tasks: result.tasks} : {task: result.task})})));
+		}
+	} catch { /* The evidence is optional for ordinary execution, not for Plan review. */ }
+	finally { accepting = false; }
 }
 
 function assertCurrent(check: () => unknown, signal?: AbortSignal): void {

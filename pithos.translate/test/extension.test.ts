@@ -141,6 +141,164 @@ function displayTranslator(harness: ReturnType<typeof createHarness>): DisplayTr
   return providers.length === 1 && providers[0]?.version === 1 ? providers[0].translate : undefined;
 }
 
+type InputTranslator = (text: string, signal: AbortSignal) => Promise<{ ok: true; text: string } | { ok: false; kind: string }>;
+function inputTranslator(harness: ReturnType<typeof createHarness>): InputTranslator | undefined {
+  const replies: Array<{version: number; translate: InputTranslator}> = [];
+  harness.events.emit("pithos.translate.input", {version: 1, reply: (provider: (typeof replies)[number]) => replies.push(provider)});
+  assert.ok(replies.length <= 1, "one synchronous input provider at most");
+  return replies[0]?.version === 1 ? replies[0].translate : undefined;
+}
+
+it("offers standalone input translation only when input is on, without expanding directives or delivering a chat prompt", async () => {
+  let stored: TranslateConfig = {...inputConfig("off"), ...outputConfig()};
+  const requests: string[] = [];
+  const harness = createHarness([], {
+    createStore: () => ({scope: "temporary", load: async () => stored, save: async (next: TranslateConfig) => {stored = next;}}) as never,
+  }, undefined, [{name: "review", source: "prompt"}]);
+  harness.context.modelRegistry = {
+    find: (provider: string, model: string) => {assert.deepEqual([provider, model], ["provider", "input-model"]); return {};},
+    getApiKeyAndHeaders: async () => ({ok: true}),
+    complete: async (_model: unknown, ctx: {systemPrompt: string; messages: Array<{content: Array<{text: string}>}>}) => {
+      assert.match(ctx.systemPrompt, /Target language \(JSON string\): "English"/);
+      const source = ctx.messages[0]!.content[0]!.text;
+      requests.push(source);
+      assert.match(harness.statuses.at(-1)?.text ?? "", /Translating.*English.*provider\/input-model/);
+      return assistant(source.replace("Перевірено", "Verified"));
+    },
+  };
+  assert.equal(inputTranslator(harness), undefined);
+  await emit(harness, "session_start");
+  assert.equal(inputTranslator(harness), undefined, "output mode alone is not input consent");
+  await harness.commands.get("translate")!.handler("input-on", harness.context);
+  const translate = inputTranslator(harness);
+  assert.ok(translate);
+  assert.equal(requests.length, 0, "discovery never requests a model");
+  const raw = "/review   Перевірено `privateCode()`\nhttps://private.example/ 😀";
+  const result = await translate(raw, new AbortController().signal);
+  assert.deepEqual(result, {ok: true, text: raw.replace("Перевірено", "Verified")});
+  assert.equal(requests.length, 1);
+  assert.match(requests[0]!, /^\/review   Перевірено/);
+  assert.doesNotMatch(requests[0]!, /privateCode|private\.example/);
+  assert.deepEqual(harness.editorTexts, []);
+  assert.deepEqual(harness.entries, []);
+  assert.equal(harness.statuses.at(-1)?.text, undefined);
+  await harness.commands.get("translate")!.handler("output-off", harness.context);
+  assert.ok(inputTranslator(harness));
+  await harness.commands.get("translate")!.handler("input-off", harness.context);
+  assert.equal(inputTranslator(harness), undefined);
+  assert.deepEqual(await translate(raw, new AbortController().signal), {ok: false, kind: "cancelled"}, "a retained provider cannot use stale input-on permission");
+  assert.equal(requests.length, 1);
+});
+
+it("uses the configured English check for standalone text and returns the exact original only on approved skip", async () => {
+  const raw = "  Literal /review with `privateCode` and emoji 😀\nSecond line  ";
+  let probability = 0.99;
+  const classified: string[] = [];
+  const translations: string[] = [];
+  const logs: CapturedLog[] = [];
+  const current: TranslateConfig = {input: {mode: "on", model: "p/translator", englishCheck: {model: "p/classifier"}}};
+  const harness = createHarness([], {
+    createStore: () => ({scope: "project", load: async () => current}) as never,
+    translateInput: async (source) => {translations.push(source); return {ok: true, markdown: "Faithfully translated text", usage};},
+    logger: capturingLogger(logs),
+  });
+  harness.context.modelRegistry = {
+    findOfType: (...args: unknown[]) => {assert.deepEqual(args, ["classifier", "p", "classifier"]); return {};},
+    classify: async (_model: unknown, context: {state: {source: string}}) => {
+      assert.match(harness.statuses.at(-1)?.text ?? "", /Checking.*p\/classifier/);
+      classified.push(context.state.source);
+      return {stopReason: "stop", answers: {english: {type: "bool", probability}}};
+    },
+  };
+  await emit(harness, "session_start");
+  const translate = inputTranslator(harness)!;
+  const signal = new AbortController().signal;
+  assert.deepEqual(await translate(raw, signal), {ok: true, text: raw});
+  assert.deepEqual(translations, []);
+  probability = 0.5;
+  assert.deepEqual(await translate(raw, signal), {ok: true, text: "Faithfully translated text"});
+  assert.deepEqual(translations, [raw]);
+  assert.equal(classified.length, 2);
+  assert.doesNotMatch(classified.join("\n"), /privateCode/);
+  assert.deepEqual(harness.editorTexts, []);
+  assert.deepEqual(harness.entries, []);
+  assert.doesNotMatch(JSON.stringify(logs), /Literal|privateCode|Faithfully translated text/);
+  assert.equal(harness.statuses.at(-1)?.text, undefined);
+});
+
+it("returns a source-free failure for enabled standalone translation instead of falling back to original text", async () => {
+  const raw = "PRIVATE_COMMENT_TEXT";
+  const logs: CapturedLog[] = [];
+  let mode = "throw";
+  const harness = createHarness([], {
+    createStore: () => ({scope: "project", load: async () => inputConfig()}) as never,
+    translateInput: async () => {
+      if (mode === "throw") throw new Error(raw);
+      return {ok: false, kind: "request-failed", error: `Provider echoed ${raw}`, usage};
+    },
+    logger: capturingLogger(logs),
+  });
+  await emit(harness, "session_start");
+  const translate = inputTranslator(harness)!;
+  assert.deepEqual(await translate(raw, new AbortController().signal), {ok: false, kind: "unexpected-error"});
+  mode = "reject";
+  assert.deepEqual(await translate(raw, new AbortController().signal), {ok: false, kind: "request-failed"});
+  assert.doesNotMatch(JSON.stringify(logs), /PRIVATE_COMMENT_TEXT|Provider echoed/);
+  assert.deepEqual(harness.editorTexts, []);
+  assert.deepEqual(harness.notifications, []);
+  assert.deepEqual(harness.entries, []);
+  assert.equal(harness.statuses.at(-1)?.text, undefined);
+});
+
+it("invalidates standalone input requests and retained handles on input setting changes or session lifecycle", async (t) => {
+  for (const change of ["input-off", "input-config", "session_start", "session_tree", "session_shutdown", "caller"] as const) {
+    await t.test(change, {timeout: 5000}, async () => {
+      let config = inputConfig();
+      let calls = 0;
+      const harness = createHarness([], {
+        createStore: () => ({scope: "temporary", load: async () => config, save: async (next: TranslateConfig) => {config = next;}}) as never,
+        configureInput: async () => ({model: "p/new", mode: "on"}),
+      });
+      const model = pendingDisplayRequest(harness);
+      await emit(harness, "session_start");
+      const translate = inputTranslator(harness)!;
+      const caller = new AbortController();
+      const pending = translate("Private draft", caller.signal);
+      const providerSignal = await model.started;
+      if (change === "caller") caller.abort();
+      else if (change.startsWith("input-")) await harness.commands.get("translate")!.handler(change, harness.context);
+      else await emit(harness, change);
+      assert.ok(providerSignal.aborted);
+      assert.deepEqual(await pending, {ok: false, kind: "cancelled"});
+      model.finish();
+      if (change !== "caller") {
+        assert.deepEqual(await translate("Late draft", new AbortController().signal), {ok: false, kind: "cancelled"});
+      }
+      calls = model.calls();
+      assert.equal(calls, 1);
+      if (change === "input-off" || change === "session_shutdown") assert.equal(inputTranslator(harness), undefined);
+      else assert.ok(inputTranslator(harness));
+      assert.deepEqual(harness.editorTexts, []);
+      assert.deepEqual(harness.entries, []);
+      assert.equal(harness.statuses.at(-1)?.text, undefined);
+    });
+  }
+});
+
+it("does not offer standalone input translation outside the initialized interactive TUI", async () => {
+  for (const mode of ["rpc", "print", "json"]) {
+    const harness = createHarness([], {createStore: () => ({scope: "project", load: async () => inputConfig()}) as never});
+    harness.context.mode = mode;
+    await emit(harness, "session_start");
+    assert.equal(inputTranslator(harness), undefined);
+  }
+  const harness = createHarness([], {createStore: () => ({scope: "project", load: async () => inputConfig()}) as never});
+  await emit(harness, "session_start");
+  let replies = 0;
+  for (const version of [undefined, 2, "1"]) harness.events.emit("pithos.translate.input", {version, reply: () => replies++});
+  assert.equal(replies, 0);
+});
+
 it("translates separate display fields in one exact-model request without creating session entries", async () => {
   const requests: string[] = [];
   const harness = createHarness([], {

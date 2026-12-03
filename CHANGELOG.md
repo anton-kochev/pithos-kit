@@ -1,0 +1,20 @@
+# Changelog
+
+## Unreleased
+
+### Breaking changes
+
+- Telos now stores each saved session's checklist in a single JSON v2 file at `.pi/telos/sessions/<session-key>.json`. Previous `.md` checklists are ignored and left untouched, including by cleanup. A session without a JSON checklist starts empty; there is no migration or generated Markdown copy. Unsaved sessions remain memory-only.
+
+### Added
+
+- Telos tasks have append-only comment threads, separate from editable notes. Each thread accepts up to 100 comments of 1,000 Unicode code points, with automatic UTC timestamps and user/agent attribution. Completed tasks accept comments; archived and full threads remain readable.
+- The original inline `/tasks` list, detail layout and footer are preserved. Task details add `▸ Comments · n/100` below Updated, collapsed by default. Tab toggles `▾ Comments · n/100`, Up/Down scrolls the expanded thread independently of metadata, and `c` opens the inline comment composer. Successful posts reveal the new entry, while failed or interrupted posts retain their draft and original task. Agents can append comments through the existing `telos_tasks` tool and read individual comment pages, even when task metadata exceeds the tool's text budget.
+- With compatible Translate and `/translate input-on`, submitting a human comment runs the configured English input workflow and posts the result in one step. Input off or absent Translate preserves the original draft. Posting requires the current disclosure and controls to fit and be visible in the painted inline area; early input, stale settings, resize or a covered notice cannot authorize posting. Failed or cancelled translation leaves the comment unposted and the draft available for retry.
+
+### Changed
+
+- Telos guides agents to maintain matching existing tasks during requested work, record meaningful progress, and complete them only after verification without starting unrelated work or requiring a separate tracking request.
+- Plan review keeps full comment history in local guarded-write evidence, while model-facing task metadata contains only comment counts. Review still permits checklist refinement, not status changes or new comments.
+- Saved task mutations preserve existing comment history and reject invalid JSON, invalid UTF-8, or mismatched ownership without overwriting the checklist.
+- Telos opens a cancellable inline loading view before asynchronous reads and safely retires displaced views without replacing a newer prompt. Task and comment windows adapt to actual dock space. On Pi versions before 1.4, settlement of an already-displaced host dialog remains conditional on a safe return to the original editor; otherwise the old host prompt bookkeeping may remain pending until reload.

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { types } from "node:util";
+import { isDeepStrictEqual, types } from "node:util";
 import type { ExtensionAPI, TurnEndEvent } from "@earendil-works/pi-coding-agent";
 import { TELOS_TASK_TOOL_NAME } from "./plan-policy.ts";
 import type { PlanTaskReview } from "./plan-state.ts";
@@ -11,15 +11,20 @@ export type TaskReviewOutcome = Exclude<PlanTaskReview["outcome"], "pending">;
 const TASK_STATUSES = ["todo", "in_progress", "blocked", "done", "archived"] as const;
 const TASK_PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 
+type ReviewComment = Readonly<{ created: string; author: "user" | "agent"; text: string }>;
+
 type ReviewTask = {
 	id: string;
 	title: string;
 	status: typeof TASK_STATUSES[number];
 	priority: typeof TASK_PRIORITIES[number];
 	notes: string;
-	dependencies: string[];
+	dependencies: readonly string[];
 	created: string;
 	updated: string;
+	// Legacy session-owned Telos tools have no comment field. Current Telos
+	// supplies complete history only through a local result-evidence handoff.
+	comments?: readonly ReviewComment[];
 };
 
 export function isReviewRecord(value: unknown): value is Record<string, unknown> {
@@ -42,15 +47,33 @@ function isTimestamp(value: unknown): value is string {
 	return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value) && !Number.isNaN(Date.parse(value));
 }
 
-function readTask(value: unknown): ReviewTask | undefined {
+function readComments(value: unknown): ReviewComment[] | undefined {
+	if (!Array.isArray(value) || value.length > 100) return undefined;
+	const comments: ReviewComment[] = [];
+	for (const comment of value) {
+		if (!isReviewRecord(comment) || !keysAllowed(comment, ["created", "author", "text"]) || !isTimestamp(comment.created) ||
+			(comment.author !== "user" && comment.author !== "agent") || !nonEmptyString(comment.text) || [...comment.text].length > 1000) return undefined;
+		comments.push({created: comment.created, author: comment.author, text: comment.text});
+	}
+	return comments;
+}
+
+function readTask(value: unknown, local = false): ReviewTask | undefined {
 	if (!isReviewRecord(value) || !nonEmptyString(value.id) || !nonEmptyString(value.title) ||
 		!isTaskStatus(value.status) || !isTaskPriority(value.priority) || typeof value.notes !== "string" ||
 		!Array.isArray(value.dependencies) || !value.dependencies.every(nonEmptyString) ||
-		!isTimestamp(value.created) || !isTimestamp(value.updated)) return undefined;
+		!isTimestamp(value.created) || !isTimestamp(value.updated) || Object.hasOwn(value, "commentCount")) return undefined;
+	const comments = local ? readComments(value.comments) : undefined;
+	if (local ? comments === undefined : Object.hasOwn(value, "comments")) return undefined;
 	return {
 		id: value.id, title: value.title, status: value.status, priority: value.priority,
 		notes: value.notes, dependencies: [...value.dependencies], created: value.created, updated: value.updated,
+		...(comments === undefined ? {} : {comments}),
 	};
+}
+
+function projectTask({comments, ...task}: ReviewTask) {
+	return comments === undefined ? task : {...task, commentCount: comments.length};
 }
 
 function validTaskSnapshot(tasks: readonly ReviewTask[]): boolean {
@@ -59,11 +82,11 @@ function validTaskSnapshot(tasks: readonly ReviewTask[]): boolean {
 		new Set(task.dependencies).size === task.dependencies.length && task.dependencies.every((id) => ids.has(id)));
 }
 
-function readTasks(value: unknown): ReviewTask[] | undefined {
+function readTasks(value: unknown, local = false): ReviewTask[] | undefined {
 	if (!Array.isArray(value)) return undefined;
 	const tasks: ReviewTask[] = [];
 	for (const raw of value) {
-		const task = readTask(raw);
+		const task = readTask(raw, local);
 		if (!task) return undefined;
 		tasks.push(task);
 	}
@@ -74,7 +97,7 @@ type MutableTaskFields = Pick<ReviewTask, "title" | "notes" | "priority" | "depe
 type ReviewMutation =
 	| ({ action: "create"; title: string; status?: "todo" } & Partial<MutableTaskFields>)
 	| ({ action: "update"; id: string } & Partial<MutableTaskFields>);
-type ReviewOperation = ReviewMutation | { action: "list"; scope: "all" } | { action: "show"; id: string };
+type ReviewOperation = ReviewMutation | { action: "list"; scope: "all" } | { action: "show"; id: string; commentPage?: number };
 
 function keysAllowed(value: Record<string, unknown>, keys: string[]): boolean {
 	return Object.keys(value).every((key) => keys.includes(key));
@@ -86,8 +109,9 @@ function readOperation(value: unknown): ReviewOperation | undefined {
 	if (!isReviewRecord(value)) return undefined;
 	if (value.action === "list") return value.scope === "all" && keysAllowed(value, ["action", "scope"])
 		? { action: "list", scope: "all" } : undefined;
-	if (value.action === "show") return nonEmptyString(value.id) && keysAllowed(value, ["action", "id"])
-		? { action: "show", id: value.id.trim() } : undefined;
+	if (value.action === "show") return nonEmptyString(value.id) && keysAllowed(value, ["action", "id", "commentPage"]) &&
+		(value.commentPage === undefined || (typeof value.commentPage === "number" && Number.isSafeInteger(value.commentPage) && value.commentPage > 0))
+		? { action: "show", id: value.id.trim(), ...(value.commentPage === undefined ? {} : { commentPage: value.commentPage }) } : undefined;
 	if (value.action !== "create" && value.action !== "update") return undefined;
 	if (!keysAllowed(value, ["action", "title", "notes", "priority", "dependencies", value.action === "create" ? "status" : "id"])) return undefined;
 	const fields: Partial<MutableTaskFields> = {};
@@ -127,14 +151,16 @@ function isMutation(operation: ReviewOperation): operation is ReviewMutation {
 function sameTask(left: ReviewTask, right: ReviewTask): boolean {
 	return left.id === right.id && left.title === right.title && left.status === right.status &&
 		left.priority === right.priority && left.notes === right.notes && left.created === right.created && left.updated === right.updated &&
-		left.dependencies.length === right.dependencies.length && left.dependencies.every((id, index) => id === right.dependencies[index]);
+		left.dependencies.length === right.dependencies.length && left.dependencies.every((id, index) => id === right.dependencies[index]) &&
+		isDeepStrictEqual(left.comments, right.comments);
 }
 
 function mutationMatches(task: ReviewTask, operation: ReviewMutation, previous?: ReviewTask): boolean {
 	return task.status === (previous?.status ?? "todo") && task.created === (previous?.created ?? task.updated) &&
 		task.title === (operation.title ?? previous?.title) && task.priority === (operation.priority ?? previous?.priority ?? "medium") &&
 		task.notes === (operation.notes ?? previous?.notes ?? "") &&
-		JSON.stringify(task.dependencies) === JSON.stringify(operation.dependencies ?? previous?.dependencies ?? []);
+		JSON.stringify(task.dependencies) === JSON.stringify(operation.dependencies ?? previous?.dependencies ?? []) &&
+		(previous ? isDeepStrictEqual(task.comments, previous.comments) : task.comments === undefined || task.comments.length === 0);
 }
 
 export function supportsGuardedTaskReviewWrites(bus: Pick<ExtensionAPI["events"], "emit">): boolean {
@@ -153,11 +179,30 @@ export function supportsGuardedTaskReviewWrites(bus: Pick<ExtensionAPI["events"]
 	return version !== undefined && "value" in version && version.value === 1;
 }
 
+type ReviewResult = {tasks: ReviewTask[]} | {task: ReviewTask};
+
+function readResult(operation: ReviewOperation, details: unknown, local: boolean): ReviewResult | undefined {
+	if (!isReviewRecord(details) || details.rejected !== false) return undefined;
+	if (operation.action === "list") {
+		const tasks = readTasks(details.tasks, local);
+		return tasks === undefined ? undefined : {tasks};
+	}
+	const task = readTask(details.task, local);
+	return task === undefined ? undefined : {task};
+}
+
+function matchesProjectedResult(result: ReviewResult, details: Record<string, unknown>): boolean {
+	return "tasks" in result
+		? isDeepStrictEqual(result.tasks.map(projectTask), details.tasks)
+		: isDeepStrictEqual(projectTask(result.task), details.task);
+}
+
 type AdmittedReviewOperation = {
 	toolCallId: string;
 	operation: ReviewOperation;
 	isCurrent: () => boolean;
 	claimed: boolean;
+	evidence?: ReviewResult;
 };
 
 /** Evidence lives only in this run. Persist no list, task edits, or challenge. */
@@ -165,6 +210,7 @@ export class PlanTaskReviewAttempt {
 	readonly challenge = randomUUID();
 	private readonly owner: Readonly<{ sessionId: string; cwd: string }>;
 	private tasks: ReviewTask[] | undefined;
+	private requiresLocalEvidence = false;
 	private admitted: AdmittedReviewOperation | undefined;
 	private failed = false;
 	private changes = 0;
@@ -176,10 +222,8 @@ export class PlanTaskReviewAttempt {
 
 	get failure(): boolean { return this.failed; }
 
-	// Tool-result details are not provider-visible. Serialize only the detached
-	// snapshot from finalized successful turns, without exposing mutable state.
 	get taskSnapshotJson(): string | undefined {
-		return this.failed || this.tasks === undefined ? undefined : JSON.stringify(this.tasks);
+		return this.failed || this.tasks === undefined ? undefined : JSON.stringify(this.tasks.map(projectTask));
 	}
 
 	invalidate(): void {
@@ -216,6 +260,22 @@ export class PlanTaskReviewAttempt {
 		return undefined;
 	}
 
+	// Telos offers the exact operation result off the bus, not in serialized
+	// tool metadata. This receipt is usable only for the current admission.
+	captureResultEvidence(request: unknown): ((details: unknown) => void) | undefined {
+		const admitted = this.admitted;
+		if (!admitted || !isReviewRecord(request) || request.toolCallId !== admitted.toolCallId ||
+			request.sessionId !== this.owner.sessionId || request.cwd !== this.owner.cwd) return undefined;
+		const current = () => !this.failed && !this.completion && this.admitted === admitted && admitted.isCurrent();
+		if (!current()) return undefined;
+		return (details) => {
+			if (!current() || this.admitted !== admitted || this.failed) return;
+			const evidence = readResult(admitted.operation, details, true);
+			if (admitted.evidence || !evidence) this.invalidate();
+			else admitted.evidence = evidence;
+		};
+	}
+
 	captureAuthorization() {
 		// A discovery is bound to the operation admitted at that instant, never
 		// to a later admission (even one reusing the same tool-call ID).
@@ -234,11 +294,10 @@ export class PlanTaskReviewAttempt {
 		admitted.claimed = true;
 		// Guard consumers compare a complete, immutable snapshot under the Telos
 		// mutation queue. Never authorize from a list observed in the same batch.
-		const expectedTasks = Object.freeze(this.tasks.map((task) => {
-			const copy = { ...task, dependencies: [...task.dependencies] };
-			Object.freeze(copy.dependencies);
-			return Object.freeze(copy);
-		}));
+		const expectedTasks = Object.freeze(this.tasks.map((task) => Object.freeze({
+			...task, dependencies: Object.freeze([...task.dependencies]),
+			...(task.comments === undefined ? {} : {comments: Object.freeze(task.comments.map((comment) => Object.freeze({...comment})))}),
+		})));
 		return { version: 1, expectedTasks, isCurrent };
 	}
 
@@ -273,12 +332,21 @@ export class PlanTaskReviewAttempt {
 
 	private acceptResult(admitted: AdmittedReviewOperation, details: Record<string, unknown>): boolean {
 		const operation = admitted.operation;
+		const evidence = admitted.evidence;
+		// A v2 result must be backed by local evidence, even for an empty
+		// checklist. Never downgrade a review to legacy metadata mid-attempt.
+		if (this.tasks !== undefined && this.requiresLocalEvidence !== (evidence !== undefined)) return false;
+		if (evidence ? details.taskFormat !== 2 || !matchesProjectedResult(evidence, details) : details.taskFormat !== undefined) return false;
+		const result = evidence ?? readResult(operation, details, false);
+		if (!result) return false;
 		if (operation.action === "list") {
-			this.tasks = readTasks(details.tasks);
-			return this.tasks !== undefined;
+			if (!("tasks" in result)) return false;
+			this.tasks = result.tasks;
+			this.requiresLocalEvidence = evidence !== undefined;
+			return true;
 		}
-		const task = readTask(details.task);
-		if (!task || !this.tasks) return false;
+		if (!("task" in result) || !this.tasks) return false;
+		const {task} = result;
 		if (operation.action === "show") {
 			const known = this.tasks.find((known) => known.id === operation.id);
 			return known !== undefined && sameTask(known, task);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applyTaskOperation, createEmptyArtifact, type TaskArtifact, type TaskStatus } from "../src/tasks";
+import { applyTaskOperation, assertTaskHistoryPreserved, createEmptyArtifact, validateArtifact, type TaskArtifact, type TaskStatus, type TaskOperation } from "../src/tasks";
 
 const now1 = () => new Date("2026-06-02T12:00:00.000Z");
 const now2 = () => new Date("2026-06-02T13:00:00.000Z");
@@ -10,7 +10,7 @@ function createdArtifact(): TaskArtifact {
 }
 
 describe("task operations", () => {
-	it("creates tasks with stable sequence IDs, defaults, ISO timestamps, and empty notes", () => {
+	it("creates tasks with stable sequence IDs, defaults, ISO timestamps, and empty notes and comments", () => {
 		const hashes = ["abc123ef", "fed456ba"];
 		const nextHash = () => hashes.shift()!;
 		const first = applyTaskOperation(createEmptyArtifact(), { action: "create", title: "Write tests" }, now1, nextHash);
@@ -21,6 +21,7 @@ describe("task operations", () => {
 		assert.equal(first.task?.priority, "medium");
 		assert.equal(first.task?.notes, "");
 		assert.deepEqual(first.task?.dependencies, []);
+		assert.deepEqual(first.task?.comments, []);
 		assert.equal(first.task?.created, "2026-06-02T12:00:00.000Z");
 		assert.equal(first.task?.updated, "2026-06-02T12:00:00.000Z");
 		assert.equal(second.task?.id, "TSK-fed456ba");
@@ -82,7 +83,7 @@ describe("task operations", () => {
 	it("groups lists by status while preserving stored order within each group", () => {
 		const statuses: TaskStatus[] = ["archived", "done", "todo", "blocked", "in_progress", "todo", "in_progress", "blocked", "done", "archived"];
 		const artifact: TaskArtifact = {
-			telos_version: 1,
+			telos_version: 2,
 			tasks: statuses.map((status, index) => ({
 				...createdArtifact().tasks[0],
 				id: `TSK-${index.toString().padStart(8, "0")}`,
@@ -123,6 +124,62 @@ describe("task operations", () => {
 		assert.equal(result.artifact.tasks.length, 1);
 		assert.equal(result.artifact.tasks[0].status, "todo");
 		assert.match(result.text, /not supported/i);
+	});
+
+	it("appends a comment with exact text, author and UTC timestamp without reopening a done task", () => {
+		const completed = applyTaskOperation(createdArtifact(), {action: "complete", id: "TSK-abc123ef"}, now1).artifact;
+		const original = structuredClone(completed);
+		const text = "  Verified café 😀\r\nIn staging.  ";
+		const added = applyTaskOperation(completed, {action: "comment", id: "TSK-abc123ef", author: "user", text}, now2);
+		assert.deepEqual(added.task, {...original.tasks[0], updated: now2().toISOString(), comments: [{created: now2().toISOString(), author: "user", text}]});
+		assert.deepEqual(completed, original, "a prior snapshot must remain detached");
+		assert.match(added.text, /comment/i);
+		const correction = applyTaskOperation(added.artifact, {action: "comment", id: "TSK-abc123ef", author: "agent", text: "Correction: staging and local."}, now2);
+		assert.deepEqual(correction.task!.comments, [...added.task!.comments, {created: now2().toISOString(), author: "agent", text: "Correction: staging and local."}]);
+		assert.equal(added.task!.comments.length, 1);
+		assert.equal(correction.task!.status, "done");
+	});
+
+	it("requires every old comment to survive any commit, including changes to a different task", () => {
+		const before = applyTaskOperation(createdArtifact(), {action: "create", title: "Other task"}, now1, () => "fed456ba").artifact;
+		before.tasks[0].comments = [
+			{created: now1().toISOString(), author: "user", text: "Original"},
+			{created: now2().toISOString(), author: "agent", text: "Correction"},
+		];
+		const update: TaskOperation = {action: "update", id: "TSK-fed456ba", notes: "New notes"};
+		const append: TaskOperation = {action: "comment", id: "TSK-abc123ef", author: "user", text: "New comment"};
+		assert.doesNotThrow(() => assertTaskHistoryPreserved(before, applyTaskOperation(before, update).artifact, update));
+		assert.doesNotThrow(() => assertTaskHistoryPreserved(before, applyTaskOperation(before, append).artifact, append));
+		for (const mutate of [
+			(next: TaskArtifact) => { next.tasks[0].comments.pop(); },
+			(next: TaskArtifact) => { next.tasks[0].comments.reverse(); },
+			(next: TaskArtifact) => { next.tasks[0].comments[0] = {...next.tasks[0].comments[0], author: "agent"}; },
+			(next: TaskArtifact) => { next.tasks[0].comments[0] = {...next.tasks[0].comments[0], text: "Replaced"}; },
+			(next: TaskArtifact) => { next.tasks[0].comments[0] = {...next.tasks[0].comments[0], created: now2().toISOString()}; },
+			(next: TaskArtifact) => { next.tasks[0].comments.push({created: now2().toISOString(), author: "agent", text: "Sneaked in"}); },
+			(next: TaskArtifact) => { next.tasks.pop(); },
+		]) {
+			const after = structuredClone(before);
+			mutate(after);
+			assert.throws(() => assertTaskHistoryPreserved(before, after, update), /history|remove/i);
+		}
+	});
+
+	it("validates bounded, non-blank Unicode comments and rejects an archived target", () => {
+		let artifact = createdArtifact();
+		const append = (text: string, source = artifact) => applyTaskOperation(source, {action: "comment", id: "TSK-abc123ef", author: "agent", text}, now2);
+		for (const text of ["", " \n\t ", "😀".repeat(1001)]) {
+			assert.throws(() => append(text), /comment text/i);
+			assert.deepEqual(artifact.tasks[0].comments, []);
+		}
+		artifact = append("😀".repeat(1000)).artifact;
+		assert.equal(artifact.tasks[0].comments[0].text, "😀".repeat(1000));
+		const archived = applyTaskOperation(artifact, {action: "archive", id: "TSK-abc123ef"}, now2).artifact;
+		assert.throws(() => append("No", archived), /archived/i);
+		assert.deepEqual(archived.tasks[0].comments, artifact.tasks[0].comments);
+		for (const comments of [undefined, {}, [null], [{created: "yesterday", author: "user", text: "Valid"}], [{created: now1().toISOString(), author: "forged", text: "Valid"}], [{created: now1().toISOString(), author: "user", text: "😀".repeat(1001)}], Array.from({length: 101}, () => artifact.tasks[0].comments[0])]) {
+			assert.throws(() => validateArtifact({...artifact, tasks: [{...artifact.tasks[0], comments}]}), /comments|comment text/i);
+		}
 	});
 
 	it("rejects invalid priority without mutating the original artifact", () => {

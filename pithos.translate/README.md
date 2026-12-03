@@ -147,6 +147,12 @@ While input translation is on, RPC, print, JSON, and non-idle user-input paths w
 
 Inbound translation fails closed. Missing or unauthenticated models, unavailable exact models, timeout, cancellation, provider failure, truncated or empty output, altered Markdown placeholders, and unexpected translator errors all stop the prompt. In the interactive TUI, Translate restores the original draft to the editor and shows a source-free error so the user can retry without losing the text. Pending input work is cancelled and late results are discarded on session start/replacement, tree navigation, reload, and shutdown, without restoring an old draft into the new session. Main-run cancellation also stops pending busy-input translation. A keyed footer status names English and the configured model while translation is active and is cleared on every outcome and session lifecycle change.
 
+### Telos task comments
+
+Compatible [Telos](../pithos.telos/README.md) versions use this same input workflow when you submit a comment in a task's detail view. `/translate input-on` translates the comment into English and posts the successful result in one step. Input off (or no compatible Translate integration) posts the original. There is no separate Telos setting, preview, or second confirmation; output translation settings are irrelevant. The optional English check can approve the exact original text. Otherwise the configured inbound translator receives the protected comment text, not the task or session history. Provider privacy terms and pricing apply.
+
+The comment is not interpreted as a command or delivered as a chat prompt. It is stored by Telos, not as a user message or translation entry in Pi's conversation. Failure, cancellation, or a result that exceeds Telos's comment limit leaves the original composer draft unposted. Input settings changes and session lifecycle changes invalidate pending translation and previously discovered providers. Agent-authored comments do not use this path.
+
 ## Manual output translation
 
 Bare `/translate` selects the latest successful completed assistant message containing non-empty prose and no tool calls. It appends a themed Markdown card:
@@ -218,7 +224,7 @@ Use `/translate input-status` or `/translate output-status` to verify the active
 
 ## Limitations
 
-- Inbound translation supports idle interactive TUI prompts and busy steering/follow-up messages; unsupported user paths are deliberately blocked while enabled.
+- Inbound translation supports idle interactive TUI prompts, busy steering/follow-up messages, and compatible local text editors such as Telos's comment composer; unsupported chat input paths are deliberately blocked while enabled.
 - A model-based translator cannot guarantee semantic correctness or language detection when the model returns an apparently valid but inaccurate result. Translate can guarantee fail-closed control flow only for detectable request and validation failures.
 - There is no selected-text translation, history browser, side-by-side view, or general-purpose source-language detector beyond the optional English precheck.
 - Display substitutions use a collision-checked SHA-256 source fingerprint plus exact source text because Markdown transformers receive no session-entry ID.

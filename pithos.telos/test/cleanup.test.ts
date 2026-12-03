@@ -31,8 +31,11 @@ it("discovers only proven orphan artifacts without deleting anything", async () 
  await rm(active.sessionFile!);
  await rm(orphan.sessionFile!);
  const root = dirname(orphan.filePath!);
- await writeFile(join(root, "unknown.md"), "legacy or malformed");
- await symlink(orphan.filePath!, join(root, "link.md"));
+ const legacy = orphan.filePath!.replace(/\.json$/, ".md");
+ const legacyBytes = "---\ntelos_version: 1\ntasks: []\n---\n";
+ await writeFile(legacy, legacyBytes);
+ await writeFile(join(root, `${"f".repeat(64)}.json`), "invalid JSON");
+ await symlink(orphan.filePath!, join(root, `${"a".repeat(64)}.json`));
  const candidates = await discoverCleanupCandidates(f.cwd, active);
  assert.equal(candidates.length, 1);
  assert.equal(candidates[0].filePath, orphan.filePath);
@@ -41,6 +44,23 @@ it("discovers only proven orphan artifacts without deleting anything", async () 
  const result = await deleteCleanupCandidates(f.cwd, active, candidates);
  assert.deepEqual(result, {deleted: 1, skipped: 0, failed: 0});
  await assert.rejects(() => readFile(orphan.filePath!), {code: "ENOENT"});
+ assert.equal(await readFile(legacy, "utf8"), legacyBytes);
+ } finally { await f.dispose(); }
+});
+
+it("leaves an orphan with malformed UTF-8 JSON untouched", async () => {
+ const f = await fixture();
+ try {
+ const owner = await f.create("malformed-utf8");
+ const source = await readFile(owner.filePath!);
+ const marker = Buffer.from('"title": "malformed-utf8"');
+ const offset = source.indexOf(marker);
+ assert.ok(offset >= 0);
+ const malformed = Buffer.concat([source.subarray(0, offset), Buffer.from('"title": "'), Buffer.from([0xff]), Buffer.from('"'), source.subarray(offset + marker.length)]);
+ await writeFile(owner.filePath!, malformed);
+ await rm(owner.sessionFile!);
+ assert.deepEqual(await discoverCleanupCandidates(f.cwd, f.current), []);
+ assert.deepEqual(await readFile(owner.filePath!), malformed);
  } finally { await f.dispose(); }
 });
 
@@ -51,8 +71,9 @@ it("rejects orphan metadata whose observed session header belongs to a different
  await rm(orphan.sessionFile!);
  const text = await readFile(orphan.filePath!, "utf8");
  // Previously observed identity must include the actual matching session header, not just arbitrary numbers.
- const tampered = text.replace(/headerHash: [a-f0-9]+/, 'headerHash: "' + '0'.repeat(64) + '"');
- await writeFile(orphan.filePath!, tampered);
+ const tampered = JSON.parse(text);
+ tampered.telos_owner.observed.headerHash = "0".repeat(64);
+ await writeFile(orphan.filePath!, JSON.stringify(tampered));
  assert.deepEqual(await discoverCleanupCandidates(f.cwd, f.current), []);
  } finally { await f.dispose(); }
 });

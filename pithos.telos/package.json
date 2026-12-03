@@ -20,9 +20,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "dependencies": {
-    "yaml": "^2.9.0"
-  },
   "devDependencies": {
     "tsx": "^4.20.4"
   },
@@ -56,8 +53,8 @@
     "configuration": [
       {
         "kind": "file",
-        "key": ".pi/telos/sessions/<session-key>.md",
-        "summary": "Session-owned task data, ownership metadata, and generated summary; unsaved sessions use memory only."
+        "key": ".pi/telos/sessions/<session-key>.json",
+        "summary": "Session-owned JSON task data and ownership metadata; unsaved sessions use memory only."
       },
       {
         "kind": "file",

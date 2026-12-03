@@ -41,6 +41,19 @@ export const MANUAL_ENTRY_TYPE = "pithos.translate.manual";
 const AUTOMATIC_STATUS_KEY = "pithos.translate";
 const INPUT_STATUS_KEY = "pithos.translate.input";
 const DISPLAY_TRANSLATION_CHANNEL = "pithos.translate.display";
+const INPUT_TRANSLATION_CHANNEL = "pithos.translate.input";
+
+type InputFailureKind = Extract<TranslationResult, {ok: false}>["kind"] | "unexpected-error";
+type InputTextFailure = {ok: false; kind: InputFailureKind};
+type InboundTextResult = {ok: true; text: string; skipped: boolean} | InputTextFailure;
+type InputTextResult = {ok: true; text: string} | InputTextFailure;
+interface InputTranslationRequest {
+  version: 1;
+  reply(provider: {
+    version: 1;
+    translate(text: string, signal: AbortSignal): Promise<InputTextResult>;
+  }): void;
+}
 
 // Optional in-process discovery, mirrored by Clio. The bus never carries source text.
 interface DisplayTranslationRequest {
@@ -105,6 +118,9 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
   let stopAutomaticIndicator: (() => void) | undefined;
   let stopInputIndicator: (() => void) | undefined;
   let inputLifecycle = new AbortController();
+  let inputSettings = new AbortController();
+  let inputContext: ExtensionContext | undefined;
+  let inputIndicatorOwner: object | undefined;
   let displayLifecycle = new AbortController();
   let displayContext: ExtensionContext | undefined;
 
@@ -144,6 +160,39 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
     inputLifecycle = new AbortController();
     clearInputIndicator();
   };
+
+  const saveInputConfig = async (input: InputTranslateConfig): Promise<void> => {
+    config = { ...config, input };
+    // Settings changes cancel requests without treating an ordinary chat draft
+    // as belonging to a different session.
+    inputSettings.abort();
+    inputSettings = new AbortController();
+    await store!.save(config);
+  };
+
+  // Expose the same opt-in inbound workflow for local editors, not a fake
+  // input event. Discovery is synchronous and carries no source text.
+  pi.events.on(INPUT_TRANSLATION_CHANNEL, (data) => {
+    const request = data as Partial<InputTranslationRequest> | undefined;
+    const ctx = inputContext;
+    const input = config?.input;
+    if (request?.version !== 1 || typeof request.reply !== "function" ||
+      ctx?.mode !== "tui" || !ctx.hasUI || input?.mode !== "on") return;
+    const lifetime = inputLifecycle.signal;
+    const settings = inputSettings.signal;
+    request.reply({
+      version: 1,
+      async translate(text, signal) {
+        if (lifetime.aborted || settings.aborted || signal.aborted) return {ok: false, kind: "cancelled"};
+        if (typeof text !== "string" || !text.trim()) return {ok: false, kind: "invalid-response"};
+        const agentSignal = ctx.signal;
+        const combined = AbortSignal.any([lifetime, settings, signal, ...(agentSignal ? [agentSignal] : [])]);
+        const result = await runInboundText(text, input, ctx, combined, "text");
+        if (combined.aborted) return {ok: false, kind: "cancelled"};
+        return result.ok ? {ok: true, text: result.text} : result;
+      },
+    });
+  });
 
   const clearAutomaticIndicator = (): void => {
     stopAutomaticIndicator?.();
@@ -196,8 +245,11 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
   const startInputIndicator = (
     ctx: ExtensionContext,
     activeConfig: InputTranslateConfig,
+    signal: AbortSignal,
+    surface: "prompt" | "text",
     checking = false,
   ): (() => void) => {
+    if (signal.aborted) return () => {};
     clearInputIndicator();
     if (ctx.mode !== "tui" || !ctx.hasUI) return () => {};
 
@@ -205,28 +257,84 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
     let stopped = false;
     let timer: ReturnType<typeof setInterval> | undefined;
     const render = (): void => {
-      const theme = ctx.ui.theme;
-      const spinner = theme.fg("accent", AUTOMATIC_STATUS_FRAMES[frame]!);
-      const text = theme.fg("dim", checking
-        ? ` Checking prompt English with ${activeConfig.englishCheck!.model}...`
-        : ` Translating prompt into English with ${activeConfig.model}...`);
-      ctx.ui.setStatus(INPUT_STATUS_KEY, spinner + text);
-      frame = (frame + 1) % AUTOMATIC_STATUS_FRAMES.length;
+      try {
+        const theme = ctx.ui.theme;
+        const spinner = theme.fg("accent", AUTOMATIC_STATUS_FRAMES[frame]!);
+        const text = theme.fg("dim", checking
+          ? ` Checking ${surface} English with ${activeConfig.englishCheck!.model}...`
+          : ` Translating ${surface} into English with ${activeConfig.model}...`);
+        ctx.ui.setStatus(INPUT_STATUS_KEY, spinner + text);
+        frame = (frame + 1) % AUTOMATIC_STATUS_FRAMES.length;
+      } catch { stop(); }
     };
     const stop = (): void => {
       if (stopped) return;
       stopped = true;
       if (timer) clearInterval(timer);
-      if (stopInputIndicator === stop) stopInputIndicator = undefined;
-      ctx.ui.setStatus(INPUT_STATUS_KEY, undefined);
+      signal.removeEventListener("abort", stop);
+      if (stopInputIndicator === stop) {
+        stopInputIndicator = undefined;
+        try { ctx.ui.setStatus(INPUT_STATUS_KEY, undefined); } catch { /* Retired UI context. */ }
+      }
     };
 
     stopInputIndicator = stop;
+    signal.addEventListener("abort", stop, {once: true});
     render();
-    timer = setInterval(render, 120);
-    timer.unref?.();
+    if (!stopped) {
+      timer = setInterval(render, 120);
+      timer.unref?.();
+    }
+    if (signal.aborted) stop();
     return stop;
   };
+
+  async function runInboundText(source: string, activeConfig: InputTranslateConfig, ctx: ExtensionContext,
+    signal: AbortSignal, surface: "prompt" | "text"): Promise<InboundTextResult> {
+    const cancelled = (): InputTextFailure => ({ok: false, kind: "cancelled"});
+    if (signal.aborted) return cancelled();
+    const owner = {};
+    inputIndicatorOwner = owner;
+    const started = Date.now();
+    const metadata = {
+      sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.(),
+      language: "English", model: activeConfig.model, sourceChars: source.length, surface,
+    };
+    let stopIndicator = startInputIndicator(ctx, activeConfig, signal, surface, !!activeConfig.englishCheck);
+    try {
+      if (activeConfig.englishCheck) {
+        const check = await checkEnglish(source, activeConfig.englishCheck, ctx.modelRegistry, signal);
+        if (signal.aborted || check.outcome === "cancelled") return cancelled();
+        log.info("translation.input.english-check", {
+          model: activeConfig.englishCheck.model,
+          sourceChars: source.length, durationMs: Date.now() - started,
+          threshold: activeConfig.englishCheck.threshold ?? DEFAULT_ENGLISH_CHECK_THRESHOLD,
+          ...check,
+        });
+        if (check.outcome === "skip") return {ok: true, text: source, skipped: true};
+        stopIndicator();
+        if (inputIndicatorOwner === owner) stopIndicator = startInputIndicator(ctx, activeConfig, signal, surface);
+      }
+      if (signal.aborted) return cancelled();
+      const result = await translateInput(source, activeConfig, ctx.modelRegistry, signal);
+      if (signal.aborted) return cancelled();
+      log.info(result.ok ? "translation.input.complete" : "translation.input.failed", {
+        ...metadata, durationMs: Date.now() - started,
+        changed: result.ok ? result.markdown !== source : undefined,
+        usage: usageMetadata(result.usage),
+        ...(!result.ok ? {kind: result.kind} : {}),
+      });
+      if (!result.ok) return {ok: false, kind: result.kind};
+      return {ok: true, text: result.markdown, skipped: false};
+    } catch {
+      if (signal.aborted) return cancelled();
+      log.error("translation.input.error", {...metadata, durationMs: Date.now() - started, kind: "unexpected-error"});
+      return {ok: false, kind: "unexpected-error"};
+    } finally {
+      stopIndicator();
+      if (inputIndicatorOwner === owner) inputIndicatorOwner = undefined;
+    }
+  }
 
   const clearPendingAutomaticRecords = (): void => {
     pendingAutomaticRecords = new WeakMap();
@@ -249,13 +357,19 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
     if (!source) {
       store = undefined;
       config = undefined;
+      inputContext = undefined;
       notify(ctx, "Translation is disabled because its command source could not be unambiguously resolved.", "error");
       return false;
     }
     const identity = sourceIdentity(source);
-    store = dependencies.createStore?.(source.scope, ctx.cwd, identity) ??
+    const lifetime = inputLifecycle.signal;
+    const nextStore = dependencies.createStore?.(source.scope, ctx.cwd, identity) ??
       new ScopedConfigStore(source.scope, ctx.cwd, undefined, identity);
-    config = await store.load();
+    const loaded = await nextStore.load();
+    if (lifetime.aborted) return false;
+    store = nextStore;
+    config = loaded;
+    inputContext = ctx;
     return true;
   };
 
@@ -287,8 +401,7 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
       return undefined;
     }
     const completed = initialMode ? { ...selected, mode: initialMode } : selected;
-    config = { ...config, input: completed };
-    await store!.save(config);
+    await saveInputConfig(completed);
     return completed;
   };
 
@@ -345,9 +458,7 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
               notify(ctx, "Input translation configuration was cancelled.", "warning");
               return;
             }
-            config = { ...config, input: selected };
-            await store!.save(config);
-            if (selected.mode !== "on") clearInputIndicator();
+            await saveInputConfig(selected);
             notify(ctx, `Input translation configured for English with ${selected.model} (${store!.scope} scope).`, "info");
             return;
           }
@@ -359,8 +470,7 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
               return;
             }
             if (config.input.mode === "on") {
-              config = { ...config, input: { ...config.input, mode: "off" } };
-              await store!.save(config);
+              await saveInputConfig({ ...config.input, mode: "off" });
               notify(ctx, "Input translation is off.", "info");
             } else {
               notify(ctx, "Input translation is already off.", "info");
@@ -371,8 +481,7 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
             const activeConfig = await ensureInputConfig(ctx, "on");
             if (!activeConfig) return;
             if (activeConfig.mode !== "on") {
-              config = { ...config, input: { ...activeConfig, mode: "on" } };
-              await store!.save(config);
+              await saveInputConfig({ ...activeConfig, mode: "on" });
             }
             notify(ctx, "Input translation is on.", "info");
             return;
@@ -500,70 +609,20 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
 
     const lifecycleSignal = inputLifecycle.signal;
     const agentSignal = ctx.signal;
-    const signal = agentSignal ? AbortSignal.any([agentSignal, lifecycleSignal]) : lifecycleSignal;
-    let stopIndicator = startInputIndicator(ctx, activeConfig, !!activeConfig.englishCheck);
-    const started = Date.now();
-    let result: TranslationResult;
-    try {
-      if (activeConfig.englishCheck) {
-        const check = await checkEnglish(prepared.source, activeConfig.englishCheck, ctx.modelRegistry, signal);
-        if (lifecycleSignal.aborted) return { action: "handled" };
-        log.info("translation.input.english-check", {
-          model: activeConfig.englishCheck.model,
-          sourceChars: prepared.source.length,
-          durationMs: Date.now() - started,
-          threshold: activeConfig.englishCheck.threshold ?? DEFAULT_ENGLISH_CHECK_THRESHOLD,
-          ...check,
-        });
-        if (check.outcome === "cancelled" || signal.aborted) {
-          restoreInputDraft(event.text, event.source, ctx);
-          notify(ctx, inputFailureMessage("cancelled"), "warning");
-          return { action: "handled" };
-        }
-        if (check.outcome === "skip") return { action: "continue" };
-        stopIndicator();
-        stopIndicator = startInputIndicator(ctx, activeConfig);
-      }
-      result = await translateInput(prepared.source, activeConfig, ctx.modelRegistry, signal);
-    } catch {
-      if (lifecycleSignal.aborted) return { action: "handled" };
-      log.error("translation.input.error", {
-        sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.(),
-        durationMs: Date.now() - started,
-        language: "English",
-        model: activeConfig.model,
-        sourceChars: prepared.source.length,
-        kind: "unexpected-error",
-      });
-      restoreInputDraft(event.text, event.source, ctx);
-      notify(ctx, "Input translation failed. Your draft was restored.", "error");
-      return { action: "handled" };
-    } finally {
-      stopIndicator();
-    }
-
+    const signal = AbortSignal.any([lifecycleSignal, inputSettings.signal, ...(agentSignal ? [agentSignal] : [])]);
+    let result = await runInboundText(prepared.source, activeConfig, ctx, signal, "prompt");
     if (lifecycleSignal.aborted) return { action: "handled" };
-    if (signal.aborted) result = { ok: false, kind: "cancelled", error: "Translation cancelled." };
-
-    log.info(result.ok ? "translation.input.complete" : "translation.input.failed", {
-      sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.(),
-      durationMs: Date.now() - started,
-      language: "English",
-      model: activeConfig.model,
-      sourceChars: prepared.source.length,
-      changed: result.ok ? result.markdown !== prepared.source : undefined,
-      usage: usageMetadata(result.usage),
-      ...(!result.ok ? { kind: result.kind } : {}),
-    });
+    if (signal.aborted) result = {ok: false, kind: "cancelled"};
     if (!result.ok) {
       restoreInputDraft(event.text, event.source, ctx);
       notify(ctx, inputFailureMessage(result.kind), result.kind === "cancelled" ? "warning" : "error");
       return { action: "handled" };
     }
 
+    if (result.skipped) return {action: "continue"};
     return {
       action: "transform",
-      text: prepared.prefix + result.markdown,
+      text: prepared.prefix + result.text,
       ...(event.images !== undefined ? { images: event.images } : {}),
     };
   });
@@ -573,6 +632,9 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
     clearAutomaticIndicator();
     invalidateInput();
     clearPendingAutomaticRecords();
+    inputContext = undefined;
+    store = undefined;
+    config = undefined;
     displayContext = undefined;
     invalidateDisplay();
     const lifetime = displayLifecycle.signal;
@@ -589,6 +651,7 @@ export function registerTranslate(pi: ExtensionAPI, dependencies: TranslateDepen
 
   pi.on("session_shutdown", (event) => {
     log.info("session.shutdown", { reason: event.reason });
+    inputContext = undefined;
     displayContext = undefined;
     invalidateDisplay();
     clearAutomaticIndicator();

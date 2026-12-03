@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createEventBus, withFileMutationQueue, type EventBus } from "@earendil-works/pi-coding-agent";
+import { KeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import { mkdtemp, realpath, readdir, readFile, writeFile, unlink, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,7 +8,8 @@ import { after, describe, it } from "node:test";
 import { rm } from "node:fs/promises";
 import telos from "../src/telos";
 import { captureTaskSession, loadSessionTasks, runSessionOperation } from "../src/session-store";
-import type { Task, TaskOperation } from "../src/tasks";
+import { summarizeTask, type Task, type TaskOperation, type TaskSummary } from "../src/tasks";
+import { waitForTaskLoad, waitForView } from "./ui-helpers.ts";
 
 const directories: string[] = [];
 after(async () => { for (const directory of directories) await rm(directory, { recursive: true, force: true }); });
@@ -40,7 +42,7 @@ function withFooter(ctx: ReturnType<typeof context>, fg = (_color: string, text:
 	const statuses = new Map<string, string>();
 	return { ...ctx, hasUI: true, mode: "tui", statuses, ui: {
 		...ctx.ui,
-		theme: { fg },
+		theme: { fg, strikethrough: (text: string) => text },
 		setStatus(key: string, text?: string) {
 			if (text === undefined) statuses.delete(key);
 			else statuses.set(key, text);
@@ -55,6 +57,20 @@ function onGuardRequest(bus: EventBus, respond: (request: GuardDiscovery) => voi
 		const request = data as GuardDiscovery | undefined;
 		if (request?.kind === "guard") respond(request);
 	});
+}
+
+async function reviewedTasks(bus: EventBus, execute: (operation: TaskOperation) => Promise<{details: {tasks?: TaskSummary[]}}>): Promise<Task[]> {
+	let tasks: Task[] | undefined;
+	const unsubscribe = bus.on(PLAN_REVIEW_CHANNEL, (data) => {
+		const request = data as GuardDiscovery;
+		if (request.kind === "result-evidence") request.reply((details: {tasks: Task[]}) => { tasks = details.tasks; });
+	});
+	try {
+		const result = await execute({action: "list", scope: "all"});
+		assert.ok(tasks, "full list evidence must be delivered locally");
+		assert.deepEqual(result.details.tasks, tasks.map(summarizeTask));
+		return tasks;
+	} finally { unsubscribe(); }
 }
 
 describe("optional Plan review integration", () => {
@@ -78,6 +94,46 @@ describe("optional Plan review integration", () => {
 		assert.deepEqual(replies, [{ version: 1 }, { version: 1 }], "reload must not leave duplicate capabilities");
 	});
 
+	it("offers exact review history only to a synchronous local recipient, never in tool result details", async () => {
+		const ctx = context(await directory(), "local-evidence");
+		const owner = captureTaskSession(ctx);
+		const bus = createEventBus();
+		const {tool} = harness(bus);
+		const created = await runSessionOperation(owner, {action: "create", title: "Private history"});
+		const full = await runSessionOperation(owner, {action: "comment", id: created.task!.id, author: "user", text: "LOCAL_ONLY_PRIVATE_COMMENT"});
+		const received: unknown[] = [];
+		const requests: Record<string, unknown>[] = [];
+		let late: GuardDiscovery["reply"] | undefined;
+		const unsubscribe = bus.on(PLAN_REVIEW_CHANNEL, (value) => {
+			const request = value as GuardDiscovery;
+			if (request.kind !== "result-evidence") return;
+			requests.push(value as Record<string, unknown>);
+			late = request.reply;
+			request.reply((details: unknown) => received.push(details));
+		});
+		const listed = await tool.execute("list-evidence", {action: "list", scope: "all"}, undefined, undefined, ctx);
+		assert.equal(requests.length, 1);
+		assert.equal(requests[0].toolCallId, "list-evidence");
+		assert.equal(requests[0].sessionId, owner.sessionId);
+		assert.equal(requests[0].cwd, owner.cwd);
+		assert.doesNotMatch(JSON.stringify(requests), /LOCAL_ONLY_PRIVATE_COMMENT/);
+		assert.deepEqual(received, [{rejected: false, tasks: full.artifact.tasks}]);
+		const {comments, ...metadata} = full.task!;
+		assert.deepEqual(listed.details.tasks, [{...metadata, commentCount: 1}]);
+		assert.equal(listed.details.taskFormat, 2);
+		assert.doesNotMatch(JSON.stringify(listed), /LOCAL_ONLY_PRIVATE_COMMENT/);
+		late?.((details: unknown) => received.push(details));
+		assert.equal(received.length, 1, "late replies cannot obtain private evidence");
+		const ambiguous = bus.on(PLAN_REVIEW_CHANNEL, (value) => {
+			const request = value as GuardDiscovery;
+			if (request.kind === "result-evidence") request.reply((details: unknown) => received.push(details));
+		});
+		await tool.execute("ambiguous-evidence", {action: "list", scope: "all"}, undefined, undefined, ctx);
+		assert.equal(received.length, 1, "multiple recipients must not get history");
+		ambiguous();
+		unsubscribe();
+	});
+
 	it("authorizes the normalized tool call for the captured owner before queueing and honors denial", async () => {
 		const cwd = await directory();
 		const alias = join(cwd, "alias");
@@ -86,8 +142,8 @@ describe("optional Plan review integration", () => {
 		const bus = createEventBus();
 		const { tool } = harness(bus);
 		const foundation = (await tool.execute("initial", { action: "create", title: "Foundation" }, undefined, undefined, ctx)).details.task;
-		const listed = await tool.execute("list", { action: "list", scope: "all" }, undefined, undefined, ctx);
-		let permit: unknown = { version: 1, expectedTasks: listed.details.tasks, isCurrent: () => true };
+		const expectedTasks = await reviewedTasks(bus, (operation) => tool.execute("list", operation, undefined, undefined, ctx));
+		let permit: unknown = { version: 1, expectedTasks, isCurrent: () => true };
 		const requests: unknown[] = [];
 		const discoveries: GuardDiscovery[] = [];
 		onGuardRequest(bus, (request) => {
@@ -136,7 +192,7 @@ describe("optional Plan review integration", () => {
 		// Give node:test an event-loop turn to detect any unhandled rejection from the late reply.
 		await new Promise<void>((resolve) => setImmediate(resolve));
 
-		const expectedTasks = (await execute({ action: "list", scope: "all" })).details.tasks;
+		const expectedTasks = await reviewedTasks(bus, execute);
 		const validPermit = { version: 1, expectedTasks, isCurrent: () => true };
 		const validGuard = { version: 1, authorize: () => validPermit };
 		const marker = "PRIVATE_REVIEW_CONTENT";
@@ -156,6 +212,7 @@ describe("optional Plan review integration", () => {
 				["malformed task", { ...validPermit, expectedTasks: [{ ...expectedTasks[0], status: marker }] }],
 				["duplicate task ID", { ...validPermit, expectedTasks: [expectedTasks[0], expectedTasks[0]] }],
 				["malformed dependencies", { ...validPermit, expectedTasks: [{ ...expectedTasks[0], dependencies: ["missing-id"] }] }],
+				["compact metadata is not full evidence", { ...validPermit, expectedTasks: expectedTasks.map(summarizeTask) }],
 			] as const).map(([label, permit]): [string, (reply: Reply) => void] => [label, (reply) => reply({ version: 1, authorize: () => permit })]),
 			["asynchronous authorize", (reply) => reply({ version: 1, authorize: async () => validPermit })],
 			["asynchronous error", (reply) => reply({ version: 1, authorize: async () => throws() })],
@@ -168,7 +225,7 @@ describe("optional Plan review integration", () => {
 		for (const [label, invalidResponse] of invalid) {
 			respond = invalidResponse;
 			await assert.rejects(() => execute({ action: "create", title: "Must not add" }), safeFailure, label);
-			assert.deepEqual((await execute({ action: "list", scope: "all" })).details.tasks, expectedTasks, label);
+			assert.deepEqual(await reviewedTasks(bus, execute), expectedTasks, label);
 		}
 		const emit = bus.emit;
 		bus.emit = throws;
@@ -178,7 +235,7 @@ describe("optional Plan review integration", () => {
 
 		respond = (reply) => reply(null);
 		const beforeRead = discoveries;
-		assert.deepEqual((await execute({ action: "list", scope: "all" })).details.tasks, expectedTasks);
+		assert.deepEqual(await reviewedTasks(bus, execute), expectedTasks);
 		assert.equal((await execute({ action: "show", id: created.id })).details.task.id, created.id);
 		await command.handler(`complete ${created.id}`, ctx);
 		assert.equal(discoveries, beforeRead, "reads and user commands do not consult the guard");
@@ -230,7 +287,7 @@ describe("optional Plan review integration", () => {
 		const bus = createEventBus();
 		const { command, tool } = harness(bus);
 		const payloads: unknown[] = [];
-		bus.on(PLAN_REVIEW_CHANNEL, (data) => payloads.push(data));
+		bus.on(PLAN_REVIEW_CHANNEL, (data) => { if ((data as GuardDiscovery).kind !== "result-evidence") payloads.push(data); });
 		const task = (await tool.execute("create", { action: "create", title: "Agent task" }, undefined, undefined, ctx)).details.task;
 		await tool.execute("list", { action: "list", scope: "all" }, undefined, undefined, ctx);
 		assert.deepEqual(payloads.map((data) => (data as GuardDiscovery).kind), ["guard"], "ordinary tool writes do not emit manual notices");
@@ -295,10 +352,12 @@ describe("optional Plan review integration", () => {
 			const bus = createEventBus();
 			const { command, tool } = harness(bus);
 			const execute = (operation: TaskOperation) => tool.execute("review", operation, undefined, undefined, ctx);
-			const target = (await execute({ action: "create", title: "Open work" })).details.task as Task;
-			const manual = (await execute({ action: "create", title: "Manual work", status: "in_progress" })).details.task as Task;
+			const target = (await execute({ action: "create", title: "Open work" })).details.task as TaskSummary;
+			const manual = (await execute({ action: "create", title: "Manual work", status: "in_progress" })).details.task as TaskSummary;
 			await execute({ action: "create", title: "Archived work", status: "archived" });
-			const list = async (): Promise<Task[]> => (await execute({ action: "list", scope: "all" })).details.tasks;
+			await runSessionOperation(owner, {action: "comment", id: manual.id, author: "user", text: "First"});
+			await runSessionOperation(owner, {action: "comment", id: manual.id, author: "agent", text: "Second"});
+			const list = () => reviewedTasks(bus, execute);
 			let expectedTasks = await list();
 			onGuardRequest(bus, ({ reply }) => reply({ version: 1, authorize: () => ({ version: 1, expectedTasks, isCurrent: () => true }) }));
 
@@ -329,9 +388,14 @@ describe("optional Plan review integration", () => {
 
 			// Each canonical field matters, including fields not normally shown in a list's text output.
 			const current = await list();
+			const comments = current.find((task) => task.id === manual.id)!.comments;
 			for (const patch of [
 				{ id: "alternative-id" }, { title: "Edited title" }, { notes: "Edited notes" }, { priority: "urgent" },
 				{ status: "blocked" }, { dependencies: [target.id] },
+				{comments: []}, {comments: [...comments].reverse()},
+				{comments: [{...comments[0], text: "Rewritten"}, comments[1]]},
+				{comments: [{...comments[0], author: "agent"}, comments[1]]},
+				{comments: [{...comments[0], created: "2026-01-01T00:00:00.000Z"}, comments[1]]},
 				{ created: "2026-01-01T00:00:00.000Z" }, { updated: "2026-01-01T00:00:00.000Z" },
 			]) {
 				expectedTasks = current.map((task) => task.id === manual.id ? { ...task, ...patch } as Task : task);
@@ -339,7 +403,7 @@ describe("optional Plan review integration", () => {
 			}
 			expectedTasks = current;
 			if (owner.filePath) {
-				const malformed = "---\ntelos_version: 1\ntasks: [PRIVATE_TASK_CONTENT\n---\n";
+				const malformed = '{"telos_version":2,"tasks":[PRIVATE_TASK_CONTENT';
 				await writeFile(owner.filePath, malformed);
 				await assert.rejects(() => execute({ action: "create", title: "Invalid artifact" }), (error: unknown) => {
 					assert.match(String(error), /Plan review/i);
@@ -356,10 +420,11 @@ describe("optional Plan review integration", () => {
 		const bus = createEventBus();
 		const { tool } = harness(bus);
 		const execute = (operation: TaskOperation) => tool.execute("guarded", operation, undefined, undefined, ctx);
-		const done = (await execute({ action: "create", title: "Completed work", status: "done" })).details.task as Task;
-		const archived = (await execute({ action: "create", title: "Archived work", status: "archived" })).details.task as Task;
-		const working = (await execute({ action: "create", title: "In progress", status: "in_progress", notes: "Prior work" })).details.task as Task;
-		const list = async (): Promise<Task[]> => (await execute({ action: "list", scope: "all" })).details.tasks;
+		const done = (await execute({ action: "create", title: "Completed work", status: "done" })).details.task as TaskSummary;
+		const archived = (await execute({ action: "create", title: "Archived work", status: "archived" })).details.task as TaskSummary;
+		let working = (await execute({ action: "create", title: "In progress", status: "in_progress", notes: "Prior work" })).details.task as TaskSummary;
+		working = (await execute({ action: "comment", id: working.id, text: "Prior progress history", author: "agent" })).details.task as TaskSummary;
+		const list = () => reviewedTasks(bus, execute);
 		let expectedTasks = await list();
 		const requests: TaskOperation[] = [];
 		onGuardRequest(bus, ({ reply }) => reply({ version: 1, authorize: ({ operation }: { operation: TaskOperation }) => {
@@ -377,6 +442,7 @@ describe("optional Plan review integration", () => {
 			{ action: "update", id: archived.id, title: "Overwrite archived work" },
 			{ action: "update", id: "not-found", title: "Unknown task" },
 			{ action: "update", id: working.id },
+			{ action: "comment", id: working.id, text: "Forbidden during review", author: "agent" },
 			{ action: "status", id: working.id, status: "done" },
 			{ action: "complete", id: working.id },
 			{ action: "reopen", id: done.id },
@@ -401,8 +467,10 @@ describe("optional Plan review integration", () => {
 		assert.equal(updated.task.notes, "");
 		assert.equal(updated.task.priority, "high");
 		assert.equal(updated.task.title, "Refined work");
+		assert.equal(updated.task.commentCount, working.commentCount);
+		assert.equal((await loadSessionTasks(captureTaskSession(ctx))).artifact.tasks.find((task) => task.id === working.id)!.comments[0].text, "Prior progress history");
 		expectedTasks = await list();
-		assert.deepEqual(expectedTasks.filter((task) => task.id !== working.id), [done, archived]);
+		assert.deepEqual(expectedTasks.filter((task) => task.id !== working.id).map(summarizeTask), [done, archived]);
 		const created = (await execute({ action: "create", title: "Another task", status: "todo", dependencies: [working.id] })).details;
 		assert.equal(created.rejected, false);
 		assert.equal(created.task.status, "todo");
@@ -475,7 +543,7 @@ describe("optional Plan review integration", () => {
 		const { tool } = harness(bus);
 		const execute = (operation: TaskOperation, signal?: AbortSignal) => tool.execute("durable", operation, signal, undefined, ctx);
 		const task = (await execute({ action: "create", title: "Manual progress", status: "in_progress", notes: "Keep" })).details.task as Task;
-		const expectedTasks = (await execute({ action: "list", scope: "all" })).details.tasks;
+		const expectedTasks = await reviewedTasks(bus, execute);
 		let live = true;
 		onGuardRequest(bus, ({ reply }) => reply({ version: 1, authorize: () => ({ version: 1, expectedTasks, isCurrent: () => live }) }));
 		const before = await readFile(filePath, "utf8");
@@ -518,7 +586,7 @@ describe("optional Plan review integration", () => {
 		try {
 			const result = await execute({ action: "update", id: task.id, notes: "Committed refinement" }, controller.signal);
 			assert.equal(result.details.rejected, false, "revocation after commit cannot turn a committed write into a rejection");
-			assert.deepEqual((await loadSessionTasks(owner)).artifact.tasks, [result.details.task]);
+			assert.deepEqual((await loadSessionTasks(owner)).artifact.tasks.map(summarizeTask), [result.details.task]);
 			assert.equal(result.details.task.status, "in_progress");
 			assert.deepEqual(await readdir(dirname(filePath)), originalFiles);
 		} finally { renameMock.mock.restore(); syncBuiltinESMExports(); }
@@ -526,6 +594,183 @@ describe("optional Plan review integration", () => {
 });
 
 describe("Telos command/tool integration", () => {
+	it("lets the agent append a comment, assigns attribution itself, and shows history only in task details", async () => {
+		const ctx = context(await directory(), "agent-comments");
+		const { tool, command } = harness();
+		const execute = (params: Record<string, unknown>) => tool.execute("comment-test", params, undefined, undefined, ctx);
+		const id = (await execute({action: "create", title: "Verify", notes: "Keep this note"})).details.task.id;
+		const text = "  Verified café\nSecond line  ";
+		const result = await execute({action: "comment", id, text, author: "user", created: "forged", status: "done"});
+		assert.equal(result.details.task.status, "todo");
+		assert.equal(result.details.task.notes, "Keep this note");
+		const [comment] = (await loadSessionTasks(captureTaskSession(ctx))).artifact.tasks[0].comments;
+		assert.deepEqual(comment, {author: "agent", text, created: result.details.task.updated});
+		assert.equal(new Date(comment.created).toISOString(), comment.created);
+		const list = await execute({action: "list", scope: "all"});
+		assert.ok(!list.content[0].text.includes(text));
+		assert.equal(list.details.tasks[0].commentCount, 1);
+		assert.doesNotMatch(JSON.stringify(list.details), /Verified café/, "compact details may themselves be provider-bound");
+		assert.deepEqual(list.details.tasks[0], result.details.task);
+		const details = await execute({action: "show", id});
+		assert.ok(details.content[0].text.includes(JSON.stringify(text)));
+		assert.ok(details.content[0].text.includes("agent"));
+		assert.match(await command.handler(`comment ${id} Must not create a CLI route`, ctx), /unknown|invalid/i);
+		assert.equal((await execute({action: "show", id})).details.task.commentCount, 1);
+	});
+	it("bounds task show text and lets the agent read earlier pages of an append-only thread", async () => {
+		const ctx = context(await directory(), "comment-pages");
+		const {tool} = harness();
+		const execute = (params: Record<string, unknown>) => tool.execute("page-test", params, undefined, undefined, ctx);
+		const id = (await execute({action: "create", title: "Thread"})).details.task.id;
+		const comments = Array.from({length: 6}, (_, index) => `Comment number ${index + 1}: ${"😀\n".repeat(490)}`);
+		for (const text of comments) await execute({action: "comment", id, text});
+		const latest = await execute({action: "show", id});
+		assert.match(latest.content[0].text, /page 2\/2/i);
+		assert.ok(latest.content[0].text.includes(JSON.stringify(comments[5])));
+		assert.doesNotMatch(latest.content[0].text, /Comment number 1:/);
+		const first = await execute({action: "show", id, commentPage: 1});
+		assert.match(first.content[0].text, /page 1\/2/i);
+		assert.ok(comments.slice(0, 5).every((text) => first.content[0].text.includes(JSON.stringify(text))));
+		assert.doesNotMatch(first.content[0].text, /Comment number 6:/);
+		for (const result of [latest, first]) {
+			assert.ok(Buffer.byteLength(result.content[0].text, "utf8") < 50 * 1024);
+			assert.ok(result.content[0].text.split("\n").length < 2000);
+			assert.equal(result.details.task.commentCount, 6, "the guard snapshot covers all comments");
+			assert.doesNotMatch(JSON.stringify(result.details), /Comment number/);
+		}
+		await assert.rejects(() => execute({action: "show", id, commentPage: 3}), /comment page/i);
+	});
+
+	it("keeps requested comment pages readable even with oversized task metadata", async () => {
+		const ctx = context(await directory(), "large-comment-metadata");
+		const {tool} = harness();
+		const execute = (params: Record<string, unknown>) => tool.execute("page-budget", params, undefined, undefined, ctx);
+		const notes = "Large note line.\n".repeat(5000);
+		const id = (await execute({action: "create", title: "Thread", notes})).details.task.id;
+		const comments = Array.from({length: 6}, (_, index) => `Comment ${index + 1}: ${"\u0000".repeat(980)}`);
+		for (const text of comments) await execute({action: "comment", id, text});
+		for (const page of [1, 2]) {
+			const result = await execute({action: "show", id, commentPage: page});
+			const output = result.content[0].text;
+			assert.match(output, new RegExp(`page ${page}/2`));
+			for (const text of comments.slice((page - 1) * 5, page * 5)) assert.ok(output.includes(JSON.stringify(text)));
+			assert.ok(Buffer.byteLength(output) < 50 * 1024 + 256);
+			assert.equal(result.details.task.notes, notes);
+		}
+		const manual = await runSessionOperation(captureTaskSession(ctx), {action: "show", id});
+		assert.ok(manual.text.includes(notes), "manual reads retain complete metadata and history");
+	});
+
+	it("posts an interactive user comment once and invalidates a Plan review before the manual write", {timeout: 5000}, async () => {
+		const ctx = withFooter(context(await directory(), "manual-comment"));
+		const owner = captureTaskSession(ctx);
+		const created = await runSessionOperation(owner, {action: "create", title: "Task to comment on", status: "done"});
+		const id = created.task!.id;
+		const bus = createEventBus();
+		const {command, events} = harness(bus);
+		const notices: unknown[] = [];
+		let beforeMutation: ReturnType<typeof runSessionOperation> | undefined;
+		bus.on(PLAN_REVIEW_CHANNEL, (value) => {
+			notices.push(value);
+			beforeMutation = runSessionOperation(owner, {action: "show", id});
+		});
+		let component: any;
+		const mounted = Promise.withResolvers<void>();
+		const rendered = Promise.withResolvers<void>();
+		const interactive = {...ctx, ui: {...ctx.ui, custom: (factory: any, options: any) => new Promise<void>((done) => {
+			assert.notEqual(options?.overlay, true, "the task viewer belongs in the original inline editor area");
+			component = factory({terminal: {rows: 36}, requestRender: () => {
+				if (component?.render(120).join("\n").includes("Comments · 1/100")) rendered.resolve();
+			}}, ctx.ui.theme, new KeybindingsManager(TUI_KEYBINDINGS), done);
+			component.focused = true;
+			mounted.resolve();
+		})}};
+		const running = command.handler("", interactive);
+		await mounted.promise;
+		try {
+			await waitForTaskLoad(component);
+			component.handleInput("\r");
+			assert.match(component.render(120).join("\n"), /c to add a comment/);
+			component.handleInput("c");
+			component.render(120);
+			component.handleInput("  Verified in staging.  ");
+			assert.deepEqual(notices, [], "opening and typing must not invalidate Plan review");
+			component.handleInput("\r");
+			component.handleInput("\r");
+			await rendered.promise;
+			assert.deepEqual(notices, [{version: 1, kind: "manual-mutation", cwd: owner.cwd, sessionId: owner.sessionId}]);
+			assert.deepEqual((await beforeMutation!).task!.comments, [], "notice occurs before entering the task queue");
+			const [task] = (await loadSessionTasks(owner)).artifact.tasks;
+			assert.equal(task.status, "done");
+			assert.deepEqual(task.comments, [{author: "user", created: task.updated, text: "  Verified in staging.  "}]);
+		} finally {
+			await events.get("session_shutdown")!({reason: "reload"}, interactive);
+			await running;
+		}
+	});
+
+	it("retains a cancelled translation draft across tree/reload in its original session only", {timeout: 5000}, async () => {
+		const cwd = await directory();
+		const file = join(cwd, "comment-recovery.jsonl");
+		await writeFile(file, JSON.stringify({type: "session", id: "recovery", cwd}) + "\n");
+		const ctx = withFooter(context(cwd, "recovery", file));
+		const owner = captureTaskSession(ctx);
+		const created = await runSessionOperation(owner, {action: "create", title: "Original task"});
+		const bus = createEventBus();
+		const first = harness(bus);
+		const started = Promise.withResolvers<AbortSignal>();
+		const late = Promise.withResolvers<unknown>();
+		const unsubscribe = bus.on("pithos.translate.input", (value) => (value as {reply(value: unknown): void}).reply({version: 1,
+			translate(_text: string, signal: AbortSignal) {started.resolve(signal); return late.promise;}}));
+		let mounted = Promise.withResolvers<any>();
+		const open = (command: any, context: ReturnType<typeof withFooter>) => {
+			mounted = Promise.withResolvers<any>();
+			const pending = command.handler("", {...context, ui: {...context.ui, custom: (factory: any) => new Promise<void>((done) => {
+				const component = factory({terminal: {rows: 36}, requestRender() {}}, context.ui.theme, new KeybindingsManager(TUI_KEYBINDINGS), done);
+				component.focused = true;
+				mounted.resolve(component);
+			})}});
+			return {pending, screen: mounted.promise.then(async (component) => {
+				await waitForTaskLoad(component);
+				return component;
+			})};
+		};
+		const source = "Interrupted original draft";
+		const firstView = open(first.command, ctx);
+		const screen = await firstView.screen;
+		screen.handleInput("\r"); screen.handleInput("c"); screen.render(120); screen.handleInput(source); screen.handleInput("\r");
+		const signal = await started.promise;
+		await first.events.get("session_tree")!({}, ctx);
+		await firstView.pending;
+		assert.ok(signal.aborted);
+		assert.deepEqual((await loadSessionTasks(owner)).artifact.tasks[0].comments, []);
+		unsubscribe();
+		late.resolve({ok: true, text: "Never post late"});
+		await first.events.get("session_shutdown")!({reason: "reload"}, ctx);
+		const reloaded = harness(bus);
+		const other = withFooter(context(cwd, "other", join(cwd, "other.jsonl")));
+		const otherView = open(reloaded.command, other);
+		const otherScreen = await otherView.screen;
+		assert.doesNotMatch(otherScreen.render(120).join("\n"), /Interrupted original/);
+		otherScreen.handleInput("q"); await otherView.pending;
+		const recovered = open(reloaded.command, ctx);
+		const recoveredScreen = await recovered.screen;
+		const output = recoveredScreen.render(120).join("\n");
+		assert.match(output, new RegExp(created.task!.id));
+		assert.match(output, /Recovered draft.*[\s\S]*Interrupted original draft/);
+		recoveredScreen.handleInput("\r");
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		for (let i = 0; i < 100 && !(await loadSessionTasks(owner)).artifact.tasks[0].comments.length; i++) await new Promise<void>((resolve) => setTimeout(resolve, 1));
+		assert.deepEqual((await loadSessionTasks(owner)).artifact.tasks[0].comments.map(({text}) => text), [source]);
+		await reloaded.events.get("session_shutdown")!({reason: "reload"}, ctx);
+		await recovered.pending;
+		const final = harness(bus);
+		const finalView = open(final.command, ctx);
+		const finalScreen = await finalView.screen;
+		assert.doesNotMatch(finalScreen.render(120).join("\n"), /Recovered draft|Comment on/);
+		finalScreen.handleInput("q"); await finalView.pending;
+	});
+
 	it("restores progress in the footer on resume and clears it on shutdown", async () => {
 		const cwd = await directory();
 		const ctx = withFooter(context(cwd, "saved", join(cwd, "saved.jsonl")), (color, text) => `<${color}>${text}</${color}>`);
@@ -598,30 +843,29 @@ describe("Telos command/tool integration", () => {
 		let component: any;
 		let renders = 0;
 		let mounted!: () => void;
-		let rendered!: () => void;
 		const mounting = new Promise<void>((resolve) => { mounted = resolve; });
-		const rendering = new Promise<void>((resolve) => { rendered = resolve; });
-		let footerAtMount: string | undefined;
 		const interactive = { ...ctx, ui: {
 			...ctx.ui,
 			custom: async (factory: any) => {
-				footerAtMount = ctx.statuses.get("telos");
-				// A write between initial loading and mounting must be caught immediately.
+				// Changes before the inline slot is mounted must be in its first live snapshot.
 				await runSessionOperation(owner, { action: "update", id: initial.task!.id, title: "After mount", status: "in_progress" });
 				return new Promise<void>((done) => {
-					component = factory({ requestRender: () => { renders++; rendered(); } }, { fg: (_: string, text: string) => text }, {}, done);
-					assert.match(component.render(120).join("\n"), /Before mount/);
+					component = factory({ requestRender: () => { renders++; } }, { fg: (_: string, text: string) => text, strikethrough: (text: string) => text }, {}, done);
+					component.focused = true;
+					assert.match(component.render(120).join("\n"), /Loading tasks/);
 					mounted();
 				});
 			},
 		} };
 		const running = command.handler("", interactive);
 		await mounting;
-		await rendering;
-		assert(component, "custom screen was mounted");
+		await waitForTaskLoad(component);
+		assert(component, "custom screen was mounted before the load");
 		assert.match(component.render(120).join("\n"), /After mount/);
-		assert.equal(footerAtMount, "Tasks · □ 1 · ▣ 0 · ■ 0");
 		assert.equal(ctx.statuses.get("telos"), "Tasks · □ 0 · ▣ 1 · ■ 0");
+		await runSessionOperation(owner, {action: "update", id: initial.task!.id, title: "Live refresh", status: "done"});
+		await waitForView(() => component.render(120).join("\n").includes("Live refresh"), "task changes did not refresh the mounted view");
+		assert.equal(ctx.statuses.get("telos"), "Tasks · □ 0 · ▣ 0 · ■ 1");
 		assert.match(component.render(120).join("\n"), /Ephemeral session/);
 		assert(events.has("session_shutdown"));
 		await events.get("session_shutdown")!({ type: "session_shutdown", reason: "new" }, interactive);
@@ -630,6 +874,31 @@ describe("Telos command/tool integration", () => {
 		component.updateTasks([]);
 		assert.equal(renders, count, "disposed screen ignores late updates");
 		assert.deepEqual(await readdir(cwd), []);
+	});
+
+	it("keeps one mounted inline task viewer and settles its command if the host disposes it", {timeout: 5000}, async () => {
+		const ctx = withFooter(context(await directory(), "one-inline-view"));
+		const {command} = harness();
+		const mounted = Promise.withResolvers<any>();
+		let mounts = 0;
+		let overlay: boolean | undefined;
+		const interactive = {...ctx, ui: {...ctx.ui, custom: (factory: any, options?: {overlay?: boolean}) => new Promise<void>((done) => {
+			if (++mounts > 1) { done(); return; }
+			overlay = options?.overlay;
+			const component = factory({terminal: {rows: 24}, requestRender() {}}, ctx.ui.theme, new KeybindingsManager(TUI_KEYBINDINGS), done);
+			component.focused = true;
+			mounted.resolve(component);
+		})}};
+		const opened = command.handler("", interactive);
+		const component = await mounted.promise;
+		try {
+			assert.notEqual(overlay, true, "use the original inline editor slot");
+			assert.match(await command.handler("", interactive), /already open/i);
+			assert.equal(mounts, 1);
+		} finally {
+			component.dispose();
+			await opened;
+		}
 	});
 
 	it("applies the configured visible count to the open task screen", async (t) => {
@@ -655,11 +924,12 @@ describe("Telos command/tool integration", () => {
 				notify: () => {},
 				custom: (factory: any) => new Promise<void>((done) => {
 					component = factory({ requestRender: () => {} }, { fg: (_: string, text: string) => text }, {}, done);
+					component.focused = true;
 					mounted();
 				}),
 			} });
 			await mounting;
-			await new Promise<void>((resolve) => setImmediate(resolve));
+			await waitForView(() => component.render(120).join("\n").includes("1–3 of 12"), "configured row count did not load");
 			const lines = component.render(120);
 			assert.equal(lines.filter((line: string) => line.includes("TSK-")).length, 3);
 			assert(lines.join("\n").includes("1–3 of 12"));
