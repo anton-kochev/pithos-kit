@@ -45,6 +45,7 @@ test("Guild mode copies a closed package subset but keeps the same isolated cont
   assert.equal(result.status, 0, result.stderr);
   for (const file of ["guild/package.json", "guild/extensions/index.ts", "guild/src/runner.ts", "guild/agents/roles/explorer.md", "guild/agents/roles/coder.md", "guild/agents/profiles/typescript.md", "offline-guild-bootstrap.ts", "child-observer.ts", "offline-diagnostics.ts", "scoped-auth-identity.ts", "native-config.ts", "native-input-contracts.ts", "native-policy.ts", "native-runtime-input.ts"]) assert.ok(result.assets.includes(file), file);
   assert.ok(!result.assets.some(file => /node_modules|auth.json|\.pi\/|\.pithos/.test(file)));
+  for (const file of ["guild/src/commit.ts", "guild/skills/conventional-commit", "guild/skills/conventional-commit/SKILL.md"]) assert.ok(!result.assets.includes(file), file);
   const create = result.calls.find(args => args[0] === "create")!;
   assert.equal(create.at(-1), "--synthetic-guild"); assert.equal(create[create.indexOf("--network") + 1], "none");
   assert.equal(create.filter(arg => arg === "--mount").length, 2);

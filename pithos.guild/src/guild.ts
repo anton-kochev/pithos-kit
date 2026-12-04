@@ -55,7 +55,6 @@ import {
 } from "./ui";
 import { GuildRunTracker, type GuildRunPhase } from "./visibility";
 import { createPithosLogger, errorMetadata, usageMetadata } from "./logging";
-import registerCommitWorkflow from "./commit";
 
 const MAX_MODEL_OUTPUT_BYTES = 50 * 1024;
 const GUILD_HANDOVER_MESSAGE_TYPE = "guild-handover";
@@ -315,7 +314,6 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 	log.info("extension.register");
 	const createTraceRecorder = dependencies.createTraceRecorder ?? (() => createGuildTraceRecorder({ log }));
 	let traceRecorder: GuildTraceRecorder | undefined;
-	registerCommitWorkflow(pi);
 
 	// Session-local observation; inspection never owns child execution.
 	const transcriptStore = (dependencies.createTranscriptStore ?? (() => new LiveTranscriptStore()))();

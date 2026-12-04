@@ -143,9 +143,13 @@ exec pi "$@"
 
 The isolated launcher installation uses `--legacy-peer-deps` so npm does not auto-install Atlas's Pi peer under the persistent prefix. Keep the Atlas bin directory itself out of the launcher's search `PATH`; the wrapper symlink already resolves the launcher. The wrapper path must precede the intended real Pi bin directory. The launcher forwards Pi's arguments and standard streams unchanged and propagates its exit code or terminating signal. It produces no patch status output during successful startup; patch diagnostics go to standard error on refusal. `pithos-atlas-pi` may also be invoked directly when replacing the command name is unnecessary.
 
-## Software-development workflow migration to Guild
+## Software-development workflow migrations
 
-Software-development skills and commit workflows now belong to [`@pithos-kit/guild`](https://www.npmjs.com/package/@pithos-kit/guild), so Atlas no longer bundles or advertises TDD or Conventional Commit capabilities. Pair Atlas 0.6.0 or later with Guild 0.3.0 so exactly one active package owns `/commit`, `create_commit`, `conventional-commit`, and TDD. Loading Guild 0.3.0 beside an older Atlas release causes duplicate command, tool, and skill ownership.
+Atlas 0.6.0 stopped bundling TDD and Conventional Commit resources when they moved to [`@pithos-kit/guild`](https://www.npmjs.com/package/@pithos-kit/guild) 0.3.0. The historical cutover required Atlas 0.6.0 or later (or disabling older Atlas) to avoid duplicate ownership. TDD remains with Guild.
+
+In the unreleased commit-workflow migration, Pithos's bundled local extension owns `/commit`, `create_commit(message, noVerify?)`, and the `conventional-commit` skill, including context-scoped staging, mandatory interactive confirmation, and the direct commit guard. Atlas's bundled companion catalog no longer advertises these under Guild. Migrated Guild does not provide a confirmed commit workflow in standalone Pi.
+
+Any older Atlas that still owns commit resources must already be upgraded or disabled. Upgrade Pithos to a build with the bundled local commit workflow **first**, then use migrated Guild, coordinating the rebuild/restart to avoid loading two commit owners. Old Pithos with migrated Guild has no confirmed commit workflow; keep a compatible Pithos/Guild pair if rolling back. The version pins in this README refer to existing releases, not a new release of this migration.
 
 The earlier `@pithos-kit/skills` package remains retired. Remove it at every scope where it was installed, then remove its future-build pin through `/pithos config`:
 

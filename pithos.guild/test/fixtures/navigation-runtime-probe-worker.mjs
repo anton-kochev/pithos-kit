@@ -259,7 +259,7 @@ for (const name of cases) {
     // Factory/binding may append setup entries (e.g. thinking level). Snapshot the
     // actual starting leaf after setup, not the last message used to seed history.
     assert.deepEqual(session.extensionRunner.getAllRegisteredTools().map(tool => tool.definition.name).sort(),
-      ["create_commit", "guild_handover", "guild_review_phase"]);
+      ["guild_handover", "guild_review_phase"]);
     assert.equal(guild.extensions[0].handlers.has("app_interrupt"), false);
     assert.equal(typeof guild.control.run, "function", "Controllable runner seam is required");
     guild.control.run = async options => {

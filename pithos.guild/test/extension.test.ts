@@ -1033,73 +1033,45 @@ describe("guild extension", () => {
     }
   });
 
-  it("registers Guild as the confirmed commit workflow owner", async () => {
+  it("does not register Pithos's confirmed commit command or tool", () => {
     const pi = fakePi();
     registerGuild(pi.api as never, { run: successfulRunner });
 
-    assert.ok(pi.commands.has("commit"));
-    assert.ok(pi.tools.has("create_commit"));
+    assert.equal(pi.commands.has("commit"), false);
+    assert.equal(pi.commands.has("skill:conventional-commit"), false);
+    assert.equal(pi.tools.has("create_commit"), false);
     assert.ok(pi.handlers.has("input"));
     assert.ok(pi.handlers.has("tool_call"));
-
-    const notifications: string[] = [];
-    const ctx: any = context();
-    ctx.ui.notify = (message: string) => notifications.push(message);
-    await pi.commands.get("commit").handler("--help", ctx);
-
-    assert.equal(pi.messages.length, 0);
-    assert.match(notifications[0] ?? "", /Usage: \/commit \[instructions\]/);
   });
 
-  it("handles conventional-commit skill help without starting an agent turn", async () => {
+  it("leaves commit workflow help to Pithos", async () => {
     const pi = fakePi();
     registerGuild(pi.api as never, { run: successfulRunner });
     const notifications: string[] = [];
     const ctx: any = context();
     ctx.ui.notify = (message: string) => notifications.push(message);
 
-    const result = await pi.handlers.get("input")(
-      { text: "/skill:conventional-commit --help" },
-      ctx,
+    for (const command of ["/commit", "/skill:conventional-commit"]) {
+      for (const flag of ["--help", "-h"]) {
+        const result = await pi.handlers.get("input")({ source: "interactive", text: `${command} ${flag}` }, ctx);
+        assert.deepEqual(result, { action: "continue" });
+      }
+    }
+    assert.equal(pi.messages.length, 0);
+    assert.deepEqual(notifications, []);
+  });
+
+  it("does not install a second direct commit guard alongside Pithos", async () => {
+    const pi = fakePi();
+    registerGuild(pi.api as never, { run: successfulRunner });
+
+    // Observe only Guild's hook; Pithos owns the confirmation guard.
+    const result = await pi.handlers.get("tool_call")(
+      { toolName: "bash", input: { command: 'git commit -m "test: fixture"' } },
+      context(),
     );
 
-    assert.deepEqual(result, { action: "handled" });
-    assert.equal(pi.messages.length, 0);
-    assert.match(notifications[0] ?? "", /Usage: \/skill:conventional-commit \[instructions\]/);
-    assert.match(notifications[0] ?? "", /interactive confirmation/i);
-  });
-
-  it("starts the confirmed commit workflow without committing directly", async () => {
-    const pi = fakePi();
-    registerGuild(pi.api as never, { run: successfulRunner });
-
-    await pi.commands.get("commit").handler("Guild queue changes", context());
-
-    assert.equal(pi.messages.length, 1);
-    assert.equal(pi.messages[0].message.customType, "guild-commit-workflow");
-    assert.equal(pi.messages[0].message.display, false);
-    assert.match(pi.messages[0].message.content, /Guild queue changes/);
-    assert.match(pi.messages[0].message.content, /create_commit/);
-    assert.deepEqual(pi.messages[0].options, { triggerTurn: true });
-  });
-
-  it("retains the commit workflow Plan-mode gate", async () => {
-    for (const data of [{ active: true }, {}]) {
-      const pi = fakePi();
-      const notifications: string[] = [];
-      registerGuild(pi.api as never, { run: successfulRunner });
-      const ctx: any = context({
-        sessionManager: {
-          getBranch: () => [{ type: "custom", customType: "plan-theme-state", data }],
-        },
-      });
-      ctx.ui.notify = (message: string) => notifications.push(message);
-
-      await pi.commands.get("commit").handler("", ctx);
-
-      assert.equal(pi.messages.length, 0);
-      assert.match(notifications[0] ?? "", /commit.*unavailable.*Plan mode/i);
-    }
+    assert.equal(result, undefined);
   });
 });
 
@@ -1733,8 +1705,8 @@ it("registration captures a lazy receiver-preserving bus and immutable parent-on
     process.env.PITHOS_GUILD_PLAN_MODE = mode === "standalone" ? "required" : "standalone";
     pi.api.events = new EventEmitter();
     assert.equal(emissions, 0); assert.equal(launches, 0);
-    assert.deepEqual([...pi.tools.keys()].sort(), ["create_commit", "guild_handover", "guild_review_phase"]);
-    assert.deepEqual([...pi.commands.keys()].sort(), ["commit", "guild"]);
+    assert.deepEqual([...pi.tools.keys()].sort(), ["guild_handover", "guild_review_phase"]);
+    assert.deepEqual([...pi.commands.keys()].sort(), ["guild"]);
     assert.equal((await pi.tool.execute("lazy", { role: "explorer", profile: "general", task: "tool" }, undefined, undefined, ctx)).details.status, "completed");
     assert.ok(emissions > 0, "blocking work discovers on the captured bus"); assert.equal(launches, 0);
     const blockingEmissions = emissions;
@@ -2801,7 +2773,7 @@ it("semantic interrupt unavailable capabilities preserve legacy blocking admissi
   await pi.handlers.get("session_start")({}, ctx);
   assert.equal((await pi.tool.execute(`semantic-${variant}`, {role: "explorer", profile: "general", task: "legacy"}, undefined, undefined, ctx)).details.status, "completed");
   assert.equal(launches, 1); assert.equal(subscriptions, 0);
-  assert.deepEqual([...pi.tools.keys()].sort(), ["create_commit", "guild_handover", "guild_review_phase"]);
+  assert.deepEqual([...pi.tools.keys()].sort(), ["guild_handover", "guild_review_phase"]);
   assert.equal(pi.entries.length, 0);
   await pi.handlers.get("session_shutdown")({}, ctx);
  }
@@ -2899,7 +2871,7 @@ it("public background composition qualifies inventory and persists admission bef
   await pi.handlers.get("session_start")({}, ctx);
   await pi.handlers.get("session_start")({}, ctx);
   assert.equal(interrupts.length, 1);
-  assert.deepEqual(pi.api.getActiveTools().filter(name => name !== "guild_handover" && name !== "create_commit").sort(),
+  assert.deepEqual(pi.api.getActiveTools().filter(name => name !== "guild_handover").sort(),
    ["guild_cancel", "guild_send", "guild_start", "guild_status", "guild_wait"]);
   const admitted = await pi.tools.get("guild_start").execute("start", {role: "coder", profile: "general", task: "Work"}, undefined, undefined, ctx);
   assert.equal(typeof admitted.details.runId, "string");
@@ -3657,7 +3629,7 @@ it("atomic qualification never substitutes for the independent semantic interrup
  delete (ctx.ui as any).semanticInterrupt;
  registerGuild(pi.api as never, {run: successfulRunner});
  await pi.handlers.get("session_start")({}, ctx);
- assert.deepEqual([...pi.tools.keys()].sort(), ["create_commit", "guild_handover", "guild_review_phase"]);
+ assert.deepEqual([...pi.tools.keys()].sort(), ["guild_handover", "guild_review_phase"]);
  assert.equal((await pi.tool.execute("legacy", {role: "explorer", profile: "general", task: "legacy"}, undefined, undefined, ctx)).details.status, "completed");
  await pi.handlers.get("session_shutdown")({}, ctx);
 });
