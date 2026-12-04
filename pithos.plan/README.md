@@ -105,9 +105,16 @@ translation provider in one request. Translate protects code and link
 destinations before the request, but this is not secret redaction. The provider
 can receive private prose, and its pricing, privacy terms, and limits apply.
 
-If Translate is missing, off, or cannot translate the checkpoint, the viewer
-keeps the original. The reading copy is not stored in the session. RPC previews,
-approval, and the published file still use only the original checkpoint.
+The indicator starts only after Plan finds a compatible output translation
+provider and is about to send the request. If the request finishes without a
+reading copy, the indicator clears and the original remains. The reading copy
+is not stored in the session. RPC previews, approval, and the published file
+still use only the original checkpoint.
+
+When wiring a `PlanPreviewTranslator`, call its `onStart` callback just before
+invoking the provider, not during discovery. Keep animation cleanup tied to the
+preview's abort signal as well as request completion: a provider may ignore
+cancellation and never settle.
 
 ## Exact session checkpoints
 
