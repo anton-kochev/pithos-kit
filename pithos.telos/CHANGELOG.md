@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+**Breaking:** Saved checklists now use JSON. Existing Markdown checklists stay on disk but are ignored; there is no automatic migration.
+
+- Add append-only task comments in `/tasks` and `telos_tasks`, with timestamps and user or agent attribution.
+- Guide agents to track progress on matching tasks and verify work before marking it complete.
+- Use Plan 0.7.1 or later for guarded checklist reviews with this version.
+
 ## 0.7.0
 
 ### Added

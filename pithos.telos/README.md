@@ -40,7 +40,7 @@ pi -e ./pithos.telos
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/telos": "npm:0.7.0"
+    "@pithos-kit/telos": "npm:0.8.0"
 ```
 
 ## Usage
@@ -204,7 +204,7 @@ When the user requests work that matches existing session tasks, the main agent 
 
 ### Optional Plan review integration
 
-Plan 0.7.0 and compatible later versions can require the main agent to review the current checklist after an approved first or changed plan publication (save or exit). Plan owns that review, including deciding whether existing tasks already cover the work; Telos does not generate tasks from plan text. A guarded `telos_tasks` write may only create a new `todo` task or refine the title, notes, priority, or dependencies of an unfinished task. It cannot append comments, change task status, or overwrite done/archived tasks. `/tasks` commands do not require Plan authorization, and outside a Plan review the tool works as before.
+Plan 0.7.1 and compatible later versions can require the main agent to review the current checklist after an approved first or changed plan publication (save or exit). Plan owns that review, including deciding whether existing tasks already cover the work; Telos does not generate tasks from plan text. A guarded `telos_tasks` write may only create a new `todo` task or refine the title, notes, priority, or dependencies of an unfinished task. It cannot append comments, change task status, or overwrite done/archived tasks. `/tasks` commands do not require Plan authorization, and outside a Plan review the tool works as before.
 
 Starting a manual checklist edit with `/tasks`, including submitting a comment for persistence, during an active review invalidates that attempt, even if the write subsequently fails. Merely opening the comment editor or starting a translation does not invalidate review. Retry `/plan save` or `/plan exit` to review the latest checklist without republishing unchanged plan bytes. Viewing tasks, help, cleanup, and rejected physical deletion do not interrupt the review.
 

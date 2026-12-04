@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Support guarded task review with Telos 0.8.0 without exposing full comment history to the model. Telos 0.7.0 remains supported.
+
 ## 0.7.0
 
 ### Added

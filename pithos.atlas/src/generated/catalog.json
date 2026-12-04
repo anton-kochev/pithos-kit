@@ -409,7 +409,7 @@
     },
     {
       "name": "@pithos-kit/plan",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "description": "Session-owned read-only planning with durable checkpoints, explicit lifecycle commands, previews, and conflict-safe atomic publication for Pi.",
       "pi": {
         "extensions": [
@@ -522,7 +522,7 @@
     },
     {
       "name": "@pithos-kit/telos",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "description": "Telos: session-scoped task checklists with live progress for Pi.",
       "pi": {
         "extensions": [
