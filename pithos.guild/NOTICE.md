@@ -12,4 +12,4 @@ The `dotnet-clean-architecture` skill is adapted from the corresponding MIT-lice
 
 The `content-craft` skill and `writer` role adapt the content-crafter guidance from the MIT-licensed Grimoire project. The Guild adaptation removes Claude-specific invocation and unavailable research or publishing capabilities, and makes supplied-source grounding, explicit destinations, role-owned tools, and truthful reporting central to the workflow.
 
-The `conventional-commit` skill and controlled commit workflow were transferred from `@pithos-kit/atlas` to keep software-development workflows under Guild ownership. Commit messages follow the Conventional Commits 1.0.0 specification.
+The `conventional-commit` skill and controlled commit workflow originally moved from `@pithos-kit/atlas` to consolidate software-development workflows in Guild. In the Guild 0.17.0 ownership migration, these MIT-licensed resources move to Pithos's bundled local extension together with their license and attribution notices; they are no longer shipped by migrated Guild. The workflow follows the Conventional Commits 1.0.0 specification.

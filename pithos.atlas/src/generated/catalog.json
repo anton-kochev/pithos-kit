@@ -65,7 +65,7 @@
     },
     {
       "name": "@pithos-kit/atlas",
-      "version": "0.11.1",
+      "version": "0.11.2",
       "description": "Session names, catalog, diagnostics, configuration, and guarded Pi runtime patches for pithos-kit.",
       "pi": {
         "extensions": [
@@ -227,8 +227,8 @@
     },
     {
       "name": "@pithos-kit/guild",
-      "version": "0.16.0",
-      "description": "Bounded software-development and writing Guild roles with technical discovery, delivery planning, content craft, architecture, review, comments, Conventional Commit, and TDD guidance.",
+      "version": "0.17.0",
+      "description": "Bounded software-development and writing Guild roles with technical discovery, delivery planning, content craft, architecture, review, comments, and TDD guidance.",
       "pi": {
         "extensions": [
           "./extensions"
@@ -246,16 +246,6 @@
             "name": "guild",
             "summary": "List the Guild roster, inspect background status, or request cancellation and join cleanup.",
             "usage": "/guild [--help | status [runId] | cancel <runId> | cancel-all]"
-          },
-          {
-            "name": "commit",
-            "summary": "Create a context-scoped Conventional Commit with confirmation.",
-            "usage": "/commit [instructions]"
-          },
-          {
-            "name": "skill:conventional-commit",
-            "summary": "Load the confirmed, context-aware Conventional Commit workflow explicitly.",
-            "usage": "/skill:conventional-commit [instructions]"
           },
           {
             "name": "skill:content-craft",
@@ -313,11 +303,6 @@
             "summary": "Run a blocking handover to an isolated Guild role/profile target; prefer guild_start for background work."
           },
           {
-            "name": "create_commit",
-            "summary": "Controlled git commit creator with mandatory interactive confirmation.",
-            "internal": true
-          },
-          {
             "name": "guild_start",
             "summary": "Delegate bounded background work across all Guild roles without waiting for completion (qualified hosts only)."
           },
@@ -351,10 +336,6 @@
           {
             "name": "delivery-planning",
             "summary": "Shippable scope slices, optional user stories, dependency sequencing, and agent-ready handoffs."
-          },
-          {
-            "name": "conventional-commit",
-            "summary": "Context-aware staging and confirmed Conventional Commit generation."
           },
           {
             "name": "code-comments",

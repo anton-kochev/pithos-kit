@@ -58,10 +58,10 @@ fi
 if [[ "$mode" == --synthetic-guild ]]; then
   assets="$assets offline-guild-bootstrap.ts offline-guild-admission.ts offline-guild-evidence.ts offline-diagnostics.ts child-observer.ts limits.ts trace.ts"
   guild_dir=$(cd "$script_dir/.." && pwd -P)
-  for directory in src extensions agents agents/roles agents/profiles skills skills/conventional-commit; do
+  for directory in src extensions agents agents/roles agents/profiles skills; do
     [[ -d "$guild_dir/$directory" && ! -L "$guild_dir/$directory" ]] || exit 1
   done
-  guild_assets='package.json extensions/index.ts src/agents.ts src/commit.ts src/guild.ts src/logging.ts src/run-queue.ts src/runner.ts src/safety.ts src/ui.ts src/visibility.ts skills/conventional-commit/SKILL.md'
+  guild_assets='package.json extensions/index.ts src/agents.ts src/guild.ts src/logging.ts src/run-queue.ts src/runner.ts src/safety.ts src/ui.ts src/visibility.ts'
   for role in explorer architect coder reviewer; do guild_assets="$guild_assets agents/roles/$role.md"; done
   for profile in general frontend angular typescript dotnet rust; do guild_assets="$guild_assets agents/profiles/$profile.md"; done
   for asset in $guild_assets; do

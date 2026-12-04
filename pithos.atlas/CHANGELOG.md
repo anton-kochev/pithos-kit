@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.2
+
+### Changed
+
+- Regenerated the bundled companion catalog without Guild's `/commit`, `create_commit`, and `conventional-commit` resources. The confirmed workflow moves to Pithos's bundled local extension, not Atlas; TDD remains with Guild. The [migration guidance](README.md#software-development-workflow-migrations) describes the Pithos-first upgrade and compatible rollback requirements.
+
 ## 0.11.1
 
 ### Changed

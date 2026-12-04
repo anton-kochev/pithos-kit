@@ -1,8 +1,8 @@
 # guild
 
-A standalone bounded Guild with stable exploration, architecture, implementation, review, and writing roles; reusable general, front-end, Angular, TypeScript, .NET, Rust, and Go profiles; and technical discovery, delivery planning, content-craft, repository-aware Go engineering, Clean Architecture, CQRS, code-review, code-comments, Conventional Commit, and test-driven development guidance for [pi](https://github.com/earendil-works/pi-mono).
+A standalone bounded Guild with stable exploration, architecture, implementation, review, and writing roles; reusable general, front-end, Angular, TypeScript, .NET, Rust, and Go profiles; and technical discovery, delivery planning, content-craft, repository-aware Go engineering, Clean Architecture, CQRS, code-review, code-comments, and test-driven development guidance for [pi](https://github.com/earendil-works/pi-mono).
 
-The extension adds agent-callable `guild_handover` and `guild_review_phase` tools and the controlled `create_commit` tool, plus interactive `/guild` and `/commit` commands. Every handover names a canonical `role/profile`, starts an isolated ephemeral pi process with package-controlled prompts and a role-owned hard tool allowlist, and inherits the parent session's active provider, model, thinking level, working directory, and project-trust decision.
+The extension adds agent-callable `guild_handover` and `guild_review_phase` tools, plus the interactive `/guild` command. Every handover names a canonical `role/profile`, starts an isolated ephemeral pi process with package-controlled prompts and a role-owned hard tool allowlist, and inherits the parent session's active provider, model, thinking level, working directory, and project-trust decision.
 
 ## At a glance
 
@@ -28,10 +28,10 @@ The supported Pithos launcher can select the stock runtime instead when `~/.pi/a
 
 ### Install Guild
 
-Install the current release:
+Before installing, check the [commit-workflow migration requirements](#confirmed-commits):
 
 ```bash
-pi install npm:@pithos-kit/guild@0.16.0
+pi install npm:@pithos-kit/guild@0.17.0
 ```
 
 For local development from this repository:
@@ -52,7 +52,7 @@ pi -e ./pithos.guild
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/guild": "npm:0.16.0"
+    "@pithos-kit/guild": "npm:0.17.0"
 ```
 
 ## Roles and profiles
@@ -239,22 +239,13 @@ The skill verifies substantive repository-connected .NET relevance and inspects 
 
 EF Core, Dapper, mediators, brokers, Wolverine, Marten, and other package APIs are conditional examples only. Existing versions and repository usage must support them, time-sensitive license or support decisions require current authoritative verification, and adding or changing dependencies still requires authorization. Pi-native discovery exposes the skill to the main agent when the Guild resource is enabled; Guild children do not receive ambient skills. `dotnet-clean-architecture` remains the broader source for solution and domain boundaries.
 
-Conventional Commit support also moved from Atlas to Guild. Guild 0.3.0 and later must be paired with Atlas 0.6.0 or later so exactly one active package owns `/commit`, `create_commit`, and the `conventional-commit` skill. Do not load them beside an older Atlas release that still registers these resources.
-
 ## Confirmed commits
 
-Guild alone declares `/commit`, `create_commit`, and the `conventional-commit` skill in its package metadata, and ships the skill file. This ownership does not reserve internal helper filenames such as `src/commit.ts` across packages.
+**Guild 0.17.0 ownership migration.** Pithos's bundled local commit extension takes ownership of `/commit`, `create_commit(message, noVerify?)`, and the `conventional-commit` skill (including `/skill:conventional-commit`). Migrated Guild no longer ships or registers those resources. Pithos owns the context-scoped staging workflow, mandatory interactive confirmation, and direct model-issued `git commit` guard. As before, `/commit` is unavailable while Plan mode is active or indeterminate. Guild's own Plan protection for delegation is unchanged. Standalone Guild no longer provides the confirmed commit workflow or its guard.
 
-```text
-/commit [instructions]
-/commit --help
-/skill:conventional-commit [instructions]
-/skill:conventional-commit --help
-```
+Historically, Guild 0.3.0 took TDD and Conventional Commit support from Atlas; that cutover required Atlas 0.6.0 or later (or disabling the older Atlas package) to avoid duplicate resources. TDD remains with Guild. Any older Atlas that still owns commit resources must already be upgraded or disabled before the Pithos migration.
 
-`/commit` uses existing staged changes when present. Otherwise it narrows the staging set from explicit instructions, named paths or packages, and the active task context. Ambiguous scopes require confirmation before staging, and unrelated untracked, generated, editor, session, and local-configuration files are excluded unless explicitly requested.
-
-The controlled `create_commit` tool shows the final message and staged file set for mandatory interactive confirmation. Declining leaves the index intact, missing UI fails closed, and a changed staged snapshot invalidates approval. Guild blocks direct model-issued `git commit` shell commands so the workflow cannot bypass the dialog; normal Git hooks still run. `/commit` is unavailable while `@pithos-kit/plan` Plan mode is active or indeterminate.
+When migrating, **upgrade Pithos to a build with the bundled local commit workflow first**, then use migrated Guild. Coordinate the rebuild/restart so that the active local workflow is not loaded beside an older Guild that still owns it. Old Pithos paired with migrated Guild has no confirmed commit workflow; when rolling back, restore a compatible Pithos/Guild pair rather than downgrading only one side.
 
 ## Usage
 
@@ -387,7 +378,7 @@ Agent-invoked handovers use that aggregate dashboard. Completed reports render a
 
 When the final run stops, the entire dashboard automatically disappears: widget, footer status, ticker, controller and input observer clear immediately, even with selected/expanded detail, a nonempty draft or changed focus ownership. No Esc is needed; stale callbacks cannot consume subsequent editor input. Terminal shutdown fences handover callbacks and publication before aborting execution, then independently cleans up UI and joins owned execution cleanup.
 
-For handovers, `session_shutdown` permanently closes that registration: saved entry points cannot restart work, and shutdown joins accepted execution tails and owned cleanup. Native same-session tree retirement and fresh-intent rearm are connected as described below. These guarantees do not extend to `create_commit`; semantic interrupt support is conditional as described above, and deterministic doubles and Pi 1.4.0 source inspection are not full Pi-runtime certification.
+For handovers, `session_shutdown` permanently closes that registration: saved entry points cannot restart work, and shutdown joins accepted execution tails and owned cleanup. Native same-session tree retirement and fresh-intent rearm are connected as described below. These guarantees concern Guild handovers, not Pithos's separate commit workflow; semantic interrupt support is conditional as described above, and deterministic doubles and Pi 1.4.0 source inspection are not full Pi-runtime certification.
 
 Serialization covers all blocking Guild handovers within one extension runtime. Cancellation of queued work never launches a child; cancellation of active work holds the scheduler until the child process terminates and cleanup finishes. Children share the parent's working directory; Guild creates no worktrees. Separate Pi processes and external tools remain outside this guarantee. Guild remains independent of Pi's native specialist facility and does not observe its lifecycle or messages.
 
@@ -581,7 +572,7 @@ From `pithos.guild`, run:
 npm run test:navigation-runtime -- /opt/pi-npm/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js
 ```
 
-The observed Pi **1.4.0** run reports **9 passed, 0 failed**, and exits zero. This completes the scoped navigation probe, not background host qualification. The worker uses the selected installation's public `discoverAndLoadExtensions` with exactly one explicit fixture and empty isolated cwd/agent directory. That fixture imports actual `src/guild.ts`; no Guild lifecycle handler or scheduler is copied. SDK and AI versions/paths are printed, and imported SDK/AI function identities verify the loader aliases to the selected installed graph rather than checkout 0.99 dependencies. On that stock host the registered tools remain exactly `create_commit` and `guild_handover`; no app-interrupt hook is installed.
+The observed Pi **1.4.0** run reports **9 passed, 0 failed**, and exits zero. This completes the scoped navigation probe, not background host qualification. The worker uses the selected installation's public `discoverAndLoadExtensions` with exactly one explicit fixture and empty isolated cwd/agent directory. That fixture imports actual `src/guild.ts`; no Guild lifecycle handler or scheduler is copied. SDK and AI versions/paths are printed, and imported SDK/AI function identities verify the loader aliases to the selected installed graph rather than checkout 0.99 dependencies. In that historical run the registered tools were exactly `create_commit` and `guild_handover`; no app-interrupt hook was installed. The current fixture expects `guild_handover` and `guild_review_phase` without `create_commit`. The historical result does not qualify the 0.17.0 migration.
 
 Passing checks retain the original seven native `navigateTree` cases and add a swallowed foreign before-hook error: no-op and earlier veto do not retire Guild; held runner cleanup prevents target mutation and queued launch; success, later veto and genuine native summary rejection/abort leave Guild retired until fresh idle interactive/RPC input. Busy and extension input do not rearm, and a retired runner update cannot publish through the tool callback. Input goes through actual `session.prompt` with a later **handled-input sink** to prevent provider startup; this differs from normal continued prompting. Independent promise gates emulate runner cleanup, **not OS child processes**. Summary failures use only a local scripted transport.
 

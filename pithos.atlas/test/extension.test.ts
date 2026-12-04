@@ -495,13 +495,14 @@ describe("Atlas extension", () => {
 
 		assert.equal(notifications.length, 1);
 		assert.match(notifications[0] ?? "", /commands: \/pithos/);
-		assert.match(notifications[0] ?? "", /commands: \/guild, \/commit, \/skill:conventional-commit, \/skill:content-craft, \/skill:technical-discovery, \/skill:delivery-planning, \/skill:code-comments, \/skill:tdd/);
-		assert.match(notifications[0] ?? "", /tools: guild_review_phase, guild_handover, create_commit \(internal\)/);
+		assert.match(notifications[0] ?? "", /commands: \/guild, \/skill:content-craft, \/skill:technical-discovery, \/skill:delivery-planning, \/skill:code-comments, \/skill:tdd/);
+		assert.match(notifications[0] ?? "", /tools: guild_review_phase, guild_handover, guild_start, guild_status, guild_wait, guild_send, guild_cancel/);
+		assert.doesNotMatch(notifications[0] ?? "", /\/commit\b|\bcreate_commit\b|\bconventional-commit\b/);
 		assert.match(notifications[0] ?? "", /tools: rename_session, pithos_info/);
 		assert.match(notifications[0] ?? "", /commands: \/plan/);
 		assert.doesNotMatch(notifications[0] ?? "", /prompts: plan/);
 		assert.doesNotMatch(notifications[0] ?? "", /srs-generator/);
-		assert.match(notifications[0] ?? "", /skills: content-craft, technical-discovery, delivery-planning, conventional-commit, code-comments, tdd/);
+		assert.match(notifications[0] ?? "", /skills: content-craft, technical-discovery, delivery-planning, code-comments, tdd/);
 		assert.match(notifications[0] ?? "", /themes: plan/);
 		assert.match(notifications[0] ?? "", /agents: explorer, architect, coder, reviewer, writer/);
 		assert.match(notifications[0] ?? "", /configuration: file \.pi\/aegis\.json/);

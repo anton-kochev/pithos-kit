@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.0
+
+### Breaking changes
+
+- Transferred `/commit`, `create_commit(message, noVerify?)`, and the `conventional-commit` skill to Pithos's bundled local extension, including staging guidance, interactive confirmation, the direct commit guard, and commit-specific tests. Guild no longer registers or ships the confirmed commit workflow; standalone Guild users no longer receive this capability. Guild delegation, TDD, and delegation's Plan protection remain unchanged.
+
+  Before switching to migrated Guild, ensure older Atlas installations that still own the commit resources have been upgraded or disabled, and upgrade Pithos to a build with the bundled local commit workflow **first**. Coordinate the rebuild/restart to avoid duplicate active owners. Old Pithos paired with migrated Guild has no confirmed commit workflow; keep a compatible Pithos/Guild pair when rolling back. This migration is separate from the historical Guild 0.3.0 / Atlas 0.6.0 cutover.
+
 ## 0.16.0
 
 ### Breaking changes

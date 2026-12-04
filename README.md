@@ -49,8 +49,8 @@ In `.pithos`, Pi packages live under `pi.extensions`:
 pi:
   version: "1.0.0"
   extensions:
-    "@pithos-kit/atlas": "npm:0.11.1"
-    "@pithos-kit/guild": "npm:0.16.0"
+    "@pithos-kit/atlas": "npm:0.11.2"
+    "@pithos-kit/guild": "npm:0.17.0"
     "@pithos-kit/plan": "npm:0.7.0"
     "@pithos-kit/squiggle": "npm:0.7.0"
     "@pithos-kit/translate": "npm:3.3.0"
@@ -61,7 +61,11 @@ Host-backed search needs Web `0.4.0` or later and a Pithos launcher with host-se
 
 Atlas can validate and interactively manage toolchain versions, `pi.version`, and `@pithos-kit/*` entries while preserving third-party configuration. Its changes describe a future rebuilt Pithos environment; they do not replace the active Pi process. Run `/pithos help` after installing it.
 
-`@pithos-kit/skills` is retired. Its SRS prompt was removed and its TDD workflow now ships with Guild. Remove the retired package from global and project settings with `pi remove npm:@pithos-kit/skills` and `pi remove -l npm:@pithos-kit/skills`, use `/pithos config` to remove its `.pithos` pin, and check `pi list` for either that package or an earlier legacy Skills identity. Coordinate Guild and Atlas releases. Guild 0.3.0 owns TDD and Conventional Commit support and must be paired with Atlas 0.6.0 or later, which no longer registers those capabilities; otherwise `/commit`, `create_commit`, or the `conventional-commit`/`tdd` skills can have duplicate command, tool, or skill registration.
+`@pithos-kit/skills` is retired. Its SRS prompt was removed and its TDD workflow now ships with Guild. Remove the retired package from global and project settings with `pi remove npm:@pithos-kit/skills` and `pi remove -l npm:@pithos-kit/skills`, use `/pithos config` to remove its `.pithos` pin, and check `pi list` for either that package or an earlier legacy Skills identity. Coordinate Guild and Atlas releases when upgrading across the historical Skills retirement cutover: Guild 0.3.0 owns TDD, which remains a Guild skill, and took ownership of Conventional Commit support at that time. Atlas 0.6.0 stopped bundling those resources; keep Atlas at that baseline or later (or disable older Atlas) to avoid duplicate ownership.
+
+**One-time commit workflow migration (Guild 0.17.0).** Pithos's bundled local extension takes ownership of `/commit`, `create_commit(message, noVerify?)`, and the `conventional-commit` skill, including context-scoped staging, mandatory confirmation, and the direct commit guard. Migrated Guild no longer declares or registers these resources, so standalone Guild no longer supplies a confirmed commit workflow. Atlas's bundled companion catalog reflects this removal.
+
+Before migrating, ensure any older Atlas that still owns commit resources has been upgraded or disabled. **Upgrade Pithos to a build with the bundled local commit workflow first**, then use migrated Guild. Coordinate the rebuild/restart so the local workflow is not loaded alongside the old Guild implementation. Old Pithos with migrated Guild has no confirmed commit workflow; when rolling back, restore a compatible Pithos/Guild pair.
 
 Pi can hide or expose the Guild TDD skill without another extension. Run `pi config` for global settings or `pi config -l` for a project override, toggle the `tdd` skill, then run `/reload` in an active Pi session. Disabling the resource removes its model-visible description and native command after reload. When TDD is enabled, `enableSkillCommands` controls command registration and autocomplete; only disabling the resource makes the skill invisible to the agent. Instructions already expanded into conversation history remain unless you start a new session or branch from before the invocation.
 
