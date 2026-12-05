@@ -31,6 +31,10 @@ function assistant(text: string, extras: unknown[] = []) {
   };
 }
 
+function translationResponse(markdown: string) {
+  return assistant(JSON.stringify({ translation: markdown }));
+}
+
 function outputConfig(mode: "on" | "off" = "on"): TranslateConfig {
   return { output: { language: "French", model: "provider/model", mode } };
 }
@@ -163,7 +167,7 @@ it("offers standalone input translation only when input is on, without expanding
       const source = ctx.messages[0]!.content[0]!.text;
       requests.push(source);
       assert.match(harness.statuses.at(-1)?.text ?? "", /Translating.*English.*provider\/input-model/);
-      return assistant(source.replace("Перевірено", "Verified"));
+      return translationResponse(source.replace("Перевірено", "Verified"));
     },
   };
   assert.equal(inputTranslator(harness), undefined);
@@ -250,6 +254,43 @@ it("returns a source-free failure for enabled standalone translation instead of 
   assert.equal(harness.statuses.at(-1)?.text, undefined);
 });
 
+it("rejects unstructured model output in both inbound surfaces and allows a clean retry", async () => {
+  const raw = "Це приватний тест перекладу.";
+  const deliberation = "PRIVATE_MODEL_DRAFT: choose a natural English sentence.";
+  const translated = "This is a private translation test.";
+  const logs: CapturedLog[] = [];
+  let response = assistant(deliberation);
+  let calls = 0;
+  const harness = createHarness([], {
+    createStore: () => ({ scope: "project", load: async () => inputConfig() }) as never,
+    logger: capturingLogger(logs),
+  });
+  harness.context.modelRegistry = {
+    find: () => ({}),
+    getApiKeyAndHeaders: async () => ({ ok: true }),
+    complete: async () => { calls++; return response; },
+  };
+  await emit(harness, "session_start");
+  const translate = inputTranslator(harness)!;
+  const event = { source: "interactive", text: raw };
+  const signal = new AbortController().signal;
+
+  assert.deepEqual(await translate(raw, signal), { ok: false, kind: "invalid-response" });
+  assert.deepEqual(harness.editorTexts, [], "a local editor retains its own draft");
+  assert.deepEqual(await emit(harness, "input", event), [{ action: "handled" }]);
+  assert.deepEqual(harness.editorTexts, [raw]);
+  assert.deepEqual(logs.filter(entry => entry.event === "translation.input.failed").map(entry => entry.metadata?.kind), ["invalid-response", "invalid-response"]);
+  assert.doesNotMatch(JSON.stringify({ logs, notifications: harness.notifications }), /PRIVATE_MODEL_DRAFT|приватний/);
+  assert.equal(harness.statuses.at(-1)?.text, undefined);
+  assert.deepEqual(harness.entries, []);
+
+  response = translationResponse(translated);
+  assert.deepEqual(await translate(raw, signal), { ok: true, text: translated });
+  assert.deepEqual(await emit(harness, "input", event), [{ action: "transform", text: translated }]);
+  assert.equal(calls, 4, "one configured model request per submission, with no automatic retry");
+  assert.equal(harness.statuses.at(-1)?.text, undefined);
+});
+
 it("invalidates standalone input requests and retained handles on input setting changes or session lifecycle", async (t) => {
   for (const change of ["input-off", "input-config", "session_start", "session_tree", "session_shutdown", "caller"] as const) {
     await t.test(change, {timeout: 5000}, async () => {
@@ -314,7 +355,7 @@ it("translates separate display fields in one exact-model request without creati
       assert.match(ctx.systemPrompt, /Target language \(JSON string\): "French"/);
       const source = ctx.messages[0]!.content[0]!.text;
       requests.push(source);
-      return assistant(source.replace("Removed prose", "Texte retiré").replace("Added prose", "Texte ajouté"));
+      return translationResponse(source.replace("Removed prose", "Texte retiré").replace("Added prose", "Texte ajouté"));
     },
   };
   await emit(harness, "session_start");
@@ -370,7 +411,7 @@ for (const [lineEnding, separator] of [["LF", "\n"], ["CRLF", "\r\n"]] as const)
         assert.match(ctx.systemPrompt, /Target language \(JSON string\): "French"/);
         const source = ctx.messages[0]!.content[0]!.text;
         requests.push(source);
-        return assistant(source.replace("Review the rollout", "Examiner le déploiement").replace("Verify café", "Vérifier café"));
+        return translationResponse(source.replace("Review the rollout", "Examiner le déploiement").replace("Verify café", "Vérifier café"));
       },
     };
     await emit(harness, "session_start");
@@ -403,7 +444,7 @@ it("returns no display text when section markers are altered or the exact model 
     complete: async (_model: unknown, ctx: { messages: Array<{ content: Array<{ text: string }> }> }) => {
       calls++;
       const source = ctx.messages[0]!.content[0]!.text;
-      return assistant(source.replace("⟦PITHOS_TRANSLATE_0001⟧", ""));
+      return translationResponse(source.replace("⟦PITHOS_TRANSLATE_0001⟧", ""));
     },
   };
   await emit(harness, "session_start");
@@ -417,6 +458,32 @@ it("returns no display text when section markers are altered or the exact model 
   assert.equal(calls, 1);
   assert.deepEqual(harness.entries, []);
   assert.doesNotMatch(JSON.stringify({ logs, notifications: harness.notifications }), /Private/);
+});
+
+it("keeps original output when a real translation request returns unstructured model text", async () => {
+  const source = "Original assistant prose";
+  const message = assistant(source);
+  const harness = createHarness([{ type: "message", message }], {
+    createStore: () => ({ scope: "project", load: async () => outputConfig() }) as never,
+  });
+  let calls = 0;
+  harness.context.modelRegistry = {
+    find: () => ({}),
+    getApiKeyAndHeaders: async () => ({ ok: true }),
+    complete: async () => { calls++; return assistant("PRIVATE_MODEL_DRAFT"); },
+  };
+  await emit(harness, "session_start");
+  await harness.commands.get("translate")!.handler("", harness.context);
+  assert.equal(harness.entries.length, 0, "no invalid manual translation card");
+  assert.equal(await displayTranslator(harness)!([source], new AbortController().signal), undefined);
+
+  await emit(harness, "message_end", { message });
+  assert.equal(harness.transformer?.(source, { messageType: "assistant", isStreaming: false }), source);
+  await emit(harness, "turn_end", { turnIndex: 0, message, toolResults: [] });
+  assert.deepEqual(harness.entries.map(entry => entry.type), [AUTOMATIC_ENTRY_TYPE]);
+  assert.deepEqual(harness.entries[0]?.data.outcomes.map((outcome: any) => outcome.kind), ["suppressed"]);
+  assert.doesNotMatch(JSON.stringify({ entries: harness.entries, notifications: harness.notifications }), /PRIVATE_MODEL_DRAFT/);
+  assert.equal(calls, 3);
 });
 
 it("does not offer display translation when output is off, unconfigured, or outside the TUI", async () => {
@@ -452,7 +519,7 @@ function pendingDisplayRequest(harness: ReturnType<typeof createHarness>) {
       return new Promise(resolve => { finish = resolve; });
     },
   };
-  return { started, finish: () => finish(assistant("Late answer")), calls: () => calls };
+  return { started, finish: () => finish(translationResponse("Late answer")), calls: () => calls };
 }
 
 it("cancels display requests when output settings or the session change", async t => {
@@ -1308,8 +1375,8 @@ describe("translate extension", () => {
       getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "secret" }),
       complete: async () => {
         completions++;
-        if (completions === 1) return assistant("Premier");
-        return { ...assistant("Traduction partielle"), stopReason: "aborted", usage: abortedUsage };
+        if (completions === 1) return translationResponse("Premier");
+        return { ...translationResponse("Traduction partielle"), stopReason: "aborted", usage: abortedUsage };
       },
     };
     await emit(harness, "session_start", { reason: "startup" });
@@ -1737,7 +1804,7 @@ it("times out the real check before starting the independent translator budget",
     complete: async (_m: unknown, _c: unknown, options: any) => {
       completions++;
       translationSignal = options.signal;
-      return assistant("Review this code");
+      return translationResponse("Review this code");
     },
   };
   await emit(harness, "session_start");

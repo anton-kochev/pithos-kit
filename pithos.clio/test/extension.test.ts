@@ -668,7 +668,7 @@ test('Clio and Translate work together in either load order and follow output-of
       repo.faux.setResponses([context => {
         const source = context.messages.find(message => message.role === 'user')?.content;
         request = typeof source === 'string' ? source : (source ?? []).map(block => block.type === 'text' ? block.text : '').join('\n');
-        return fauxAssistantMessage(request.replace('Back up first.', 'Sauvegardez d’abord.'));
+        return fauxAssistantMessage(JSON.stringify({ translation: request.replace('Back up first.', 'Sauvegardez d’abord.') }));
       }]);
       const entries = structuredClone(repo.manager.getEntries());
       let finished = false;
@@ -725,7 +725,7 @@ test('review does not send code cut by proposal boundaries or the 40-line previe
         repo.faux.setResponses([context => {
           const source = context.messages.find(message => message.role === 'user')?.content;
           request = typeof source === 'string' ? source : (source ?? []).map(block => block.type === 'text' ? block.text : '').join('\n');
-          return fauxAssistantMessage(request.replace('Explain the change', 'Expliquez le changement'));
+          return fauxAssistantMessage(JSON.stringify({ translation: request.replace('Explain the change', 'Expliquez le changement') }));
         }]);
         let finished = false;
         const command = repo.session.prompt('/clio review').finally(() => { finished = true; });

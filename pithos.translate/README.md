@@ -145,7 +145,7 @@ Extension-originated input is explicitly bypassed to prevent loops and unintende
 
 While input translation is on, RPC, print, JSON, and non-idle user-input paths without a steering/follow-up delivery option are blocked without a translation request. They are never passed untranslated to the main agent. Extension-originated messages bypass this processing entirely. The optional English check runs only after these eligibility guards.
 
-Inbound translation fails closed. Missing or unauthenticated models, unavailable exact models, timeout, cancellation, provider failure, truncated or empty output, altered Markdown placeholders, and unexpected translator errors all stop the prompt. In the interactive TUI, Translate restores the original draft to the editor and shows a source-free error so the user can retry without losing the text. Pending input work is cancelled and late results are discarded on session start/replacement, tree navigation, reload, and shutdown, without restoring an old draft into the new session. Main-run cancellation also stops pending busy-input translation. A keyed footer status names English and the configured model while translation is active and is cleared on every outcome and session lifecycle change.
+Inbound translation fails closed. Missing or unauthenticated models, unavailable exact models, timeout, cancellation, provider failure, truncated or invalid translation responses, altered Markdown placeholders, and unexpected translator errors all stop the prompt. In the interactive TUI, Translate restores the original draft to the editor and shows a source-free error so the user can retry without losing the text. Pending input work is cancelled and late results are discarded on session start/replacement, tree navigation, reload, and shutdown, without restoring an old draft into the new session. Main-run cancellation also stops pending busy-input translation. A keyed footer status names English and the configured model while translation is active and is cleared on every outcome and session lifecycle change.
 
 ### Telos task comments
 
@@ -209,6 +209,8 @@ Before every input or output model call, Translate replaces protected Markdown w
 - URL autolinks and bare HTTP(S)/`mailto:` URLs.
 
 The translation-only system prompt treats source instructions as data and forbids answering or following them. It also requires faithful preservation of meaning, tone, Markdown structure, paragraph boundaries, lists, tables, headings, terminology, identifiers, commands, paths, filenames, API names, versions, numbers, and formatting. Missing, duplicated, malformed, or invented placeholders reject the translation.
+
+Every translation request asks for one JSON object with exactly one `translation` string containing the translated Markdown. Translate ignores thinking and provider-marked commentary, requires a completed response without tool calls, and rejects empty or malformed objects, duplicate or extra fields, fences, and prose outside the object. It decodes the string before validating and restoring Markdown. Only the resulting Markdown is delivered, displayed, or stored, never the JSON wrapper. This uses the configured chat model with no additional validation-model request or fallback. Invalid responses retain the original input draft or output; a valid JSON string still cannot guarantee semantic accuracy.
 
 ## Transformer ordering
 

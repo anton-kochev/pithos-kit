@@ -19,7 +19,7 @@ import {
 import type { PersistedPlanLifecycleState, PlanTaskReview } from "../../pithos.plan/extensions/plan-state.ts";
 import { captureTaskSession, parseOwnedArtifact, runSessionOperation } from "../src/session-store.ts";
 import { summarizeTask, type Task, type TaskSummary } from "../src/tasks.ts";
-import { waitForTaskLoad } from "./ui-helpers.ts";
+import { waitForTaskLoad, waitForView } from "./ui-helpers.ts";
 
 const PLAN_CONTENT = "# Café export\r\n\r\n- Preserve Unicode and CRLF in exported data.\r\n- Verify the exact export bytes in a test.\r\n";
 const CHANGED_CONTENT = PLAN_CONTENT.replace("exported data.", "exported data, including café.");
@@ -762,14 +762,11 @@ it("does not settle a valid final acknowledgement when automatic post-run compac
 
 it("posts a human comment through real Translate input-on and off without adding any chat turn", {timeout: 30_000}, async (t) => {
 	let mounted = Promise.withResolvers<any>();
-	let rendered = Promise.withResolvers<void>();
 	let expectedCount = 1;
 	let component: any;
 	const h = await start(t, "package", {withTranslate: true, ui: {
 		custom: ((factory: any) => new Promise<void>((done) => {
-			component = factory({terminal: {rows: 36}, requestRender: () => {
-				if (component?.render(120).join("\n").includes(`▾ Comments · ${expectedCount}/100`)) rendered.resolve();
-			}}, {fg: (_: string, text: string) => text, strikethrough: (text: string) => text}, new KeybindingsManager(TUI_KEYBINDINGS), done);
+			component = factory({terminal: {rows: 36}, requestRender: () => { component?.render(120); }}, {fg: (_: string, text: string) => text, strikethrough: (text: string) => text}, new KeybindingsManager(TUI_KEYBINDINGS), done);
 			component.focused = true;
 			mounted.resolve(component);
 		})) as ExtensionUIContext["custom"],
@@ -781,7 +778,7 @@ it("posts a human comment through real Translate input-on and off without adding
 	const raw = "  Перевірено `export()` 😀  ";
 	const expected = "Verified `export()` 😀";
 	const providerErrors: unknown[] = [];
-	h.faux.setResponses([async (context) => {
+	h.faux.setResponses([false, true].map((valid) => async (context: TranscriptContext) => {
 		try {
 			assert.match(getCurrentSystemPrompt(context.messages), /Target language \(JSON string\): "English"/);
 			const user = context.messages.filter((message) => message.role === "user");
@@ -790,9 +787,11 @@ it("posts a human comment through real Translate input-on and off without adding
 			const text = typeof source === "string" ? source : source.filter((part) => part.type === "text").map((part) => part.text).join("");
 			assert.match(text, /Перевірено/);
 			assert.doesNotMatch(text, /export\(\)|Check the export/);
-			return fauxAssistantMessage(text.trim().replace("Перевірено", "Verified"));
+			return fauxAssistantMessage(valid
+				? JSON.stringify({translation: text.trim().replace("Перевірено", "Verified")})
+				: "PRIVATE_MODEL_DRAFT: choose a natural English sentence.");
 		} catch (error) {providerErrors.push(error); throw error;}
-	}]);
+	}));
 	async function submit(input: string, translated: boolean) {
 		const calls = h.faux.state.callCount;
 		const transcript = h.entries().filter((entry) => entry.type === "message");
@@ -806,18 +805,27 @@ it("posts a human comment through real Translate input-on and off without adding
 			assert.equal(prompt.includes("Input translation is on"), translated);
 			screen.handleInput(input);
 			screen.handleInput("\r");
-			await rendered.promise;
+			if (translated) {
+				await waitForView(() => screen.render(120).join("\n").includes("Comment not posted: Comment translation failed"), "Invalid translation was not rejected");
+				assert.deepEqual(h.tasks()[0].comments, [], "a malformed model answer must not be appended");
+				assert.match(screen.render(120).join("\n"), /Перевірено `export\(\)` 😀/u);
+				assert.doesNotMatch(screen.render(120).join("\n"), /PRIVATE_MODEL_DRAFT/);
+				assert.equal(h.faux.state.callCount - calls, 1);
+				assert.deepEqual(h.entries().filter((entry) => entry.type === "message"), transcript);
+				// Retry the same retained draft without typing any text again.
+				screen.handleInput("\r");
+			}
+			await waitForView(() => screen.render(120).join("\n").includes(`▾ Comments · ${expectedCount}/100`), "Comment was not posted");
 			assert.deepEqual(providerErrors, []);
-			assert.equal(h.faux.state.callCount - calls, translated ? 1 : 0);
+			assert.equal(h.faux.state.callCount - calls, translated ? 2 : 0);
 			assert.deepEqual(h.entries().filter((entry) => entry.type === "message"), transcript);
 			assert.deepEqual(h.errors, []);
-		} finally {screen.handleInput("q"); await active;}
+		} finally {screen.handleInput("\x1b"); screen.handleInput("\x1b"); await active;}
 	}
 	await submit(raw, true);
 	assert.equal(h.tasks()[0].comments[0].text, expected);
 	await h.prompt("/translate input-off");
 	mounted = Promise.withResolvers<any>();
-	rendered = Promise.withResolvers<void>();
 	expectedCount = 2;
 	await submit(raw, false);
 	const task = h.tasks()[0];
