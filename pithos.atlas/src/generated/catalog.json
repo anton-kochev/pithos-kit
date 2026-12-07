@@ -65,7 +65,7 @@
     },
     {
       "name": "@pithos-kit/atlas",
-      "version": "0.11.1",
+      "version": "0.11.2",
       "description": "Session names, catalog, diagnostics, configuration, and guarded Pi runtime patches for pithos-kit.",
       "pi": {
         "extensions": [
@@ -227,7 +227,7 @@
     },
     {
       "name": "@pithos-kit/guild",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "description": "Bounded software-development and writing Guild roles with technical discovery, delivery planning, content craft, architecture, review, comments, and TDD guidance.",
       "pi": {
         "extensions": [

@@ -28,10 +28,10 @@ The supported Pithos launcher can select the stock runtime instead when `~/.pi/a
 
 ### Install Guild
 
-Install the current release (the version pins here predate the [unreleased commit-workflow migration](#confirmed-commits)):
+Before installing, check the [commit-workflow migration requirements](#confirmed-commits):
 
 ```bash
-pi install npm:@pithos-kit/guild@0.16.0
+pi install npm:@pithos-kit/guild@0.17.0
 ```
 
 For local development from this repository:
@@ -52,7 +52,7 @@ pi -e ./pithos.guild
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/guild": "npm:0.16.0"
+    "@pithos-kit/guild": "npm:0.17.0"
 ```
 
 ## Roles and profiles
@@ -241,11 +241,11 @@ EF Core, Dapper, mediators, brokers, Wolverine, Marten, and other package APIs a
 
 ## Confirmed commits
 
-**Unreleased ownership migration.** Pithos's bundled local commit extension takes ownership of `/commit`, `create_commit(message, noVerify?)`, and the `conventional-commit` skill (including `/skill:conventional-commit`). Migrated Guild no longer ships or registers those resources. Pithos owns the context-scoped staging workflow, mandatory interactive confirmation, and direct model-issued `git commit` guard. As before, `/commit` is unavailable while Plan mode is active or indeterminate. Guild's own Plan protection for delegation is unchanged. Standalone Guild no longer provides the confirmed commit workflow or its guard.
+**Guild 0.17.0 ownership migration.** Pithos's bundled local commit extension takes ownership of `/commit`, `create_commit(message, noVerify?)`, and the `conventional-commit` skill (including `/skill:conventional-commit`). Migrated Guild no longer ships or registers those resources. Pithos owns the context-scoped staging workflow, mandatory interactive confirmation, and direct model-issued `git commit` guard. As before, `/commit` is unavailable while Plan mode is active or indeterminate. Guild's own Plan protection for delegation is unchanged. Standalone Guild no longer provides the confirmed commit workflow or its guard.
 
 Historically, Guild 0.3.0 took TDD and Conventional Commit support from Atlas; that cutover required Atlas 0.6.0 or later (or disabling the older Atlas package) to avoid duplicate resources. TDD remains with Guild. Any older Atlas that still owns commit resources must already be upgraded or disabled before the Pithos migration.
 
-When migrating, **upgrade Pithos to a build with the bundled local commit workflow first**, then use migrated Guild. Coordinate the rebuild/restart so that the active local workflow is not loaded beside an older Guild that still owns it. Old Pithos paired with migrated Guild has no confirmed commit workflow; when rolling back, restore a compatible Pithos/Guild pair rather than downgrading only one side. This source handoff is unreleased and does not assign new package versions.
+When migrating, **upgrade Pithos to a build with the bundled local commit workflow first**, then use migrated Guild. Coordinate the rebuild/restart so that the active local workflow is not loaded beside an older Guild that still owns it. Old Pithos paired with migrated Guild has no confirmed commit workflow; when rolling back, restore a compatible Pithos/Guild pair rather than downgrading only one side.
 
 ## Usage
 
@@ -572,7 +572,7 @@ From `pithos.guild`, run:
 npm run test:navigation-runtime -- /opt/pi-npm/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js
 ```
 
-The observed Pi **1.4.0** run reports **9 passed, 0 failed**, and exits zero. This completes the scoped navigation probe, not background host qualification. The worker uses the selected installation's public `discoverAndLoadExtensions` with exactly one explicit fixture and empty isolated cwd/agent directory. That fixture imports actual `src/guild.ts`; no Guild lifecycle handler or scheduler is copied. SDK and AI versions/paths are printed, and imported SDK/AI function identities verify the loader aliases to the selected installed graph rather than checkout 0.99 dependencies. In that historical run the registered tools were exactly `create_commit` and `guild_handover`; no app-interrupt hook was installed. The current fixture expects `guild_handover` and `guild_review_phase` without `create_commit`. The historical result does not qualify the unreleased migration.
+The observed Pi **1.4.0** run reports **9 passed, 0 failed**, and exits zero. This completes the scoped navigation probe, not background host qualification. The worker uses the selected installation's public `discoverAndLoadExtensions` with exactly one explicit fixture and empty isolated cwd/agent directory. That fixture imports actual `src/guild.ts`; no Guild lifecycle handler or scheduler is copied. SDK and AI versions/paths are printed, and imported SDK/AI function identities verify the loader aliases to the selected installed graph rather than checkout 0.99 dependencies. In that historical run the registered tools were exactly `create_commit` and `guild_handover`; no app-interrupt hook was installed. The current fixture expects `guild_handover` and `guild_review_phase` without `create_commit`. The historical result does not qualify the 0.17.0 migration.
 
 Passing checks retain the original seven native `navigateTree` cases and add a swallowed foreign before-hook error: no-op and earlier veto do not retire Guild; held runner cleanup prevents target mutation and queued launch; success, later veto and genuine native summary rejection/abort leave Guild retired until fresh idle interactive/RPC input. Busy and extension input do not rearm, and a retired runner update cannot publish through the tool callback. Input goes through actual `session.prompt` with a later **handled-input sink** to prevent provider startup; this differs from normal continued prompting. Independent promise gates emulate runner cleanup, **not OS child processes**. Summary failures use only a local scripted transport.
 
