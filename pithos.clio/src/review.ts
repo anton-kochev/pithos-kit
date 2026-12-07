@@ -2,7 +2,9 @@ import type { ExtensionAPI, ExtensionContext, Theme } from '@earendil-works/pi-c
 import { Text, truncateToWidth, type Component, type Focusable, type KeybindingsManager, type TUI } from '@earendil-works/pi-tui';
 import { changePath, changePurpose } from './gate.ts';
 import type { InboxItem } from './inbox.ts';
-import { readProjectFile } from './paths.ts';
+import type { Git } from './git.ts';
+import { redactSensitive } from './redact.ts';
+import { MAX_FILE_BYTES, readProjectFile } from './paths.ts';
 
 const ACTIONS = [
   { id: 'commit', label: 'Commit it' },
@@ -96,7 +98,17 @@ function excerpt(document: string, start: number, previewText: string): Markdown
   if (visible.trim() && document.startsWith(visible, start)) return { document, start, end: start + visible.length };
 }
 
-async function reviewSections(cwd: string, item: InboxItem, preview: ReviewPreview): Promise<ReviewField[]> {
+async function capturedDocument(repo: Git, range: string, path: string, signal: AbortSignal): Promise<string | undefined> {
+  const sha = /^[a-f0-9]{7}\.\.([a-f0-9]{7})$/.exec(range)?.[1];
+  if (!sha || signal.aborted) return;
+  const object = `${sha}:./${path}`;
+  const size = Number((await repo.tryRun(['cat-file', '-s', object], signal))?.trim());
+  if (!(size > 0 && size <= MAX_FILE_BYTES) || signal.aborted) return;
+  const raw = await repo.tryRun(['cat-file', 'blob', object], signal);
+  if (raw && Buffer.byteLength(raw) === size && !/[\0\uFFFD]/.test(raw) && redactSensitive(raw) === raw) return lf(raw);
+}
+
+async function reviewSections(repo: Git, item: InboxItem, preview: ReviewPreview, signal: AbortSignal): Promise<ReviewField[]> {
   const fields: ReviewField[] = [];
   if (preview.reason.trim()) fields.push(['reason', preview.reason]);
   if (preview.why.trim()) fields.push(['why', preview.why]);
@@ -106,12 +118,16 @@ async function reviewSections(cwd: string, item: InboxItem, preview: ReviewPrevi
     added = excerpt(lf(item.change.create.content), 0, preview.added.join('\n'));
   } else {
     const { path, oldText, newText } = item.change.edit;
-    const file = path.endsWith('.md') ? await readProjectFile(cwd, path).catch(() => undefined) : undefined;
+    const file = path.endsWith('.md') ? await readProjectFile(repo.cwd, path).catch(() => undefined) : undefined;
     // Context is only for local Markdown protection. If it's unreliable, leave the doc text original.
     if (file && !file.redacted) {
-      const document = lf(file.text);
+      let document = lf(file.text);
       const old = lf(oldText);
-      const start = document.indexOf(old);
+      let start = document.indexOf(old);
+      if (start < 0) {
+        document = await capturedDocument(repo, item.range, path, signal).catch(() => undefined) ?? '';
+        start = document.indexOf(old);
+      }
       if (old && start >= 0 && start === document.lastIndexOf(old)) {
         removed = excerpt(document, start, preview.removed.join('\n'));
         const revised = document.slice(0, start) + lf(newText) + document.slice(start + old.length);
@@ -308,14 +324,13 @@ function reviewMenu(
 }
 
 async function showReview(
-  events: ExtensionAPI['events'], ctx: ExtensionContext, item: InboxItem, preview: ReviewPreview, position: string, signal: AbortSignal,
+  events: ExtensionAPI['events'], ctx: ExtensionContext, item: InboxItem, preview: ReviewPreview, position: string, signal: AbortSignal, repo: Git,
 ): Promise<Action | undefined> {
-  const cwd = ctx.cwd;
   const translate: TranslateReview = async (signal, onStart) => {
     const translator = discoverTranslator(events);
     if (!translator || signal.aborted) return undefined;
     onStart();
-    const fields = await reviewSections(cwd, item, preview);
+    const fields = await reviewSections(repo, item, preview, signal);
     if (signal.aborted || !fields.length) return undefined;
     const result = await translator.translate(fields.map(([, section]) => section), signal);
     return result && !signal.aborted ? readingCopy(result, fields) : undefined;
@@ -357,13 +372,13 @@ async function showReview(
 }
 
 export async function selectReviewAction(
-  events: ExtensionAPI['events'], ctx: ExtensionContext, item: InboxItem, index: number, total: number, signal: AbortSignal,
+  events: ExtensionAPI['events'], ctx: ExtensionContext, item: InboxItem, index: number, total: number, signal: AbortSignal, repo: Git,
 ): Promise<Action | undefined> {
   if (signal.aborted) return undefined;
   const position = `${index + 1}/${total}`;
   const original = preview(item);
   if (ctx.mode === 'tui' && typeof ctx.ui.custom === 'function') {
-    return showReview(events, ctx, item, original, position, signal);
+    return showReview(events, ctx, item, original, position, signal, repo);
   }
   const choice = await ctx.ui.select(`${INBOX_TITLE} ${position}\n\n${terminalText(reviewBody(original))}`, ACTIONS.map(({ label }) => label), { signal });
   return signal.aborted ? undefined : ACTIONS.find(({ label }) => label === choice)?.id;

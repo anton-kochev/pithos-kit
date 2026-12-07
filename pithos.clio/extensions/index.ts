@@ -211,7 +211,7 @@ export default function clio(pi: ExtensionAPI) {
           if (!items.length) return say('Clio · the inbox is empty');
           if (!ctx.hasUI) return say([`Clio inbox · ${items.length} waiting (review needs the TUI):`, ...items.map(i => `- ${changePath(i.change)}: ${i.reason}`)].join('\n'));
           for (const [index, item] of items.entries()) {
-            const action = await selectReviewAction(pi.events, ctx, item, index, items.length, signal);
+            const action = await selectReviewAction(pi.events, ctx, item, index, items.length, signal, repo);
             if (signal.aborted) return;
             switch (action) {
               case 'skip': continue;

@@ -754,6 +754,7 @@ test('review does not send code cut by proposal boundaries or the 40-line previe
 
 test('review translates an edit excerpt only when the normalized match is unique and unredacted', async t => {
   for (const scenario of [
+    { name: 'stale with capture revision', document: 'Different text.\n', eligible: true },
     { name: 'stale', document: 'Different text.\n', eligible: false },
     { name: 'ambiguous', document: 'Intro.\nNext.\nIntro.\nNext.\n', eligible: false },
     { name: 'redacted context', document: 'Intro.\nNext.\n\napi_key: fixture-only\n', eligible: false },
@@ -774,9 +775,15 @@ test('review translates an edit excerpt only when the normalized match is unique
       });
       const repo = await start({ mode: 'tui', ui: ui.ui, extensions: [translator] });
       try {
+        let range = 'range';
+        if (scenario.name === 'stale with capture revision') {
+          await repo.write('README.md', `${oldText}\n`);
+          await repo.commit('fixture: captured prose');
+          range = `1234567..${(await repo.git.head())!.slice(0, 7)}`;
+        }
         await repo.write('README.md', scenario.document);
         const inbox = new Inbox(await repo.git.clioDir());
-        const item = await inbox.add('range', 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText, newText, kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
+        const item = await inbox.add(range, 'Needs approval', { type: 'edit', edit: { path: 'README.md', oldText, newText, kind: 'howto', value: 'Explain the change', sources: ['file:README.md'] } });
         const command = repo.session.prompt('/clio review');
         await until(() => ui.draw().includes('Translated · French'));
         assert.deepEqual(submitted, [['Needs approval', 'Explain the change', ...(scenario.eligible ? [oldText, newText] : [])]]);
