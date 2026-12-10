@@ -95,7 +95,18 @@ Use this complete Markdown shape (retain sections even when an item is empty):
 - <Observable requirement or acceptance criterion.>
 
 ## Constraints
-- <Runtime, compatibility, security, scope, or process constraint.>
+### From the user
+- "<The user's own words, quoted.>" — <constraint they state.>
+### Proposed by the agent
+- <Constraint you suggest; it binds only after the user explicitly agrees.>
+
+## Simplest version
+<The smallest change that works end to end. If you plan more than this, say
+what the user asked for that needs it; otherwise plan this.>
+
+## Size budget
+- <Expected lines and files.> Stop and ask the user if the work grows past
+  twice this.
 
 ## Context
 - `<path>` — <relevant existing behavior or convention.>

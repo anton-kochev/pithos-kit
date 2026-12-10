@@ -43,7 +43,9 @@ describe("Plan lifecycle prompt", () => {
 	it("requires an outcome-focused title and structured planning brief", () => {
 		assert.match(planPrompt, /title must concisely name the feature, bug, or outcome/i);
 		assert.match(planPrompt, /## Requirements/);
-		assert.match(planPrompt, /## Constraints/);
+		assert.match(planPrompt, /## Constraints\n### From the user[\s\S]*### Proposed by the agent/);
+		assert.match(planPrompt, /## Simplest version/);
+		assert.match(planPrompt, /## Size budget[\s\S]*twice/);
 		assert.match(planPrompt, /## Decisions/);
 		assert.match(planPrompt, /## Assumptions/);
 		assert.match(planPrompt, /## Open questions/);
