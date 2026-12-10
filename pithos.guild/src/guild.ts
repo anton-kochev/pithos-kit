@@ -22,6 +22,7 @@ import {
 	GuildCleanupError,
 	cloneProviderUsage,
 	getRunFailure,
+	rememberUserWords,
 	runGuildRole,
 	truncateUtf8,
 	type GuildRoleRunResult,
@@ -1257,6 +1258,7 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 
 	pi.on("input", (event, ctx) => {
 		if (event.source === "interactive" || event.source === "rpc") {
+			rememberUserWords(event.text);
 			rearm(ctx);
 			if (state.kind === "active") {
 				const scope = state.scope;
@@ -1394,8 +1396,8 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 			"Use guild_handover with a canonical role, profile, and self-contained task with scope and acceptance criteria.",
 			"Use explorer for repository fact-finding, architect for contracts and implementation handoffs, coder for implementation and verification, reviewer for evidence-based review, and writer/general for writing artifacts.",
 			"For guild_handover writer/general, supply audience, purpose, format, tone, length, local source material, an explicit output path, and acceptance criteria. Clarify and research in the parent; blocking children have no web or question tools.",
-			"For reviewer, supply the original requirement preferably verbatim, user constraints and decisions with provenance separately from implementer assumptions, exact scope and comparison, optional plan/rationale, and actual verification evidence and limitations. A plan is optional. Use explicit local file paths for longer context and instruct the child to read those files; preserve material requirements, omit unrelated context and secrets. Reviewers independently challenge plan and implementation, not just plan conformance.",
-			"Blocking guild_handover children do not inherit the parent conversation and cannot ask questions. Close review context gaps and request another review; ask the user only when information is unavailable. Never present a limited review as complete.",
+			"For reviewer, supply the original requirement preferably verbatim, user constraints and decisions quoted verbatim, separately from implementer assumptions and anything else agent-proposed, exact scope and comparison, optional plan/rationale, and actual verification evidence and limitations. A plan is optional. Use explicit local file paths for longer context and instruct the child to read those files; preserve material requirements, omit unrelated context and secrets. Reviewers independently challenge plan and implementation, not just plan conformance.",
+			"Blocking guild_handover children do not inherit the parent conversation and cannot ask questions. Close review context gaps and request another review; ask the user only when information is unavailable. Never present a limited review as complete. Run at most two review rounds per increment; after the second, report the remaining findings to the user and let them decide instead of reviewing again. Do not edit files while a review of them is running.",
 			...TDD_PARENT_GUIDELINES,
 			"Choose the profile from repository evidence: general, frontend, angular, typescript, dotnet, rust, or go.",
 		],

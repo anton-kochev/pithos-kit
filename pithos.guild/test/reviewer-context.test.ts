@@ -34,7 +34,7 @@ it("both parent entry points carry the review brief and gap-closure contract", (
     for (const contract of [/original requirement/i, /verbatim/i, /user constraints and decisions/i,
       /implementer assumptions/i, /scope and comparison/i, /plan[^\n]*optional|optional plan/i,
       /verification evidence and limitations/i, /explicit local (?:file )?paths/i,
-      /read (?:them|those files)/i, /secrets/i, /another review/i, /limited review as complete/i]) {
+      /read (?:them|those files)/i, /secrets/i, /another review/i, /limited review as complete/i, /two review rounds/i]) {
       assert.match(text, contract);
     }
   }

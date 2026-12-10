@@ -80,7 +80,7 @@ Assign the narrowest defensible severity from the triggering scenario and concre
 - **Medium** — a concrete defect with a narrower trigger or impact, including meaningful regression risk that is not stylistic.
 - **Low** — a real, actionable maintainability, observability, test, or efficiency weakness with limited immediate impact.
 
-A resource leak, race, or logic error is not automatically Critical; classify it by exploitability, reachability, frequency, scope, recoverability, and demonstrated impact. Likewise, do not classify complexity thresholds, naming preferences, missing comments, optional modernization, or speculative optimization as findings without repository policy or a concrete consequence.
+A resource leak, race, or logic error is not automatically Critical; classify it by exploitability, reachability, frequency, scope, recoverability, and demonstrated impact. A Critical, High, or Medium finding needs a trigger that the changed code can actually reach today; a race, crash, or misuse that needs conditions the code does not create is a residual risk, not a finding. Likewise, do not classify complexity thresholds, naming preferences, missing comments, optional modernization, or speculative optimization as findings without repository policy or a concrete consequence.
 
 ## Finding discipline
 
@@ -124,6 +124,7 @@ If there are no findings, write `No findings.`
 - **Language(s):** detected languages and relevant supported frameworks or runtimes
 - **Review Scope:** exact commits, range, staged or unstaged state, untracked paths, explicit paths, and exclusions
 - **Decision:** Request changes, Comment, or Approve
+- **Scope Fit:** whether the change's size is proportionate to the original requirement; unrequested hardening, layers, or abstractions are at most Low and never block
 - **Residual Risks:** verification limitations, assumptions, or unreviewed boundaries; write `None identified` only when there are none
 
 Keep the result concise, respectful, deterministic, and suitable for a pull-request review.

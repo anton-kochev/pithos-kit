@@ -15,6 +15,7 @@
 
 ### Changed
 
+- Guild reviewers block only on findings the changed code can actually reach; hypothetical races and crashes become residual risks. Reviews state whether the change's size fits the original requirement. Parents run at most two review rounds per increment before handing remaining findings to the user, and children see the user's last five messages verbatim.
 - Telos guides agents to maintain matching existing tasks during requested work, record meaningful progress, and complete them only after verification without starting unrelated work or requiring a separate tracking request.
 - Plan review keeps full comment history in local guarded-write evidence, while model-facing task metadata contains only comment counts. Review still permits checklist refinement, not status changes or new comments.
 - Saved task mutations preserve existing comment history and reject invalid JSON, invalid UTF-8, or mismatched ownership without overwriting the checklist.
