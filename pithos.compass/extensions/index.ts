@@ -14,6 +14,7 @@ import {
 	loadConfig,
 	type Usage,
 } from "./budget.ts";
+import { registerLedger } from "./ledger.ts";
 
 export const STATE_ENTRY = "pithos.compass.state";
 
@@ -42,6 +43,7 @@ const HELP = [
 ].join("\n");
 
 export default function compass(pi: ExtensionAPI) {
+	registerLedger(pi);
 	let config: Config = loadConfig("/nonexistent").config;
 	let state: State = freshState(config.limits);
 

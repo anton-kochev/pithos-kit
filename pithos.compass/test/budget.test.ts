@@ -23,14 +23,16 @@ function project(config?: object): string {
 }
 
 function harness(cwd: string, answer?: string, hasUI = true) {
-	const handlers = new Map<string, Handler>();
+	const handlers = new Map<string, Handler[]>();
 	const commands = new Map<string, { handler: Handler }>();
 	const entries: Array<{ type: string; customType: string; data: unknown }> = [];
 	const prompts: string[] = [];
 	const notes: string[] = [];
 	let aborted = 0;
 	compass({
-		on: (event: string, handler: Handler) => handlers.set(event, handler),
+		on: (event: string, handler: Handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+		sendMessage: () => {},
+		getThinkingLevel: () => "low",
 		registerCommand: (name: string, definition: any) => commands.set(name, definition),
 		appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data: structuredClone(data) }),
 	} as never);
@@ -49,7 +51,11 @@ function harness(cwd: string, answer?: string, hasUI = true) {
 			notify: (message: string) => notes.push(message),
 		},
 	};
-	const emit = (event: string, payload: object = {}) => handlers.get(event)?.({ type: event, ...payload }, ctx);
+	const emit = async (event: string, payload: object = {}) => {
+		let result: unknown;
+		for (const handler of handlers.get(event) ?? []) result = (await handler({ type: event, ...payload }, ctx)) ?? result;
+		return result;
+	};
 	return { emit, commands, entries, prompts, notes, ctx, aborted: () => aborted };
 }
 
