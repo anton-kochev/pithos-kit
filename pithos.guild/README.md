@@ -31,7 +31,7 @@ The supported Pithos launcher can select the stock runtime instead when `~/.pi/a
 Before installing, check the [commit-workflow migration requirements](#confirmed-commits):
 
 ```bash
-pi install npm:@pithos-kit/guild@0.17.0
+pi install npm:@pithos-kit/guild@0.18.0
 ```
 
 For local development from this repository:
@@ -52,7 +52,7 @@ pi -e ./pithos.guild
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/guild": "npm:0.17.0"
+    "@pithos-kit/guild": "npm:0.18.0"
 ```
 
 ## Roles and profiles

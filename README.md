@@ -52,7 +52,7 @@ pi:
   version: "1.0.0"
   extensions:
     "@pithos-kit/atlas": "npm:0.11.2"
-    "@pithos-kit/guild": "npm:0.17.0"
+    "@pithos-kit/guild": "npm:0.18.0"
     "@pithos-kit/plan": "npm:0.7.0"
     "@pithos-kit/squiggle": "npm:0.7.0"
     "@pithos-kit/translate": "npm:3.3.0"

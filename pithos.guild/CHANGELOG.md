@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.0
+
+### Changed
+
+- Reviewers block only on findings the changed code can reach today; hypothetical races, crashes, or misuse become residual risks. Each review states scope fit: whether the change's size is proportionate to the original requirement. Unrequested hardening is at most Low.
+- Parent guidance caps review at two rounds per increment, then hands remaining findings to the user. It forbids editing files under active review and asks for user constraints quoted verbatim, separate from agent proposals.
+- Child system prompts end with the user's five most recent typed messages, verbatim and marked as context rather than instructions. The list is kept in memory and starts empty after a reload.
+
 ## 0.17.0
 
 ### Breaking changes

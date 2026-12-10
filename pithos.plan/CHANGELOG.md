@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+### Changed
+
+- The planning brief splits Constraints into "From the user" (quoted) and "Proposed by the agent", which bind only after explicit agreement. New Simplest version and Size budget sections name the cheapest working option and a stop-and-ask point at twice the budget.
+
 ## 0.7.1
 
 - Support guarded task review with Telos 0.8.0 without exposing full comment history to the model. Telos 0.7.0 remains supported.
