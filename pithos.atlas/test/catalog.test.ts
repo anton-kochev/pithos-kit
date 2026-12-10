@@ -51,6 +51,7 @@ describe("Atlas catalog manifest validation", () => {
 			"pithos.answer",
 			"pithos.telos",
 			"pithos.aegis",
+			"pithos.compass",
 			"pithos.guild",
 			"pithos.context-bar",
 			"pithos.plan",

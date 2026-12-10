@@ -9,6 +9,7 @@ A monorepo of independently published Pi extensions, skills, prompts, themes, an
 - [`pithos.answer/`](./pithos.answer) — extract questions from the last assistant response, answer them in an interactive TUI, and submit the answers. [![npm version](https://img.shields.io/npm/v/@pithos-kit/answer.svg)](https://www.npmjs.com/package/@pithos-kit/answer)
 - [`pithos.telos/`](./pithos.telos) — session-owned task checklists with a live `/tasks` view, an agent tool, configurable refresh, and confirmed orphan cleanup. [![npm version](https://img.shields.io/npm/v/@pithos-kit/telos.svg)](https://www.npmjs.com/package/@pithos-kit/telos)
 - [`pithos.aegis/`](./pithos.aegis) — protect Pi agent shell commands and file mutations with configurable rules. [![npm version](https://img.shields.io/npm/v/@pithos-kit/aegis.svg)](https://www.npmjs.com/package/@pithos-kit/aegis)
+- [`pithos.compass/`](./pithos.compass) — stop runaway turns at a cost, call or change-size limit, and keep the user's own words through compaction. [![npm version](https://img.shields.io/npm/v/@pithos-kit/compass.svg)](https://www.npmjs.com/package/@pithos-kit/compass)
 - [`pithos.guild/`](./pithos.guild) — bounded explorer, architect, coder, and reviewer handovers with reusable .NET, Angular, TypeScript, Rust, front-end, and general profiles plus repository-aware development guidance. [![npm version](https://img.shields.io/npm/v/@pithos-kit/guild.svg)](https://www.npmjs.com/package/@pithos-kit/guild)
 - [`pithos.context-bar/`](./pithos.context-bar) — context-window composition above the editor and ChatGPT Codex subscription usage in the footer. [![npm version](https://img.shields.io/npm/v/@pithos-kit/context-bar.svg)](https://www.npmjs.com/package/@pithos-kit/context-bar)
 - [`pithos.clio/`](./pithos.clio) — documents committed work in the background: classifier-picked session knowledge, drafted doc updates, and separate `docs(clio):` commits you can review or undo.
@@ -29,6 +30,7 @@ pi install npm:@pithos-kit/echo
 pi install npm:@pithos-kit/answer
 pi install npm:@pithos-kit/telos
 pi install npm:@pithos-kit/aegis
+pi install npm:@pithos-kit/compass
 pi install npm:@pithos-kit/guild
 pi install npm:@pithos-kit/context-bar
 pi install npm:@pithos-kit/plan
@@ -113,6 +115,7 @@ pi install -l ./pithos.echo
 pi install -l ./pithos.answer
 pi install -l ./pithos.telos
 pi install -l ./pithos.aegis
+pi install -l ./pithos.compass
 pi install -l ./pithos.guild
 pi install -l ./pithos.context-bar
 pi install -l ./pithos.plan
@@ -152,6 +155,7 @@ git push --follow-tags
 | `pithos.answer` | `@pithos-kit/answer` | `pithos-kit.answer-v` | `publish-pithos.answer.yml` |
 | `pithos.telos` | `@pithos-kit/telos` | `pithos-kit.telos-v` | `publish-pithos.telos.yml` |
 | `pithos.aegis` | `@pithos-kit/aegis` | `pithos-kit.aegis-v` | `publish-pithos.aegis.yml` |
+| `pithos.compass` | `@pithos-kit/compass` | `pithos-kit.compass-v` | `publish-pithos.compass.yml` |
 | `pithos.guild` | `@pithos-kit/guild` | `pithos-kit.guild-v` | `publish-pithos.guild.yml` |
 | `pithos.context-bar` | `@pithos-kit/context-bar` | `pithos-kit.context-bar-v` | `publish-pithos.context-bar.yml` |
 | `pithos.plan` | `@pithos-kit/plan` | `pithos-kit.plan-v` | `publish-pithos.plan.yml` |

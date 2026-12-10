@@ -154,6 +154,40 @@
       }
     },
     {
+      "name": "@pithos-kit/compass",
+      "version": "0.1.0",
+      "description": "Keep Pi sessions on course: stop runaway turns at a cost, model-call, delegation or change-size limit and ask the user.",
+      "pi": {
+        "extensions": [
+          "./extensions"
+        ]
+      },
+      "pithosKit": {
+        "displayName": "Compass",
+        "summary": "Stop runaway turns at a cost, call, delegation or change-size limit and ask before going on.",
+        "minimumPi": ">=1.0.0",
+        "commands": [
+          {
+            "name": "compass",
+            "summary": "Show this turn's usage or pause the tripwire for the session.",
+            "usage": "/compass [status|off|on|--help]"
+          }
+        ],
+        "tools": [],
+        "prompts": [],
+        "skills": [],
+        "themes": [],
+        "agents": [],
+        "configuration": [
+          {
+            "kind": "file",
+            "key": ".pi/compass.json",
+            "summary": "Per-turn limits for cost, model calls, delegations, changed lines and new files."
+          }
+        ]
+      }
+    },
+    {
       "name": "@pithos-kit/context-bar",
       "version": "0.4.1",
       "description": "A context-window composition bar with ChatGPT Codex subscription usage for Pi.",
