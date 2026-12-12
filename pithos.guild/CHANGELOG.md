@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.1
+
+### Changed
+
+- The README lists Pi 1.10.0 as a verified Pithos runtime overlay, with its probe result. Guild code is unchanged.
+
 ## 0.18.0
 
 ### Changed
