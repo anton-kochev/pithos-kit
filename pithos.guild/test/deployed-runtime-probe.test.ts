@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { qualifyManifest } from '../tools/deployed-runtime-probe.ts';
 
 const fixture = (version: string) => new URL(`./fixtures/deployed-runtime-manifest-${version}.json`, import.meta.url);
-const reviewed = ['1.5.0', '1.5.2', '1.7.0'];
+const reviewed = ['1.5.0', '1.5.2', '1.7.0', '1.10.0'];
 // Opt-in deployed tests check the reviewed manifest for the Pi version actually installed.
 const deployedVersion = process.env.GUILD_DEPLOYED_TEST_ROOT
   ? JSON.parse(readFileSync(`${process.env.GUILD_DEPLOYED_TEST_ROOT}/package.json`, 'utf8')).version as string

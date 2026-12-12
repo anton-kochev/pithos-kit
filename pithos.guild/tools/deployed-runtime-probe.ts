@@ -11,6 +11,7 @@ export const reviewedDeployments: Readonly<Record<string, {piVersion: string; up
   c97a03d9dd5cd2faea87c30192fc1a19b5a6a0c9c33f374a09ae57c85d1a614a: {piVersion: '1.5.0', upstreamCommit: 'f9a26365568127461c47a07a37dcb42c140a3ac5'},
   '254d06c86a0b9b0eda6f1b95f78b3d953222ed74ce83170ee23be26b031ee1ec': {piVersion: '1.5.2', upstreamCommit: 'b4afdddf44e059c67ccf5097e5317d913521b470'},
   f07f54a1527d77283ce47db87d582203a721d4c227fb49476c45c4ffda3c254e: {piVersion: '1.7.0', upstreamCommit: 'fb0fe823539f6d04850f6e34748c01f01f212e1f'},
+  'ef872c203a99829b57eda13fc43651c49a0d719a0c3f34210025f5e8ec4aad18': {piVersion: '1.10.0', upstreamCommit: '23b38e60d3506a7fefc2b31db65e680f4d7a8350'},
 });
 interface DeploymentManifest { piVersion: string; upstreamCommit: string; expected: Record<string, string>; overlay: Record<string, string> }
 export function qualifyManifest(bytes: Buffer): DeploymentManifest & {sha256: string} {

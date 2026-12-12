@@ -20,7 +20,7 @@ The blocking path requires Pi **1.0.0 or newer**, unchanged. Installing Guild al
 
 ### Background support in Pithos
 
-Previous Guild releases have been verified with the Pithos runtime overlays for **Pi 1.5.0**, **1.5.2**, and **1.7.0**. These installed-runtime results predate the parent-controlled TDD changes in 0.16.0; native deployment qualification has not yet been rerun for those changes. To use 1.7.0, set `pi.version` to `"1.7.0"` in `.pithos` and rebuild the project image with a Pithos build that ships the [1.7.0 overlay](https://github.com/anton-kochev/pithos/tree/da5dc952bb80680647002d9f4311f82e75ca7ca7/scripts/pi-guild-runtime/versions/1.7.0). The image build checks the installed Pi files before applying the overlay. The launcher selects the patched Node runtime at startup; no manual activation is needed. An unsupported version or mismatched installation stays on stock Pi.
+Guild has been verified with the Pithos runtime overlays for **Pi 1.5.0**, **1.5.2**, **1.7.0**, and **1.10.0**. Only the 1.10.0 check ran on a release with the parent-controlled TDD changes from 0.16.0 (Guild 0.18.0); the older results predate them. To use 1.10.0, set `pi.version` to `"1.10.0"` in `.pithos` and rebuild the project image with a Pithos build that ships the [1.10.0 overlay](https://github.com/anton-kochev/pithos/tree/main/scripts/pi-guild-runtime/versions/1.10.0). The image build checks the installed Pi files before applying the overlay. The launcher selects the patched Node runtime at startup; no manual activation is needed. An unsupported version or mismatched installation stays on stock Pi.
 
 Guild still checks the live capabilities and Plan state. By default, background admission requires a compatible inactive Plan extension; an intentionally Plan-free setup must explicitly assert `PITHOS_GUILD_PLAN_MODE=standalone`. These checks are not bypassed by Pithos startup. Existing blocking handovers remain available without the background capabilities.
 
@@ -501,6 +501,8 @@ The pre-0.16.0 release check passed on the launcher's **Node 24.22.2**: all **16
 The Pi 1.5.2 port passed the same opt-in checks on **Node 24.20.0** in a Pithos project image, against a packed Guild package: all **5 deployment tests** (16 connected cases, idle question, writer/new request, installed mutations) for both 1.5.2 and 1.5.0, with the default suite at **956 passed and 2 opt-in skips** and typecheck clean.
 
 Pi **1.7.0** passed all **16 connected cases**, the idle-parent question test, and the writer/second-request test with packed Guild **0.15.0** on Linux (Node **24.23.0**). The run used the npm release with the 16 verified Pithos overlay files in an isolated directory, not a rebuilt container or a live provider.
+
+Pi **1.10.0** passed all **16 connected cases**, the idle-parent question test, and the writer/second-request test with Guild **0.18.0** on macOS (Node **24.19.0**), against the npm release with the 16 verified Pithos overlay files in an isolated directory. The harness needed one local change for macOS, which adds `__CF_USER_TEXT_ENCODING` to every child process; the check has not yet been repeated on Linux or in a project image.
 
 #### Original Pi 1.4.0 evidence
 
