@@ -5,7 +5,7 @@ export type LiveRunStart = Readonly<{
   phase: LiveActivePhase; startedAt: number;
 }>;
 export type LiveEntry = Readonly<{
-  id: string; kind: "text" | "tool"; content: string;
+  id: string; kind: "text" | "reasoning" | "tool"; content: string;
   toolCallId?: string; toolName?: string; args?: string; shellIntent?: string;
   status?: "requested" | "running" | "completed" | "failed";
 }>;
@@ -102,21 +102,24 @@ export class LiveTranscriptStore {
     if (message && message.role !== "assistant") return;
     const delta = record(value.assistantMessageEvent);
     const hasSnapshot = Array.isArray(message?.content);
-    if (!hasSnapshot && (delta?.type !== "text_delta" || typeof delta.delta !== "string" ||
-      (delta.contentIndex !== undefined && (!Number.isSafeInteger(delta.contentIndex) || (delta.contentIndex as number) < 0)))) return;
+    const deltaKind = delta?.type === "text_delta" ? "text" as const : delta?.type === "thinking_delta" ? "reasoning" as const : undefined;
+    if (!hasSnapshot && (!deltaKind || typeof delta!.delta !== "string" ||
+      (delta!.contentIndex !== undefined && (!Number.isSafeInteger(delta!.contentIndex) || (delta!.contentIndex as number) < 0)))) return;
     const cursor = this.cursors.get(id) ?? 1;
     this.cursors.set(id, cursor);
     let entries = [...run.entries];
     const visibleTextIds = new Set<string>();
     let truncated = run.truncated;
-    const put = (index: number, text: string, append = false) => {
+    const put = (index: number, text: string, kind: "text" | "reasoning" = "text", append = false) => {
       const entryId = `m${cursor}:${index}`;
-      visibleTextIds.add(entryId);
       const old = entries.findIndex(entry => entry.id === entryId);
+      // A delta never changes an existing block's kind; the next snapshot is authoritative.
+      if (append && old >= 0 && entries[old].kind !== kind) return;
+      visibleTextIds.add(entryId);
       const chunk = this.text(text);
       const bounded = this.text((append && old >= 0 ? entries[old].content : "") + chunk.value);
       truncated ||= chunk.truncated || bounded.truncated;
-      const entry = Object.freeze({ id: entryId, kind: "text" as const, content: bounded.value });
+      const entry = Object.freeze({ id: entryId, kind, content: bounded.value });
       if (old < 0) entries.push(entry); else entries[old] = entry;
     };
     if (Array.isArray(message?.content)) {
@@ -124,6 +127,8 @@ export class LiveTranscriptStore {
       message.content.slice(0, this.limits.maxEntries).forEach((part, index) => {
         const block = record(part);
         if (block?.type === "text" && typeof block.text === "string") put(index, block.text);
+        // Readable reasoning only: redacted blocks and signatures are opaque provider payloads.
+        if (block?.type === "thinking" && block.redacted !== true && typeof block.thinking === "string" && block.thinking.trim()) put(index, block.thinking, "reasoning");
         if (block?.type === "toolCall") {
           const tools = this.tool({ ...run, entries, truncated }, block.id, block.name, block.arguments, undefined, "requested");
           entries = [...tools.entries];
@@ -132,12 +137,12 @@ export class LiveTranscriptStore {
         if (block?.type === "image") put(index, "[unsupported image content]");
       });
     } else {
-      if (delta?.type === "text_delta" && typeof delta.delta === "string") {
-        put(Number.isSafeInteger(delta.contentIndex) ? delta.contentIndex as number : 0, delta.delta, true);
+      if (deltaKind && typeof delta!.delta === "string") {
+        put(Number.isSafeInteger(delta!.contentIndex) ? delta!.contentIndex as number : 0, delta!.delta, deltaKind, true);
       }
     }
     if (hasSnapshot) {
-      entries = entries.filter(entry => entry.kind !== "text" ||
+      entries = entries.filter(entry => entry.kind === "tool" ||
         !entry.id.startsWith(`m${cursor}:`) || visibleTextIds.has(entry.id));
     }
     if (entries.length || run.entries.length || truncated !== run.truncated) {

@@ -44,6 +44,26 @@ it("live transcript reconciles deltas, updated snapshots and final assistant con
   assert.notEqual(store.get("r")!.entries[1].id, firstId);
 });
 
+it("live transcript keeps readable reasoning summaries, never signatures or redacted blocks", () => {
+  const store = new LiveTranscriptStore({ maxStringBytes: 64 });
+  store.start(run());
+  store.ingest("r", { type: "message_start", message: { role: "assistant" } });
+  store.ingest("r", { type: "message_update", assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "**Tracing" } });
+  store.ingest("r", { type: "message_update", assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: " runner**" } });
+  assert.deepEqual(store.get("r")!.entries.map(e => [e.kind, e.content]), [["reasoning", "**Tracing runner**"]]);
+  store.ingest("r", { type: "message_end", message: { role: "assistant", content: [
+    { type: "thinking", thinking: "**Tracing runner**\n\nchecking", thinkingSignature: "SIG" },
+    { type: "thinking", thinking: "opaque", redacted: true, thinkingSignature: "SIG2" },
+    { type: "text", text: "Reading the runner." }] } });
+  const entries = store.get("r")!.entries;
+  assert.deepEqual(entries.map(e => [e.id, e.kind]), [["m1:0", "reasoning"], ["m1:2", "text"]]);
+  assert.doesNotMatch(JSON.stringify(entries), /SIG|opaque/);
+  store.ingest("r", { type: "message_start", message: { role: "assistant" } });
+  store.ingest("r", { type: "message_update", assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "x".repeat(100) } });
+  assert.equal(store.get("r")!.truncated, true);
+  assert.equal(Buffer.byteLength(store.get("r")!.entries.at(-1)!.content), 64);
+});
+
 it("live transcript represents tool calls and duplicate results once", () => {
   const store = new LiveTranscriptStore();
   store.start(run());
@@ -69,8 +89,8 @@ it("live transcript sanitizes untrusted plain strings and ignores private or mal
   assert.equal(store.get("r")!.task, "OK\n\t");
   for (const event of [null, {}, { type: "guild_ready", content: unsafe },
     { type: "message_end", message: { role: "user", content: unsafe } },
-    { type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: "private" } },
-    { type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: "private", signature: "private" }] } },
+    { type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: "private", redacted: true, thinkingSignature: "private" }] } },
+    { type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: " \n " }] } },
     { type: "tool_execution_start", toolCallId: {}, toolName: "bad" }]) store.ingest("r", event);
   assert.equal(store.get("r")!.entries.length, 0);
   store.ingest("r", { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: unsafe }, { type: "toolCall", id: "safe", name: "read", arguments: { path: unsafe } }] } });
@@ -137,8 +157,9 @@ it("live transcript treats message snapshots as authoritative and terminal runs 
   assert.equal(store.get("r")!.entries[0].content, "start");
   store.ingest("r", { type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: "removed" } });
   store.ingest("r", { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "final" }, { type: "thinking", thinking: "hidden" }] } });
-  assert.deepEqual(store.get("r")!.entries.map(entry => entry.content), ["final"]);
+  assert.deepEqual(store.get("r")!.entries.map(entry => [entry.kind, entry.content]), [["text", "final"], ["reasoning", "hidden"]]);
   const before = store.get("r");
+  // A delta never rewrites a block of another kind; contentIndex defaults to the text block.
   for (const event of [{ type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: "secret" } },
     { type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: -1, delta: "bad" } },
     { type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: "bad", delta: "bad" } }]) store.ingest("r", event);

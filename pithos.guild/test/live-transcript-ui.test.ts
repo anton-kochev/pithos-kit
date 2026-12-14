@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { describe, it } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { LiveTranscriptStore } from "../src/live-transcript.ts";
-import { createLiveTranscriptInspector, latestActivity } from "../src/live-transcript-ui.ts";
+import { createLiveTranscriptInspector, latestActivity, reasoningTitle } from "../src/live-transcript-ui.ts";
 const theme = { fg: (_: string, text: string) => text } as any;
 // Layout-independent content assertion: ignore only the card's framing/padding.
 const rowText = (row: string) => stripTerminalSequences(row).replace(/^[│╭╰] ?/, "").replace(/[│╮╯]$/, "").trimEnd();
@@ -271,7 +271,7 @@ for (const rows of [20, 6]) it(`pages contiguous numbered history in both direct
  for (let i = 0; i < 80; i++) append(store, `history-${i}`);
  for (const id of ["one", "two", "three"]) store.ingest("a", {type: "tool_execution_start", toolCallId: id, toolName: "read", args: {path: id}});
  const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows}}, theme, keys, () => {}, "a", true);
- const history = () => [...ui.render(100).join("\n").matchAll(/Assistant: history-(\d+)/g)].map(match => Number(match[1]));
+ const history = () => [...ui.render(100).join("\n").matchAll(/\bhistory-(\d+)/g)].map(match => Number(match[1]));
  try {
   ui.render(100); ui.handleInput("\x1b[H");
   const first = history(); assert.equal(first[0], 0); assert.ok(first.length > 0);
@@ -351,4 +351,71 @@ it("summarizes the latest tool action for the collapsed panel without claiming q
  assert.deepEqual(latestActivity(store.get("a")), {text: "→ Waiting for parent", color: "accent"});
  store.updatePhase("a", "stopping");
  assert.deepEqual(latestActivity(store.get("a")), {text: "→ Stopping; awaiting cleanup", color: "muted"});
+});
+
+describe("activity steps", () => {
+ const message = (store: LiveTranscriptStore, content: unknown[]) => {
+  store.ingest("a", {type: "message_start", message: {role: "assistant"}});
+  store.ingest("a", {type: "message_end", message: {role: "assistant", content}});
+ };
+ const tool = (store: LiveTranscriptStore, id: string, name: string, args: Record<string, unknown>, isError = false) => {
+  store.ingest("a", {type: "tool_execution_start", toolCallId: id, toolName: name, args});
+  store.ingest("a", {type: "tool_execution_end", toolCallId: id, isError, result: {content: []}});
+ };
+ const activity = (store: LiveTranscriptStore) => {
+  const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 40}}, theme, keys, () => {}, "a", true);
+  try { return ui.render(100).map(rowText); } finally { ui.dispose(); }
+ };
+ const setup = () => { const store = new LiveTranscriptStore(); start(store, "a"); store.updatePhase("a", "running"); return store; };
+
+ it("shows the agent's why, then folds its completed tools into one count line", () => {
+  const store = setup();
+  message(store, [{type: "text", text: "The `runner` owns\n**retries**, so reading it first."}]);
+  for (const path of ["a.ts", "b.ts", "a.ts"]) tool(store, `r-${Math.random()}`, "read", {path});
+  tool(store, "g1", "grep", {pattern: "x"}); tool(store, "g2", "find", {pattern: "y"});
+  tool(store, "b1", "bash", {command: "npm test"});
+  const rows = activity(store);
+  const why = rows.indexOf("The runner owns retries, so reading it first.");
+  assert.ok(why >= 0, rows.join("\n"));
+  assert.equal(rows[why + 1], "  ✓ Read 2 files · searched 2 times · ran 1 command");
+  assert.doesNotMatch(rows.join("\n"), /Assistant:|Read a\.ts/);
+ });
+
+ it("uses the reasoning title when there is no text, and text when both exist", () => {
+  const store = setup();
+  message(store, [{type: "thinking", thinking: "**Tracing reviewer boundary**\n\nLong private-looking body."}]);
+  tool(store, "r1", "read", {path: "src/guild.ts"});
+  message(store, [{type: "thinking", thinking: "**Ignored title**"}, {type: "text", text: "Checking the tests next."}]);
+  tool(store, "r2", "read", {path: "test/guild.test.ts"});
+  const text = activity(store).join("\n");
+  assert.match(text, /Tracing reviewer boundary\n  ✓ Read src\/guild\.ts\./);
+  assert.match(text, /Checking the tests next\.\n  ✓ Read tests in test\/guild\.test\.ts\./);
+  assert.doesNotMatch(text, /Long private-looking body|Ignored title/);
+ });
+
+ it("keeps failures on their own line and running work pinned, not folded", () => {
+  const store = setup();
+  message(store, [{type: "text", text: "Searching fixtures."}]);
+  tool(store, "r1", "read", {path: "a"}); tool(store, "f", "grep", {path: "fixtures"}, true); tool(store, "r2", "read", {path: "b"});
+  store.ingest("a", {type: "tool_execution_start", toolCallId: "busy", toolName: "read", args: {path: "busy"}});
+  const rows = activity(store);
+  const why = rows.indexOf("Searching fixtures.");
+  assert.deepEqual(rows.slice(why + 1, why + 3), ["  ✓ Read 2 files", "  ✗ Failed to search file contents in fixtures."]);
+  assert.equal(rows.filter(row => row.includes("Reading busy")).length, 1);
+  assert.doesNotMatch(rows.join("\n"), /Read 3 files/);
+ });
+
+ it("labels reasoning in Tab details", () => {
+  const store = setup();
+  message(store, [{type: "thinking", thinking: "**Plan**\n\nbody"}]);
+  const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 40}}, theme, keys, () => {}, "a", true);
+  try { ui.handleInput("\t"); const text = ui.render(100).map(rowText).join("\n"); assert.match(text, /Reasoning\n\*\*Plan\*\*/); assert.match(text, /body/); }
+  finally { ui.dispose(); }
+ });
+
+ it("reasoningTitle falls back to the first sentence", () => {
+  assert.equal(reasoningTitle("**  Spaced   title **\n\nx"), "Spaced title");
+  assert.equal(reasoningTitle("I will read the runner. Then the tests."), "I will read the runner.");
+  assert.equal(reasoningTitle("   "), undefined);
+ });
 });

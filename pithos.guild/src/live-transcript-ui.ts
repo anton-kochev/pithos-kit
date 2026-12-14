@@ -115,9 +115,11 @@ export function createLiveTranscriptInspector(store: LiveTranscriptStore, tui: I
      if (raw) add("", "identity", `Run ID: ${run.id}`);
      const executing = !raw && !["completed", "failed", "cancelled"].includes(run.phase)
       ? run.entries.filter(entry => entry.kind === "tool" && entry.status === "running") : [];
-     for (const entry of run.entries) {
-      if (executing.includes(entry)) continue;
-      if (!raw) { add(entry.id, "activity", activityLine(entry, run), activityColor(entry, run)); continue; }
+     if (!raw) for (const row of activityRows(run, executing)) {
+      // Narration is prose: allow a few wrapped rows, never a wall of text.
+      add(row.id, row.part, row.part === "why" ? truncateToWidth(row.text, contentWidth * 3, "…") : row.text, row.color);
+     }
+     else for (const entry of run.entries) {
       if (entry !== run.entries[0]) add(entry.id, "spacing", "");
       if (entry.kind === "tool") {
        const submission = entry.toolName === "guild_submit_result";
@@ -125,7 +127,7 @@ export function createLiveTranscriptInspector(store: LiveTranscriptStore, tui: I
        if (entry.args) add(entry.id, "args", `Input · ${entry.args}`);
        if (entry.content) add(entry.id, "content", `${submission ? "" : "Output · "}${entry.content}`);
       } else {
-       add(entry.id, "header", "Assistant");
+       add(entry.id, "header", entry.kind === "reasoning" ? "Reasoning" : "Assistant");
        add(entry.id, "content", entry.content);
       }
      }
@@ -318,9 +320,102 @@ export function latestActivity(run: LiveRunSnapshot | undefined): { text: string
  return { text: activityLine(entry, run), color: activityColor(entry, run) };
 }
 
+type ActivityRow = { id: string; part: "why" | "activity"; text: string; color: Parameters<Theme["fg"]>[0] };
+
+/** Narration is markdown-ish; a terminal row shows its words, not its markers. */
+function plainProse(text: string): string {
+ return text.replace(/`([^`\n]*)`/g, "$1").replace(/\*\*(.+?)\*\*/gs, "$1").replace(/\s+/g, " ").trim();
+}
+
+/** Reasoning summaries open with a bold heading; fall back to the first sentence. */
+export function reasoningTitle(content: string): string | undefined {
+ const text = content.trim();
+ const heading = /^\*\*(.+?)\*\*/s.exec(text)?.[1];
+ const line = plainProse(heading ?? /^(.+?[.!?])(?:\s|$)/s.exec(text)?.[1] ?? text);
+ return line || undefined;
+}
+
+/**
+ * Activity reads as steps: the agent's own why (its text, else its reasoning title)
+ * followed by the tools it ran. Under a why, two or more completed tools fold into one count line;
+ * failures, requests, unfinished work and parent exchanges always keep their own line.
+ */
+function activityRows(run: LiveRunSnapshot, executing: readonly LiveEntry[]): ActivityRow[] {
+ const rows: ActivityRow[] = [];
+ const message = (entry: LiveEntry) => entry.id.slice(0, entry.id.indexOf(":") + 1);
+ const why = new Map<string, { id: string; text?: string; reasoning?: string }>();
+ for (const entry of run.entries) {
+  if (entry.kind === "tool") continue;
+  const key = message(entry);
+  const step = why.get(key) ?? { id: entry.id };
+  const content = plainProse(entry.content);
+  if (entry.kind === "text" && content) step.text = step.text ? `${step.text} ${content}` : content;
+  if (entry.kind === "reasoning") step.reasoning = reasoningTitle(entry.content) ?? step.reasoning;
+  why.set(key, step);
+ }
+ let group: LiveEntry[] = [];
+ // Without a why line there is nothing to summarize under; keep today's per-tool history.
+ let narrated = false;
+ const flush = () => {
+  const folded = narrated ? group.filter(foldable) : [];
+  // Tools sit under the why that introduced them, so steps read as an outline.
+  const indent = narrated ? "  " : "";
+  let placed = false;
+  for (const entry of group) {
+   if (!folded.includes(entry)) { rows.push({ id: entry.id, part: "activity", text: indent + activityLine(entry, run), color: activityColor(entry, run) }); continue; }
+   if (placed) continue;
+   placed = true;
+   rows.push({ id: entry.id, part: "activity", text: indent + (folded.length === 1 ? activityLine(entry, run) : `✓ ${foldTools(folded)}`), color: activityColor(entry, run) });
+  }
+  group = [];
+ };
+ for (const entry of run.entries) {
+  if (executing.includes(entry)) continue;
+  if (entry.kind === "tool") { group.push(entry); continue; }
+  const step = why.get(message(entry));
+  if (step?.id !== entry.id) continue;
+  const text = step.text ?? step.reasoning;
+  if (!text) continue;
+  flush();
+  narrated = true;
+  rows.push({ id: entry.id, part: "why", text, color: "text" });
+ }
+ flush();
+ return rows;
+}
+
+function foldable(entry: LiveEntry): boolean {
+ return entry.kind === "tool" && entry.status === "completed" && entry.toolName !== "guild_submit_result" && entry.toolName !== "guild_ask_parent";
+}
+
+function foldTools(entries: readonly LiveEntry[]): string {
+ const read = new Set<string>(); let readCalls = 0;
+ const counts = { searched: 0, edited: new Set<string>(), commands: 0, git: 0, other: 0 };
+ for (const entry of entries) {
+  let path: string | undefined;
+  try { const value = JSON.parse(entry.args ?? "{}"); if (typeof value?.path === "string") path = value.path; } catch { /* Malformed arguments still count. */ }
+  if (entry.toolName === "read") { readCalls++; read.add(path ?? `#${readCalls}`); }
+  else if (["grep", "find", "ls"].includes(entry.toolName ?? "")) counts.searched++;
+  else if (entry.toolName === "edit" || entry.toolName === "write") counts.edited.add(path ?? entry.id);
+  else if (entry.toolName === "bash") counts.commands++;
+  else if (entry.toolName === "git_read") counts.git++;
+  else counts.other++;
+ }
+ const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+ const parts = [
+  read.size ? `Read ${plural(read.size, "file", "files")}` : "",
+  counts.searched ? `searched ${plural(counts.searched, "time", "times")}` : "",
+  counts.edited.size ? `edited ${plural(counts.edited.size, "file", "files")}` : "",
+  counts.commands ? `ran ${plural(counts.commands, "command", "commands")}` : "",
+  counts.git ? `checked git ${plural(counts.git, "time", "times")}` : "",
+  counts.other ? `used ${plural(counts.other, "tool", "tools")}` : "",
+ ].filter(Boolean).join(" · ");
+ return parts.charAt(0).toUpperCase() + parts.slice(1);
+}
+
 // Completion colors describe tool execution, not host validation of the task.
 function activityColor(entry: LiveEntry, run: LiveRunSnapshot): Parameters<Theme["fg"]>[0] {
- if (entry.kind === "text") return "text";
+ if (entry.kind !== "tool") return "text";
  if (entry.status === "failed") return "error";
  if (entry.toolName === "guild_submit_result") return "muted";
  if (entry.status === "completed") return "success";
