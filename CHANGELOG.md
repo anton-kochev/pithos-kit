@@ -23,3 +23,7 @@
 - Plan review keeps full comment history in local guarded-write evidence, while model-facing task metadata contains only comment counts. Review still permits checklist refinement, not status changes or new comments.
 - Saved task mutations preserve existing comment history and reject invalid JSON, invalid UTF-8, or mismatched ownership without overwriting the checklist.
 - Telos opens a cancellable inline loading view before asynchronous reads and safely retires displaced views without replacing a newer prompt. Task and comment windows adapt to actual dock space. On Pi versions before 1.4, settlement of an already-displaced host dialog remains conditional on a safe return to the original editor; otherwise the old host prompt bookkeeping may remain pending until reload.
+
+### Fixed
+
+- Up and Down in the Guild panel move one row per press again. In terminals that report key releases (Kitty keyboard protocol, as in Ghostty, kitty and WezTerm), the panel treated each release as a second press and skipped a run, or scrolled an expanded session two lines.

@@ -1,5 +1,5 @@
 import type { Theme, TerminalInputHandler } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, matchesKey, type Component } from "@earendil-works/pi-tui";
+import { getKeybindings, isKeyRelease, matchesKey, type Component } from "@earendil-works/pi-tui";
 import { createLiveTranscriptInspector, latestActivity, type LiveTranscriptInspector } from "./live-transcript-ui.ts";
 import type { LiveTranscriptStore } from "./live-transcript.ts";
 import { createGuildPanel, guildPanelAnsi, guildPanelRow, SPINNER_INTERVAL_MS, spinnerFrame } from "./ui.ts";
@@ -51,7 +51,9 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
   }, theme, keys, () => {}, selected, true, true, () => rosterTaskVisible);
  };
  const capture: TerminalInputHandler = data => {
-  if (disposed) return;
+  // Input listeners see Kitty release events unfiltered; a release also matches its key,
+  // so acting on it would move twice per press. Pass it on for pi-tui to drop.
+  if (disposed || isKeyRelease(data)) return;
   if (!eligible() || getEditorText() !== "") {
    if (focused) { release(); render(); }
    return;

@@ -352,3 +352,32 @@ it("animates running rows with a repaint timer that exists only while a run is r
   mock.timers.tick(1000); assert.equal(renders, 0, "dispose clears the timer");
  } finally { mock.timers.reset(); }
 });
+
+it("moves one row per key press when the terminal also reports key releases", () => {
+ const store = new LiveTranscriptStore();
+ for (const id of ["one", "two", "three"]) start(store, id);
+ for (let i = 0; i < 30; i++) {
+  store.ingest("one", {type: "message_start", message: {role: "assistant"}});
+  store.ingest("one", {type: "message_end", message: {role: "assistant", content: [{type: "text", text: `line-${i}`}]}});
+ }
+ let capture: any;
+ const panel = createInlineGuildPanel(store, {requestRender() {}, terminal: {rows: 40}}, theme, handler => {capture = handler; return () => {};}, () => {}, () => "", () => true);
+ panel.update(["Guild · 3 active", "• one", "• two", "• three"], ["one", "two", "three"]);
+ // Kitty flag 2: each physical press is followed by a release event for the same key.
+ const press = (key: "A" | "B") => { const consumed = capture(`\x1b[1;1:1${key}`); const released = capture(`\x1b[1;1:3${key}`); return {consumed, released}; };
+ const highlighted = () => panel.render(100).find(line => line.includes("\x1b[7m"));
+ const {consumed, released} = press("A");
+ assert.deepEqual(consumed, {consume: true});
+ assert.equal(released, undefined, "releases pass through for pi-tui to drop");
+ assert.match(highlighted()!, /three/);
+ press("A"); assert.match(highlighted()!, /two/);
+ press("A"); assert.match(highlighted()!, /one/);
+ press("B"); assert.match(highlighted()!, /two/);
+ // Scrolling inside an expanded session also moves one row per press.
+ press("A"); capture("\r");
+ const history = () => [...panel.render(100).join("\n").matchAll(/line-(\d+)/g)].map(match => Number(match[1]));
+ const top = history()[0];
+ press("A");
+ assert.equal(history()[0], top - 1);
+ panel.dispose();
+});
