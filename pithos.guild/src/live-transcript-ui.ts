@@ -67,7 +67,10 @@ export function createLiveTranscriptInspector(store: LiveTranscriptStore, tui: I
     else if (matchesKey(data, "home")) { follow = false; offset = 0; anchor = renderedPositions[offset]; anchorNotice = ""; }
     else {
      const delta = keys.matches(data, "tui.select.up") ? -1 : keys.matches(data, "tui.select.down") ? 1 : keys.matches(data, "tui.select.pageUp") ? -scrollPage : keys.matches(data, "tui.select.pageDown") ? scrollPage : 0;
-     if (delta) {
+     // Moving down while live stays live: output that arrived since the last paint
+     // makes `maximum` stale, and a stale bottom must not pause the view.
+     if (delta > 0 && follow) { anchor = undefined; anchorNotice = ""; }
+     else if (delta) {
       follow = false; offset = Math.max(0, Math.min(maximum, offset + delta));
       anchor = renderedPositions[offset]; anchorNotice = "";
      }
@@ -79,10 +82,11 @@ export function createLiveTranscriptInspector(store: LiveTranscriptStore, tui: I
    if (disposed || width <= 0) return [];
    if (!inline) width = Math.min(width, 108);
    // Inline sessions sit on the Guild panel itself: no frame, text aligned with the Task row.
-   const indent = inline ? Math.min(3, width - 1) : 0;
+   const height = Math.max(1, Math.min(inline ? 40 : 24, tui.terminal.rows - 2));
+   // Narrow or one-row views spend every column on text.
+   const indent = inline && width >= 20 && height > 1 ? 3 : 0;
    const padding = 1;
    const contentWidth = inline ? Math.max(1, width - indent - 1) : Math.max(1, width - 2 - padding * 2);
-   const height = Math.max(1, Math.min(inline ? 40 : 24, tui.terminal.rows - 2));
    const listing = store.list();
    const truncated = [...listing.active, ...listing.recent].filter(run => run.truncated).length;
    const notice = !expanded ? [
@@ -105,13 +109,25 @@ export function createLiveTranscriptInspector(store: LiveTranscriptStore, tui: I
     const wrapped: string[] = [];
     const positions: Position[] = [];
     const runningRows: string[] = [];
-    const add = (id: string, part: string, text: string, color: Parameters<Theme["fg"]>[0] = part === "header" ? "accent" : part === "args" ? "muted" : "text", prefix = "") => {
+    // Folded tool rows answer for every tool they count, so anchors on those tools survive the fold.
+    const aliases = new Map<string, number>();
+    const add = (id: string, part: string, text: string, color: Parameters<Theme["fg"]>[0] = part === "header" ? "accent" : part === "args" ? "muted" : "text", prefix = "", maxRows = Infinity) => {
      // A marker leads the first row; wrapped rows hang under the text, not the marker.
+     // When the marker would leave too little room for words, drop it.
+     if (contentWidth < visibleWidth(prefix) + 10) prefix = "";
      const hang = " ".repeat(visibleWidth(prefix));
+     const wrapWidth = Math.max(1, contentWidth - hang.length);
      let lead = prefix ? theme.fg(part === "why" ? "accent" : "dim", prefix) : "";
+     let added = 0;
      safe(text).split("\n").forEach((line, logicalLine) => {
       let character = 0;
-      wrapTextWithAnsi(line, Math.max(1, contentWidth - hang.length)).forEach(row => {
+      const rows = wrapTextWithAnsi(line, wrapWidth);
+      if (added + rows.length > maxRows) {
+       rows.splice(Math.max(0, maxRows - added));
+       if (rows.length) rows[rows.length - 1] = truncateToWidth(`${rows.at(-1)}…`, wrapWidth, "…");
+      }
+      added += rows.length;
+      rows.forEach(row => {
        // Wrapping may discard boundary whitespace; locate each plain row in
        // the logical line rather than assuming terminal columns equal characters.
        const start = row ? line.indexOf(row, character) : character;
@@ -128,8 +144,9 @@ export function createLiveTranscriptInspector(store: LiveTranscriptStore, tui: I
       ? run.entries.filter(entry => entry.kind === "tool" && entry.status === "running") : [];
      if (!raw) for (const row of activityRows(run, executing, root)) {
       if (stepGaps && row.part === "why" && wrapped.length) add(row.id, "gap", "");
+      for (const member of row.members ?? []) aliases.set(member, wrapped.length);
       // Narration is prose: allow a few wrapped rows, never a wall of text.
-      add(row.id, row.part, row.part === "why" ? truncateToWidth(row.text, contentWidth * 3, "…") : row.text, row.color, row.prefix);
+      add(row.id, row.part, row.text, row.color, row.prefix, row.part === "why" ? 3 : Infinity);
      }
      else for (const entry of run.entries) {
       if (entry !== run.entries[0]) add(entry.id, "spacing", "");
@@ -172,14 +189,20 @@ export function createLiveTranscriptInspector(store: LiveTranscriptStore, tui: I
      if (anchor) positions.forEach((position, index) => {
       if (position.id === anchor!.id && position.part === anchor!.part && position.line === anchor!.line && position.character <= anchor!.character) found = index;
      });
+     // A tool that folded into a count line lives on as that line.
+     if (anchor && found < 0 && aliases.has(anchor.id)) found = aliases.get(anchor.id)!;
+     // Step gaps come and go with height; a vanished gap hands over to the row it led.
+     if (anchor && found < 0 && anchor.part === "gap") found = positions.findIndex(position => position.id === anchor!.id && position.part !== "gap");
      if (anchor && found < 0) {
-      const evicted = anchor.id && !run?.entries.some(entry => entry.id === anchor!.id);
+      const id = anchor.id;
+      const evicted = id && !run?.entries.some(entry => entry.id === id || (id.endsWith(":") && entry.id.startsWith(id)));
       anchorNotice = `${evicted ? "anchor evicted" : "anchor unavailable"} · remaining start`;
      }
-     offset = Math.max(0, found);
+     // Wider or taller views can leave the old row past the new bottom; never slice past it.
+     offset = Math.min(maximum, Math.max(0, found));
      // Keep the original character across resize round trips, even if a wider
      // row starts before it. Only explicit navigation establishes a new anchor.
-     if (!anchor || found < 0) anchor = positions[offset];
+     if (!anchor || found < 0 || positions[offset]?.id !== anchor.id) anchor = positions[offset];
      // Scrolling back down to the end resumes following.
      if (offset >= maximum && !anchorNotice) { follow = true; anchor = positions[offset]; }
     }
@@ -280,12 +303,20 @@ function fileDescription(name: string, path: string | undefined): ActivityDescri
 
 /** Paths read better relative to the workspace, and home as `~`. */
 export function displayPath(path: string, root?: string): string {
+ if (/^\.\/*$/.test(path)) return "./";
  const base = root?.replace(/\/+$/, "");
- if (base && path.replace(/\/+$/, "") === base) return "./";
- if (base && path.startsWith(`${base}/`)) return path.slice(base.length + 1);
- const home = homedir().replace(/\/+$/, "");
- if (home && (path === home || path.startsWith(`${home}/`))) return `~${path.slice(home.length)}`;
+ if (base && path.startsWith(`${base}/`)) return path.slice(base.length).replace(/^\/+/, "") || "./";
+ if (base && path === base) return "./";
+ const home = homeDirectory();
+ if (home && (path === home || path.startsWith(`${home}/`))) return `~/${path.slice(home.length).replace(/^\/+/, "")}`.replace(/\/$/, "");
  return path;
+}
+
+let home: string | undefined;
+/** Rendering must not fail where the OS has no home directory for the user. */
+function homeDirectory(): string {
+ if (home === undefined) { try { home = homedir().replace(/\/+$/, ""); } catch { home = ""; } }
+ return home;
 }
 
 function toolDescription(name: string | undefined, args: Record<string, unknown>, root?: string): ActivityDescription {
@@ -361,7 +392,7 @@ export function latestActivity(run: LiveRunSnapshot | undefined, root?: string):
 }
 
 /** `prefix` is a dim marker on the first row; wrapped rows hang under the text. */
-type ActivityRow = { id: string; part: "why" | "activity"; text: string; color: Parameters<Theme["fg"]>[0]; prefix?: string };
+type ActivityRow = { id: string; part: "why" | "activity" | "fold"; text: string; color: Parameters<Theme["fg"]>[0]; prefix?: string; members?: readonly string[] };
 
 /** Narration is markdown-ish; a terminal row shows its words, not its markers. */
 function plainProse(text: string): string {
@@ -371,9 +402,12 @@ function plainProse(text: string): string {
 /** Reasoning summaries open with a bold heading; fall back to the first sentence. */
 export function reasoningTitle(content: string): string | undefined {
  const text = content.trim();
- const heading = /^\*\*(.+?)\*\*/s.exec(text)?.[1];
- const line = plainProse(heading ?? /^(.+?[.!?])(?:\s|$)/s.exec(text)?.[1] ?? text);
- return line || undefined;
+ const heading = plainProse(/^\*\*(.+?)\*\*/s.exec(text)?.[1] ?? "");
+ if (heading) return heading;
+ // The first line with words, without list or heading markers.
+ const line = text.split("\n").map(row => row.replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/, "")).find(row => plainProse(row)) ?? "";
+ // A sentence ends at punctuation after a word, so "Hmm..." does not end it.
+ return plainProse(/^(.+?[^.\s][.!?])(?:\s|$)/.exec(line)?.[1] ?? line) || undefined;
 }
 
 /**
@@ -384,11 +418,12 @@ export function reasoningTitle(content: string): string | undefined {
 function activityRows(run: LiveRunSnapshot, executing: readonly LiveEntry[], root?: string): ActivityRow[] {
  const rows: ActivityRow[] = [];
  const message = (entry: LiveEntry) => entry.id.slice(0, entry.id.indexOf(":") + 1);
- const why = new Map<string, { id: string; text?: string; reasoning?: string }>();
+ const why = new Map<string, { id: string; first: string; text?: string; reasoning?: string }>();
  for (const entry of run.entries) {
   if (entry.kind === "tool") continue;
   const key = message(entry);
-  const step = why.get(key) ?? { id: entry.id };
+  // Steps anchor on their message, not a block: blocks come and go while a message streams.
+  const step = why.get(key) ?? { id: key, first: entry.id };
   const content = plainProse(entry.content);
   if (entry.kind === "text" && content) step.text = step.text ? `${step.text} ${content}` : content;
   if (entry.kind === "reasoning") step.reasoning = reasoningTitle(entry.content) ?? step.reasoning;
@@ -397,6 +432,8 @@ function activityRows(run: LiveRunSnapshot, executing: readonly LiveEntry[], roo
  let group: LiveEntry[] = [];
  // Without a why line there is nothing to summarize under; keep today's per-tool history.
  let narrated = false;
+ let step = "";
+ let turn: number | undefined;
  const flush = () => {
   const folded = narrated ? group.filter(foldable) : [];
   let placed = false;
@@ -412,20 +449,26 @@ function activityRows(run: LiveRunSnapshot, executing: readonly LiveEntry[], roo
    if (!folded.includes(entry)) { push(entry, activityLine(entry, run, root)); continue; }
    if (placed) continue;
    placed = true;
-   push(entry, folded.length === 1 ? activityLine(entry, run, root) : `✓ ${foldTools(folded)}`);
+   if (folded.length === 1) push(entry, activityLine(entry, run, root));
+   else rows.push({ id: step, part: "fold", text: `✓ ${foldTools(folded, root)}`, color: "muted",
+    prefix: rows.at(-1)?.part === "why" ? "  ⎿ " : "    ", members: folded.map(tool => tool.id) });
   }
   group = [];
  };
  for (const entry of run.entries) {
   if (executing.includes(entry)) continue;
-  if (entry.kind === "tool") { group.push(entry); continue; }
-  const step = why.get(message(entry));
-  if (step?.id !== entry.id) continue;
-  const text = step.text ?? step.reasoning;
+  if (entry.kind === "tool") {
+   // A turn that gave no why of its own must not borrow the previous turn's.
+   if (entry.turn !== undefined && entry.turn !== turn) { flush(); narrated = false; turn = entry.turn; }
+   group.push(entry); continue;
+  }
+  const found = why.get(message(entry));
+  if (found?.first !== entry.id) continue;
+  const text = found.text ?? found.reasoning;
   if (!text) continue;
   flush();
-  narrated = true;
-  rows.push({ id: entry.id, part: "why", text, color: "text", prefix: "● " });
+  narrated = true; step = found.id; turn = Number(found.id.slice(1, -1));
+  rows.push({ id: found.id, part: "why", text, color: "text", prefix: "● " });
  }
  flush();
  return rows;
@@ -435,12 +478,12 @@ function foldable(entry: LiveEntry): boolean {
  return entry.kind === "tool" && entry.status === "completed" && entry.toolName !== "guild_submit_result" && entry.toolName !== "guild_ask_parent";
 }
 
-function foldTools(entries: readonly LiveEntry[]): string {
+function foldTools(entries: readonly LiveEntry[], root?: string): string {
  const read = new Set<string>(); let readCalls = 0;
  const counts = { searched: 0, edited: new Set<string>(), commands: 0, git: 0, other: 0 };
  for (const entry of entries) {
   let path: string | undefined;
-  try { const value = JSON.parse(entry.args ?? "{}"); if (typeof value?.path === "string") path = value.path; } catch { /* Malformed arguments still count. */ }
+  try { const value = JSON.parse(entry.args ?? "{}"); if (typeof value?.path === "string") path = displayPath(value.path, root); } catch { /* Malformed arguments still count. */ }
   if (entry.toolName === "read") { readCalls++; read.add(path ?? `#${readCalls}`); }
   else if (["grep", "find", "ls"].includes(entry.toolName ?? "")) counts.searched++;
   else if (entry.toolName === "edit" || entry.toolName === "write") counts.edited.add(path ?? entry.id);

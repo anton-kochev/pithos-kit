@@ -7,6 +7,8 @@ export type LiveRunStart = Readonly<{
 export type LiveEntry = Readonly<{
   id: string; kind: "text" | "reasoning" | "tool"; content: string;
   toolCallId?: string; toolName?: string; args?: string; shellIntent?: string;
+  /** The assistant message (turn) that requested the tool, matching text/reasoning `m<turn>:` IDs. */
+  turn?: number;
   status?: "requested" | "running" | "completed" | "failed";
 }>;
 export type LiveRunSnapshot = Readonly<Omit<LiveRunStart, "phase"> & {
@@ -115,6 +117,9 @@ export class LiveTranscriptStore {
       const old = entries.findIndex(entry => entry.id === entryId);
       // A delta never changes an existing block's kind; the next snapshot is authoritative.
       if (append && old >= 0 && entries[old].kind !== kind) return;
+      // Child wire events carry no `partial`, so a redacted block's placeholder delta is
+      // indistinguishable from prose except by its text. Readable reasoning starts with words.
+      if (append && kind === "reasoning" && (text.trim() === REDACTED_REASONING || (old < 0 && !text.trim()))) return;
       visibleTextIds.add(entryId);
       const chunk = this.text(text);
       const bounded = this.text((append && old >= 0 ? entries[old].content : "") + chunk.value);
@@ -193,7 +198,9 @@ export class LiveTranscriptStore {
     const output = this.text(submission
       ? `${status === "requested" ? "Report submission requested" : status === "running" ? "Report submission" : status === "failed" ? "Report submission failed" : "Report submitted"} · not host-validated${summary ? ` — ${summary}` : previous?.content.includes(" — ") ? ` — ${previous.content.split(" — ").slice(1).join(" — ")}` : ""}`
       : result === undefined ? previous?.content ?? "" : content(record(result)?.content, this.limits.maxStringBytes, this.limits.maxEntries));
+    const turn = previous?.turn ?? this.cursors.get(run.id);
     const entry: LiveEntry = Object.freeze({ id: previous?.id ?? `t:${callId}`, kind: "tool", toolCallId: callId as string,
+      ...(turn ? {turn} : {}),
       toolName, args: submission ? undefined : argument?.value ?? previous?.args,
       ...(shellIntent ? {shellIntent} : {}), content: output.value, status });
     if (index < 0) entries.push(entry); else entries[index] = entry;
@@ -263,6 +270,9 @@ export class LiveTranscriptStore {
     for (const listener of [...this.listeners]) { try { listener(); } catch { /* Observational only. */ } }
   }
 }
+
+/** pi-ai's placeholder for encrypted reasoning (Bedrock streams it as a plain thinking delta). */
+const REDACTED_REASONING = "[Reasoning redacted]";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -366,7 +376,7 @@ function sameEntries(left: readonly LiveEntry[], right: readonly LiveEntry[]): b
     const other = right[index];
     return entry.id === other.id && entry.kind === other.kind && entry.content === other.content &&
       entry.toolCallId === other.toolCallId && entry.toolName === other.toolName && entry.args === other.args &&
-      entry.shellIntent === other.shellIntent && entry.status === other.status;
+      entry.shellIntent === other.shellIntent && entry.status === other.status && entry.turn === other.turn;
   });
 }
 

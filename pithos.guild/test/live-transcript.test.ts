@@ -254,3 +254,27 @@ it("waiting and stopping transcripts remain active until cleanup completes", () 
     assert.equal(store.get(id), undefined);
   }
 });
+
+it("drops redacted and blank reasoning deltas, which reach the store without a snapshot", () => {
+  const store = new LiveTranscriptStore();
+  store.start(run());
+  const delta = (contentIndex: number, text: string) =>
+    store.ingest("r", { type: "message_update", assistantMessageEvent: { type: "thinking_delta", contentIndex, delta: text } });
+  store.ingest("r", { type: "message_start", message: { role: "assistant" } });
+  // Bedrock streams encrypted reasoning as this placeholder; the wire strips `partial.redacted`.
+  delta(0, "[Reasoning redacted]");
+  delta(1, "\n\n"); delta(1, "**Plan**"); delta(1, " next");
+  assert.deepEqual(store.get("r")!.entries.map(e => [e.id, e.content]), [["m1:1", "**Plan** next"]]);
+});
+
+it("records the turn that requested each tool", () => {
+  const store = new LiveTranscriptStore();
+  store.start(run());
+  store.ingest("r", { type: "message_start", message: { role: "assistant" } });
+  store.ingest("r", { type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "read", arguments: {} }] } });
+  store.ingest("r", { type: "message_start", message: { role: "assistant" } });
+  store.ingest("r", { type: "tool_execution_start", toolCallId: "c2", toolName: "read", args: {} });
+  // A later result keeps the turn of its request.
+  store.ingest("r", { type: "tool_execution_end", toolCallId: "c1", result: { content: [] } });
+  assert.deepEqual(store.get("r")!.entries.map(e => [e.id, e.turn]), [["t:c1", 1], ["t:c2", 2]]);
+});

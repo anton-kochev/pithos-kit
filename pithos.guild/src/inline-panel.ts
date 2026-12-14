@@ -127,8 +127,10 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
    const available = roster();
    const selectedIndex = Math.max(0, available.indexOf(selected ?? ""));
    // On tiny screens prioritize the detail's collapse control over roster chrome.
-   rosterTaskVisible = budget > 5;
-   if (detail && budget <= 5) {
+   // A session beside the roster needs its rule, one log row and its footer (6 roster rows + 3).
+   const detailOnly = !!detail && budget < 9;
+   rosterTaskVisible = !detailOnly;
+   if (detail && detailOnly) {
     mouseRows.clear(); detailHeight = budget;
     return detail.render(width);
    }
@@ -157,7 +159,11 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
     const text = taskPreview(activity?.text);
     return activity && text ? guildPanelRow(theme.fg("accent", "  Now: ") + theme.fg(activity.color, text), theme, width) : undefined;
    });
+   // Now rows are extras: drop them before they push the panel's bottom edge out of budget.
+   if (compact.length + shown.length + nowRows.filter(Boolean).length + (detail ? 4 : 0) > budget) nowRows.fill(undefined);
    const nowCount = nowRows.filter(row => row !== undefined).length;
+   // On the smallest collapsed panels even Task rows give way to the bottom edge.
+   const taskRows = compact.length + shown.length + (detail ? 4 : 0) <= budget;
    // Insert detail immediately below its row. Later row coordinates include it.
    const output = compact.slice(0, 2);
    shown.forEach((id, index) => {
@@ -166,7 +172,7 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
     const run = store.get(id);
     const task = taskPreview(run?.taskSummary) ?? taskPreview(run?.task);
     const taskRow = createGuildPanel(["", `  Task: ${task ?? "unavailable"}`], theme).render(width)[2];
-    output.push(taskRow);
+    if (taskRows) output.push(taskRow);
     if (nowRows[index]) output.push(nowRows[index]);
     if (detail && id === selected) {
      detailHeight = Math.max(1, budget - compact.length - shown.length - nowCount - 1);

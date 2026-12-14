@@ -399,3 +399,18 @@ it("keeps delivery status on the collapsed panel and gives an open session the r
  capture("\x1b[D"); assert.match(stripTerminalSequences(panel.render(120)[1]), /continuation available/);
  panel.dispose();
 });
+it("keeps the panel's bottom edge on short terminals, collapsed and expanded", () => {
+ const store = new LiveTranscriptStore(); start(store, "short");
+ store.ingest("short", {type: "tool_execution_start", toolCallId: "c1", toolName: "read", args: {path: "x.ts"}});
+ let capture: any; const tui = {requestRender() {}, terminal: {rows: 8}};
+ const panel = createInlineGuildPanel(store, tui, theme, handler => {capture = handler; return () => {};}, () => {}, () => "", () => true);
+ panel.update(["Guild · 1 active", "⏳ coder/typescript · running · short"], ["short"]);
+ const last = (rows: number) => { tui.terminal.rows = rows; return stripTerminalSequences(panel.render(80).at(-1)!); };
+ // Now and Task rows give way first; the edge never does.
+ for (const rows of [8, 10, 11, 12, 13, 20]) assert.match(last(rows), /^▀+$/, `${rows} rows collapsed`);
+ capture("\x1b[A"); capture("\x1b[C");
+ // Too short for roster and session together: the session alone, with its collapse control.
+ for (const rows of [12, 13]) assert.match(last(rows), /← collapse/, `${rows} rows expanded`);
+ for (const rows of [18, 20, 40]) assert.match(last(rows), /^▀+$/, `${rows} rows expanded`);
+ panel.dispose();
+});

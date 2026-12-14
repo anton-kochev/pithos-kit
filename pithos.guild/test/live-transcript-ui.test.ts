@@ -482,6 +482,10 @@ describe("activity steps", () => {
   assert.equal(displayPath("/work/repository/a.ts", "/work/repo"), "/work/repository/a.ts");
   assert.equal(displayPath(`${homedir()}/notes.md`), "~/notes.md");
   assert.equal(displayPath("src/a.ts", "/work/repo"), "src/a.ts");
+  assert.equal(displayPath("/work/repo//src/a.ts", "/work/repo"), "src/a.ts");
+  assert.equal(displayPath("/work/repo///", "/work/repo"), "./");
+  assert.equal(displayPath(".", "/work/repo"), "./");
+  assert.equal(displayPath(homedir()), "~");
   const store = setup();
   message(store, [{type: "text", text: "Looking around."}]);
   tool(store, "l1", "ls", {path: "/work/repo"});
@@ -494,4 +498,115 @@ describe("activity steps", () => {
   assert.equal(reasoningTitle("I will read the runner. Then the tests."), "I will read the runner.");
   assert.equal(reasoningTitle("   "), undefined);
  });
+
+ it("reasoningTitle skips list markers, empty headings and ellipses", () => {
+  assert.equal(reasoningTitle("1. Inspect the runner.\n2. Run tests."), "Inspect the runner.");
+  assert.equal(reasoningTitle("** ** Checking runner."), "Checking runner.");
+  assert.equal(reasoningTitle("Hmm... checking the runner. Then tests."), "Hmm... checking the runner.");
+  assert.equal(reasoningTitle("\n## Plan\nbody"), "Plan");
+ });
+
+ it("keeps a later turn without a why out of the previous step", () => {
+  const store = setup();
+  message(store, [{type: "text", text: "Checking the retry runner."}]);
+  tool(store, "r1", "read", {path: "src/runner.ts"});
+  message(store, []);
+  tool(store, "e1", "edit", {path: "src/auth.ts"}); tool(store, "b1", "bash", {command: "npm test"});
+  message(store, [{type: "thinking", thinking: "[Reasoning redacted]", redacted: true}]);
+  tool(store, "w1", "write", {path: "notes.md"});
+  const rows = activity(store);
+  const why = rows.indexOf("● Checking the retry runner.");
+  assert.deepEqual(rows.slice(why + 1, why + 5), ["  ⎿ ✓ Read src/runner.ts.", "✓ Updated src/auth.ts.", "✓ Finished running tests.", "✓ Wrote notes.md."], rows.join("\n"));
+ });
+
+ it("caps narration at three rows after wrapping", () => {
+  const store = setup();
+  message(store, [{type: "text", text: "Tenletters ".repeat(80).trim()}]);
+  tool(store, "r1", "read", {path: "a.ts"});
+  for (const width of [34, 60, 100]) {
+   const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 40}}, theme, keys, () => {}, "a", true, true);
+   try {
+    const rows = ui.render(width).map(line => stripTerminalSequences(line).trim());
+    const first = rows.findIndex(row => row.startsWith("● Tenletters"));
+    const tools = rows.indexOf("⎿ ✓ Read a.ts.");
+    assert.equal(tools - first, 3, rows.join("\n"));
+    assert.match(rows[tools - 1], /…$/);
+   } finally { ui.dispose(); }
+  }
+ });
+
+ it("keeps text readable on very narrow views", () => {
+  const store = setup();
+  message(store, [{type: "text", text: "Reading the runner now."}]);
+  tool(store, "r1", "read", {path: "a.ts"});
+  for (const width of [4, 5, 7, 10, 12]) {
+   const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 40}}, theme, keys, () => {}, "a", true, true);
+   try {
+    const rows = ui.render(width).map(stripTerminalSequences);
+    assert.ok(rows.every(row => visibleWidth(row) <= width));
+    assert.match(rows.join("\n"), /Rea/, `${width} columns`);
+   } finally { ui.dispose(); }
+  }
+  const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 3}}, theme, keys, () => {}, "a", true, true);
+  try { assert.equal(stripTerminalSequences(ui.render(10)[0]), "← collapse"); } finally { ui.dispose(); }
+ });
+
+ it("keeps a paused view on a tool when it folds into a count line", () => {
+  const store = setup();
+  message(store, [{type: "text", text: "Reading two files at once."}]);
+  store.ingest("a", {type: "tool_execution_start", toolCallId: "p1", toolName: "read", args: {path: "slow.ts"}});
+  tool(store, "p2", "read", {path: "fast.ts"});
+  for (let i = 0; i < 10; i++) { message(store, [{type: "text", text: `Later ${i}.`}]); tool(store, `l${i}`, "read", {path: `l${i}.ts`}); }
+  const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 12}}, theme, keys, () => {}, "a", true);
+  try {
+   const top = () => rowText(ui.render(100)[2]);
+   ui.handleInput("\x1b[H");
+   for (let i = 0; i < 20 && top() !== "  ⎿ ✓ Read fast.ts."; i++) ui.handleInput("tui.select.down");
+   assert.equal(top(), "  ⎿ ✓ Read fast.ts.");
+   store.ingest("a", {type: "tool_execution_end", toolCallId: "p1", result: {content: []}});
+   assert.equal(top(), "  ⎿ ✓ Read 2 files");
+   assert.doesNotMatch(ui.render(100).join("\n"), /anchor/);
+  } finally { ui.dispose(); }
+ });
+
+ it("keeps a paused view when step gaps vanish on a shorter terminal", () => {
+  const store = setup();
+  for (let i = 0; i < 12; i++) { message(store, [{type: "text", text: `Step ${i}.`}]); tool(store, `r${i}`, "read", {path: `f${i}.ts`}); }
+  const tui = {requestRender() {}, terminal: {rows: 20}};
+  for (let steps = 0; steps < 30; steps++) {
+   const ui = createLiveTranscriptInspector(store, tui, theme, keys, () => {}, "a", true, true);
+   try {
+    tui.terminal.rows = 20; ui.render(80); ui.handleInput("\x1b[H");
+    for (let i = 0; i < steps; i++) ui.handleInput("tui.select.down");
+    ui.render(80); tui.terminal.rows = 12;
+    assert.doesNotMatch(ui.render(80).join("\n"), /anchor/, `${steps} rows down`);
+   } finally { ui.dispose(); }
+  }
+ });
+});
+
+it("never slices past the bottom when a wider view leaves the paused row beyond it", () => {
+ const store = new LiveTranscriptStore(); start(store, "a");
+ append(store, Array.from({length: 30}, (_, i) => `row ${i} ${"wide ".repeat(10)}`).join("\n"));
+ const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 14}}, theme, keys, () => {}, "a", true);
+ try {
+  ui.handleInput("\t");
+  const height = ui.render(40).length;
+  for (let i = 0; i < 3; i++) ui.handleInput("tui.select.up");
+  ui.render(40);
+  const wide = ui.render(100);
+  assert.equal(wide.length, height, wide.map(rowText).join("\n"));
+ } finally { ui.dispose(); }
+});
+
+it("stays live when moving down before new output is painted", () => {
+ const store = new LiveTranscriptStore(); start(store, "a");
+ append(store, Array.from({length: 20}, (_, i) => `row ${i}`).join("\n"));
+ const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 8}}, theme, keys, () => {}, "a", true);
+ try {
+  ui.handleInput("\t"); ui.render(80);
+  append(store, "fresh");
+  ui.handleInput("tui.select.down");
+  assert.match(rowText(ui.render(80).at(-1)!), /^live/);
+ } finally { ui.dispose(); }
 });

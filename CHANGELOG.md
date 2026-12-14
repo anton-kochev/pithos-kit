@@ -28,3 +28,6 @@
 ### Fixed
 
 - Up and Down in the Guild panel move one row per press again. In terminals that report key releases (Kitty keyboard protocol, as in Ghostty, kitty and WezTerm), the panel treated each release as a second press and skipped a run, or scrolled an expanded session two lines.
+- Guild Activity no longer files a turn's tools under an earlier turn's reason when that turn gives none; they keep their own lines. Bedrock's `[Reasoning redacted]` placeholder no longer shows as a step reason while a turn streams.
+- The Guild session view holds its place better: a scrolled view stays put when tools fold into a count line or step gaps disappear on a shorter terminal, never slices past the bottom after a resize, and pressing Down while live stays live. Reasons are capped at three wrapped rows, very narrow views drop markers and indent to keep words readable, and short terminals keep the panel's bottom edge by dropping `Now:` and Task rows first.
+- Guild paths like `repo//src/a.ts` show as `src/a.ts`, `.` shows as the workspace root, and a missing home directory no longer breaks rendering. Reasoning titles skip list numbers, empty headings and a leading `Hmm...`.
