@@ -63,7 +63,7 @@ if [[ "$mode" == --synthetic-guild ]]; then
   done
   guild_assets='package.json extensions/index.ts src/agents.ts src/guild.ts src/logging.ts src/run-queue.ts src/runner.ts src/safety.ts src/ui.ts src/visibility.ts'
   for role in explorer architect coder reviewer; do guild_assets="$guild_assets agents/roles/$role.md"; done
-  for profile in general frontend angular typescript dotnet rust; do guild_assets="$guild_assets agents/profiles/$profile.md"; done
+  for profile in general frontend angular vue svelte typescript dotnet rust go; do guild_assets="$guild_assets agents/profiles/$profile.md"; done
   for asset in $guild_assets; do
     [[ -f "$guild_dir/$asset" && ! -L "$guild_dir/$asset" ]] || exit 1
     [[ $(wc -c <"$guild_dir/$asset") -le 1048576 ]] || exit 1
