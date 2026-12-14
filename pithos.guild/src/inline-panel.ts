@@ -16,7 +16,7 @@ export interface InlineGuildPanel extends Component {
 // Only panel actions are consumed. Any other input returns immediately to editor.
 export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui, theme: Theme,
  listen: (handler: TerminalInputHandler) => () => void, changed: () => void,
- getEditorText: () => string, eligible: () => boolean): InlineGuildPanel {
+ getEditorText: () => string, eligible: () => boolean, root?: string): InlineGuildPanel {
  let lines: string[] = [];
  let ids: string[] = [];
  let selected: string | undefined;
@@ -48,7 +48,7 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
   detail = createLiveTranscriptInspector(store, {
    requestRender: () => { if (!disposed) tui.requestRender(); },
    terminal: { get rows() { return detailHeight + 2; } },
-  }, theme, keys, () => {}, selected, true, true, () => rosterTaskVisible);
+  }, theme, keys, () => {}, selected, true, true, () => rosterTaskVisible, root);
  };
  const capture: TerminalInputHandler = data => {
   // Input listeners see Kitty release events unfiltered; a release also matches its key,
@@ -146,12 +146,14 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
    const hint = detail ? "← collapse · Esc back" : focused ? "↑↓ select · → expand · Esc editor" : "↑ select · → expand";
    // Only spin while the repaint timer runs; otherwise running shows a static dot.
    const frame = spinner ? spinnerFrame() : undefined;
-   const compact = createGuildPanel([lines[0] ?? "Guild · 0 active", ...rowLines], theme, undefined, hint, focused ? shown.indexOf(selected ?? "") : undefined, frame).render(width);
+   // An open session needs the room; delivery status stays on the collapsed panel.
+   const title = (lines[0] ?? "Guild · 0 active").replace(detail ? / · Automatic parent continuation .*$/ : /$^/, "");
+   const compact = createGuildPanel([title, ...rowLines], theme, undefined, hint, focused ? shown.indexOf(selected ?? "") : undefined, frame).render(width);
    mouseRows.clear();
    const nowRows = shown.map(id => {
     // An expanded run's session already shows its activity; keep the rows for the session.
     if (detail && id === selected) return undefined;
-    const activity = latestActivity(store.get(id));
+    const activity = latestActivity(store.get(id), root);
     const text = taskPreview(activity?.text);
     return activity && text ? guildPanelRow(theme.fg("accent", "  Now: ") + theme.fg(activity.color, text), theme, width) : undefined;
    });

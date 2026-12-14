@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { LiveTranscriptStore } from "../src/live-transcript.ts";
-import { createLiveTranscriptInspector, latestActivity, reasoningTitle } from "../src/live-transcript-ui.ts";
+import { homedir } from "node:os";
+import { createLiveTranscriptInspector, displayPath, latestActivity, reasoningTitle } from "../src/live-transcript-ui.ts";
 const theme = { fg: (_: string, text: string) => text } as any;
 // Layout-independent content assertion: ignore only the card's framing/padding.
 const rowText = (row: string) => stripTerminalSequences(row).replace(/^[│╭╰] ?/, "").replace(/[│╮╯]$/, "").trimEnd();
@@ -40,7 +41,7 @@ it("wraps plain text/tools within responsive height and preserves manual scroll 
  const ui = createLiveTranscriptInspector(store, tui, theme, keys, () => {});
  ui.handleInput("tui.select.confirm"); ui.handleInput("\t");
  let lines = ui.render(40); assert.ok(lines.length <= 10); assert.match(lines.join("\n"), /line 29/);
- ui.handleInput("\x1b[H"); lines = ui.render(40); assert.match(lines.join("\n"), /line 0/); assert.match(lines.at(-1)!, /paused/);
+ ui.handleInput("\x1b[H"); lines = ui.render(40); assert.match(lines.join("\n"), /line 0/); assert.match(lines.at(-1)!, /↓ \d+ lines below/);
  emit(Array.from({length: 35}, (_, i) => `line ${i} 中文`).join("\n"));
  assert.match(ui.render(40).join("\n"), /line 0/); assert.doesNotMatch(ui.render(40).join("\n"), /line 34/);
  ui.handleInput("\x1b[F"); assert.match(ui.render(40).join("\n"), /line 34/);
@@ -115,6 +116,23 @@ const append = (store: LiveTranscriptStore, text: string) => {
  store.ingest("a", {type: "message_start", message: {role: "assistant"}});
  store.ingest("a", {type: "message_end", message: {role: "assistant", content: [{type: "text", text}]}});
 };
+it("counts the lines below a scrolled view and resumes live at the end", () => {
+ const store = new LiveTranscriptStore(); start(store, "a");
+ append(store, Array.from({length: 20}, (_, i) => `row ${i}`).join("\n"));
+ const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 8}}, theme, keys, () => {}, "a", true);
+ ui.handleInput("\t"); ui.render(80);
+ assert.match(rowText(ui.render(80).at(-1)!), /^live/);
+ ui.handleInput("tui.select.up"); assert.match(ui.render(80).at(-1)!, /↓ 1 line below/);
+ ui.handleInput("tui.select.up"); assert.match(ui.render(80).at(-1)!, /↓ 2 lines below/);
+ // New output while scrolled back grows the count instead of moving the view:
+ // a spacer, the Assistant header and the text.
+ append(store, "fresh");
+ assert.match(ui.render(80).at(-1)!, /↓ 5 lines below/);
+ for (let i = 0; i < 5; i++) ui.handleInput("tui.select.down");
+ assert.match(rowText(ui.render(80).at(-1)!), /^live/);
+ append(store, "newest"); assert.match(ui.render(80).join("\n"), /newest/);
+ ui.dispose();
+});
 it("paused anchor survives preceding entry eviction", () => {
  const store = new LiveTranscriptStore({maxEntries: 3}); start(store, "a");
  append(store, "earlier"); append(store, "anchor\nsecond\nthird\nfourth\nfifth"); append(store, "later");
@@ -124,7 +142,7 @@ it("paused anchor survives preceding entry eviction", () => {
  seek(ui, "anchor"); assert.equal(rowText(ui.render(80)[1]), "anchor");
  append(store, "newest");
  assert.equal(rowText(ui.render(80)[1]), "anchor");
- assert.match(ui.render(80).at(-1)!, /paused/); ui.dispose();
+ assert.match(ui.render(80).at(-1)!, /↓ \d+ lines? below/); ui.dispose();
 });
 it("paused anchor survives logical line and character rewrapping", () => {
  const store = new LiveTranscriptStore(); start(store, "a");
@@ -147,7 +165,7 @@ it("evicted paused anchor reports loss at remaining start until End resumes live
  append(store, "new\nnew2\nnew3");
  let lines = ui.render(100); assert.equal(rowText(lines[1]), "Run ID: a");
  assert.match(lines.join("\n"), /Assistant/);
- assert.match(lines.at(-1)!, /anchor evicted.*remaining start/); assert.doesNotMatch(lines.at(-1)!, /paused/);
+ assert.match(lines.at(-1)!, /anchor evicted.*remaining start/); assert.doesNotMatch(lines.at(-1)!, /below/);
  assert.match(ui.render(100).at(-1)!, /anchor evicted/);
  for (const rows of [1, 2, 3, 4, 6]) for (const width of [1, 2, 5, 20, 100]) {
   tui.terminal.rows = rows; lines = ui.render(width);
@@ -375,9 +393,9 @@ describe("activity steps", () => {
   tool(store, "g1", "grep", {pattern: "x"}); tool(store, "g2", "find", {pattern: "y"});
   tool(store, "b1", "bash", {command: "npm test"});
   const rows = activity(store);
-  const why = rows.indexOf("The runner owns retries, so reading it first.");
+  const why = rows.indexOf("● The runner owns retries, so reading it first.");
   assert.ok(why >= 0, rows.join("\n"));
-  assert.equal(rows[why + 1], "  ✓ Read 2 files · searched 2 times · ran 1 command");
+  assert.equal(rows[why + 1], "  ⎿ ✓ Read 2 files · searched 2 times · ran 1 command");
   assert.doesNotMatch(rows.join("\n"), /Assistant:|Read a\.ts/);
  });
 
@@ -388,8 +406,8 @@ describe("activity steps", () => {
   message(store, [{type: "thinking", thinking: "**Ignored title**"}, {type: "text", text: "Checking the tests next."}]);
   tool(store, "r2", "read", {path: "test/guild.test.ts"});
   const text = activity(store).join("\n");
-  assert.match(text, /Tracing reviewer boundary\n  ✓ Read src\/guild\.ts\./);
-  assert.match(text, /Checking the tests next\.\n  ✓ Read tests in test\/guild\.test\.ts\./);
+  assert.match(text, /● Tracing reviewer boundary\n  ⎿ ✓ Read src\/guild\.ts\./);
+  assert.match(text, /● Checking the tests next\.\n  ⎿ ✓ Read tests in test\/guild\.test\.ts\./);
   assert.doesNotMatch(text, /Long private-looking body|Ignored title/);
  });
 
@@ -399,8 +417,8 @@ describe("activity steps", () => {
   tool(store, "r1", "read", {path: "a"}); tool(store, "f", "grep", {path: "fixtures"}, true); tool(store, "r2", "read", {path: "b"});
   store.ingest("a", {type: "tool_execution_start", toolCallId: "busy", toolName: "read", args: {path: "busy"}});
   const rows = activity(store);
-  const why = rows.indexOf("Searching fixtures.");
-  assert.deepEqual(rows.slice(why + 1, why + 3), ["  ✓ Read 2 files", "  ✗ Failed to search file contents in fixtures."]);
+  const why = rows.indexOf("● Searching fixtures.");
+  assert.deepEqual(rows.slice(why + 1, why + 3), ["  ⎿ ✓ Read 2 files", "    ✗ Failed to search file contents in fixtures."]);
   assert.equal(rows.filter(row => row.includes("Reading busy")).length, 1);
   assert.doesNotMatch(rows.join("\n"), /Read 3 files/);
  });
@@ -411,6 +429,64 @@ describe("activity steps", () => {
   const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 40}}, theme, keys, () => {}, "a", true);
   try { ui.handleInput("\t"); const text = ui.render(100).map(rowText).join("\n"); assert.match(text, /Reasoning\n\*\*Plan\*\*/); assert.match(text, /body/); }
   finally { ui.dispose(); }
+ });
+
+ it("hangs wrapped narration under its text, not its marker", () => {
+  const store = setup();
+  message(store, [{type: "text", text: "word ".repeat(30).trim()}]);
+  tool(store, "r1", "read", {path: "a.ts"});
+  const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 40}}, theme, keys, () => {}, "a", true);
+  try {
+   const rows = ui.render(60).map(rowText);
+   const first = rows.findIndex(row => row.startsWith("● word"));
+   assert.match(rows[first + 1], /^  word/);
+   assert.ok(rows.slice(first + 1).some(row => row === "  ⎿ ✓ Read a.ts."), rows.join("\n"));
+  } finally { ui.dispose(); }
+ });
+
+ it("separates steps with a blank row inline, only when there is room", () => {
+  const store = setup();
+  message(store, [{type: "text", text: "First step."}]); tool(store, "r1", "read", {path: "a.ts"});
+  message(store, [{type: "text", text: "Second step."}]); tool(store, "r2", "read", {path: "b.ts"});
+  const inline = (rows: number) => {
+   const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows}}, theme, keys, () => {}, "a", true, true);
+   try { return ui.render(80).map(line => stripTerminalSequences(line).trim()); } finally { ui.dispose(); }
+  };
+  const roomy = inline(20);
+  assert.equal(roomy[roomy.indexOf("● Second step.") - 1], "");
+  // Short sessions give breathing room back to the log first.
+  const tight = inline(12);
+  assert.equal(tight[tight.indexOf("● Second step.") - 1], "⎿ ✓ Read a.ts.");
+ });
+
+ it("never stacks a step gap under the rule's spacer, at any scroll position", () => {
+  const store = setup();
+  for (let i = 0; i < 12; i++) { message(store, [{type: "text", text: `Step ${i}.`}]); tool(store, `r${i}`, "read", {path: `f${i}.ts`}); }
+  const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 20}}, theme, keys, () => {}, "a", true, true);
+  try {
+   const heights = new Set<number>();
+   for (let i = 0; i < 40; i++) {
+    const rows = ui.render(80).map(line => stripTerminalSequences(line).trim());
+    heights.add(rows.length);
+    const rule = rows.findIndex(row => row.startsWith("Activity"));
+    assert.ok(!(rows[rule + 1] === "" && rows[rule + 2] === ""), rows.join("\n"));
+    ui.handleInput("tui.select.up");
+   }
+   assert.equal(heights.size, 1, "height stays fixed while scrolling");
+  } finally { ui.dispose(); }
+ });
+
+ it("shows paths relative to the workspace and home as ~", () => {
+  assert.equal(displayPath("/work/repo/src/a.ts", "/work/repo"), "src/a.ts");
+  assert.equal(displayPath("/work/repo", "/work/repo/"), "./");
+  assert.equal(displayPath("/work/repository/a.ts", "/work/repo"), "/work/repository/a.ts");
+  assert.equal(displayPath(`${homedir()}/notes.md`), "~/notes.md");
+  assert.equal(displayPath("src/a.ts", "/work/repo"), "src/a.ts");
+  const store = setup();
+  message(store, [{type: "text", text: "Looking around."}]);
+  tool(store, "l1", "ls", {path: "/work/repo"});
+  const ui = createLiveTranscriptInspector(store, {requestRender() {}, terminal: {rows: 40}}, theme, keys, () => {}, "a", true, false, () => false, "/work/repo");
+  try { assert.match(ui.render(100).map(rowText).join("\n"), /Listed files in the workspace root\./); } finally { ui.dispose(); }
  });
 
  it("reasoningTitle falls back to the first sentence", () => {

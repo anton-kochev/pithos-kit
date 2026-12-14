@@ -31,7 +31,7 @@ describe("Guild member run visibility", () => {
     const lines = tracker.formatLines(6_000);
 
     assert.deepEqual(lines, [
-      "Guild · 1 occupied · 1 queued · 0 waiting · 0 stopping",
+      "Guild · 1 occupied · 1 queued",
       "• architect/dotnet • queued #1 • 5s • 2 turns",
       "• coder/angular • running #2 • 4s • 0 turns",
     ]);
@@ -122,7 +122,7 @@ describe("Guild member run visibility", () => {
     assert.deepEqual(tracker.formatLines(2_000), []);
 
     tracker.start({ ...base, id: "three", member: "dotnet-architect", startedAt: 3_000 });
-    assert.match(tracker.formatLines(4_000)[0], /^Guild · 1 occupied · 0 queued · 0 waiting · 0 stopping$/);
+    assert.match(tracker.formatLines(4_000)[0], /^Guild · 1 occupied$/);
     assert.doesNotMatch(tracker.formatLines(4_000).join("\n"), /frontend-architect|recent|completed/);
   });
 });
@@ -151,5 +151,5 @@ it("counts occupied waiting and stopping slots separately from queued rows with 
   assert.equal(lines.length, 12);
   for (let index = 0; index < 11; index++) assert.ok(lines[index + 1].includes(` #${index + 1} • `));
   tracker.update("run-1", {phase: "running"});
-  assert.equal(tracker.formatLines(0)[0], "Guild · 3 occupied · 8 queued · 0 waiting · 1 stopping");
+  assert.equal(tracker.formatLines(0)[0], "Guild · 3 occupied · 8 queued · 1 stopping");
 });

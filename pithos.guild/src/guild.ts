@@ -620,7 +620,8 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 								},
 								() => visibilityCallback(() => refreshVisibility(ctx), undefined),
 								() => visibilityCallback(() => ctx.ui.getEditorText(), ""),
-								() => visibilityCallback(() => ctx.mode === "tui" && ctx.hasUI && guildEditorOwnsInput(tui), false));
+								() => visibilityCallback(() => ctx.mode === "tui" && ctx.hasUI && guildEditorOwnsInput(tui), false),
+								visibilityCallback(() => ctx.cwd, undefined));
 							// Listener registration can close the owner before the panel is assigned.
 							if (!current() || generation !== panelGeneration) { created.dispose(); return empty; }
 							panel = created;

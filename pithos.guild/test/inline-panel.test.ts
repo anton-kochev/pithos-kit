@@ -7,7 +7,7 @@ import { createInlineGuildPanel } from "../src/inline-panel.ts";
 import { LiveTranscriptStore } from "../src/live-transcript.ts";
 import { SPINNER_FRAMES } from "../src/ui.ts";
 // A run's inline session follows its Task row, an optional Now row and a spacer.
-const detailAfter = (task: string) => new RegExp(`Task: ${task}[^\\n]*\\n(?:[^\\n]*Now: [^\\n]*\\n)?[^\\n]*\\n[^\\n]*Session`);
+const detailAfter = (task: string) => new RegExp(`Task: ${task}[^\\n]*\\n(?:[^\\n]*Now: [^\\n]*\\n)?[^\\n]*\\n[^\\n]*Activity ─`);
 const spin = `[${SPINNER_FRAMES.join("")}]`;
 const inverse = (text: string) => `\x1b[7m${text}\x1b[27m`;
 const theme = {fg: (_: string, text: string) => text, inverse} as any;
@@ -23,8 +23,8 @@ it("uses the full available width for inline detail and rewraps on resize", () =
  capture("\x1b[A"); capture("\r"); capture("\t");
  for (const width of [200, 80, 320]) {
   const output = panel.render(width).map(stripTerminalSequences);
-  const top = output.findIndex(line => line.startsWith("╭"));
-  const bottom = output.findIndex(line => line.startsWith("╰"));
+  const top = output.findIndex(line => /^ +Details ─/.test(line));
+  const bottom = output.findIndex(line => line.includes("End live"));
   assert.ok(top >= 0 && bottom > top);
   assert.ok(output.slice(top, bottom + 1).every(line => visibleWidth(line) === width), `detail must fill ${width} columns`);
   assert.ok(output.every(line => visibleWidth(line) <= width));
@@ -47,7 +47,7 @@ it("removes terminal eviction, leaves neighboring runs collapsed, and bounds tin
  assert.match(expanded[2], new RegExp(`\\x1b\\[7m${spin} coder/typescript\\x1b\\[27m`));
  store.finish("中文🧪", "completed");
  panel.update(["Guild · 1 active", "⏳ coder/typescript · running · 0s · neighbor"], ["neighbor"]);
- assert.doesNotMatch(panel.render(80).join("\n"), /unavailable|中文🧪|Session/);
+ assert.doesNotMatch(panel.render(80).join("\n"), /unavailable|中文🧪|Activity ─/);
  assert.doesNotMatch(panel.render(80).join("\n"), detailAfter("neighbor"));
  for (const rows of [1, 2, 3, 4, 6, 10, 24]) for (const width of [0, 1, 2, 4, 5, 10, 20, 108, 200]) {
   tui.terminal.rows = rows;
@@ -138,7 +138,7 @@ it("Right opens one session idempotently and Left collapses without cancelling o
  panel.handleMouse!({type: "click", button: "left", x: 2, y: switched.findIndex(line => line.includes("last"))} as any);
  assert.match(panel.render(120).join("\n"), detailAfter("last")); assert.equal(peak, 1);
  capture("\x1b[D"); assert.equal(subscriptions, 0); assert.equal(panel.navigating, true);
- assert.doesNotMatch(panel.render(120).join("\n"), /Session/);
+ assert.doesNotMatch(panel.render(120).join("\n"), /Activity ─/);
  assert.equal(store.get("first")?.phase, "running"); assert.equal(store.get("last")?.phase, "running");
  capture("\x1b[C"); capture("\x1b"); assert.equal(subscriptions, 0); assert.equal(panel.navigating, true);
  capture("\x1b"); assert.equal(panel.navigating, false); panel.dispose(); assert.equal(subscriptions, 0);
@@ -153,15 +153,18 @@ it("separates inline sessions with opaque breathing room, padded sections and a 
  panel.update(["Guild · 2 active", "⏳ coder/typescript · running · first", "⏳ coder/typescript · running · last"], ["first", "last"]);
  capture("\x1b[A"); capture("\x1b[A"); capture("\r");
  const output = panel.render(100); const plain = output.map(stripTerminalSequences);
- const selected = output.findIndex(line => line.includes("\x1b[7m")); const title = plain.findIndex(line => /╭.*Session/.test(line));
- assert.equal(title, selected + 3, "opaque gap before session delimiter"); assert.equal(plain[selected + 2].trim(), "");
+ const selected = output.findIndex(line => line.includes("\x1b[7m")); const title = plain.findIndex(line => /^ {3}Activity ─+ live $/.test(line));
+ assert.equal(title, selected + 3, "opaque gap before the activity rule"); assert.equal(plain[selected + 2].trim(), "");
  // The expanded run's activity lives in its session, so it gets no Now row; the collapsed one does.
- assert.doesNotMatch(plain.slice(0, title).join("\n"), /Now:.*\n.*╭/);
+ assert.doesNotMatch(plain.slice(0, title).join("\n"), /Now:/);
  assert.match(plain.join("\n"), /Task: last[^\n]*\n[^\n]*Now: → Awaiting child events/);
- assert.match(plain[title], /╭─.*✦ Session.*─╮/); assert.doesNotMatch(plain[title], /coder\/typescript|running/);
- assert.match(plain[selected + 1], /Task: first/); assert.match(plain[title + 1], /^├─.*Activity.*─┤/);
- const footer = plain.findIndex(line => line.includes("← collapse") && line.includes("live")); assert.ok(footer > title);
- assert.match(plain[footer - 1], /^│ +│$/); assert.match(plain[footer], /^╰─.*← collapse.*─╯/);
+ assert.match(plain[selected + 1], /Task: first/); assert.equal(plain[title + 1].trim(), "");
+ // One frame: the session is a section of the panel, not a box inside it.
+ assert.doesNotMatch(plain.join("\n"), /[╭╮╰╯│├┤]/);
+ // Key hints appear once: collapse in the panel header, scrolling in the session footer.
+ assert.match(plain[1], /← collapse · Esc back/);
+ const footer = plain.findIndex(line => line.includes("Tab details") && line.includes("End live")); assert.ok(footer > title);
+ assert.equal(plain[footer - 1].trim(), ""); assert.match(plain[footer], /^ {3}Tab details/); assert.doesNotMatch(plain[footer], /← collapse/);
  assert.ok(output.slice(selected + 1, footer + 1).every(line => line.startsWith("\x1b[48;5;189m") && visibleWidth(line) === 100));
  const other = plain.findIndex(line => line.includes("last")); assert.ok(other > footer);
  panel.handleMouse!({type: "click", button: "left", x: 2, y: other} as any);
@@ -190,7 +193,8 @@ it("inline paused anchors survive resize/preceding eviction and repeated Right; 
  capture("\x1b[A"); capture("\x1b[C"); capture("\t"); panel.render(100); capture("\x1b[H");
  const firstBody = (width: number) => {
   const lines = panel.render(width).map(stripTerminalSequences);
-  return lines[lines.findIndex(line => line.includes("Raw details")) + 1].replace(/^│ +/, "").replace(/ +│$/, "");
+  // The Details rule is followed by a breathing row, then the first body row.
+  return lines[lines.findIndex(line => /^ +Details ─/.test(line)) + 2].trim();
  };
  for (let i = 0; firstBody(100) !== "anchor 0 中文" && i < 20; i++) capture("\x1b[B");
  assert.equal(firstBody(100), "anchor 0 中文");
@@ -216,7 +220,7 @@ it("renders a uniformly colored selected identity and opaque session with actual
   assert.ok(lines[2].includes(realTheme.inverse(identity) + realTheme.fg("dim", " · running · a")));
   assert.doesNotMatch(lines.join("\n"), /›/);
   assert.ok(lines.every(line => visibleWidth(line) === 80));
-  const card = lines.find(line => line.includes("Session"))!;
+  const card = lines.find(line => line.includes("Activity"))!;
   assert.ok(card.startsWith(mode === "256color" ? `\x1b[48;5;${name === "light" ? 189 : 236}m` : `\x1b[48;2;${name === "light" ? "233;221;242" : "45;37;56"}m`));
   panel.dispose();
  }
@@ -228,7 +232,7 @@ it("reserves the detail footer instead of slicing it off at the five-row boundar
  panel.update(["Guild · 1 active", "⏳ coder/typescript · running · a"], ["a"]);
  capture("\x1b[A"); capture("\x1b[C");
  const lines = panel.render(80).map(stripTerminalSequences);
- assert.ok(lines.length <= 5); assert.match(lines.at(-1)!, /^╰.*← collapse/); panel.dispose();
+ assert.ok(lines.length <= 5); assert.match(lines.at(-1)!, /^ +← collapse/); panel.dispose();
 });
 
 // Removed active IDs are authoritative; store retention/omission is not lifecycle.
@@ -247,7 +251,7 @@ for (const terminal of ["completed", "failed", "cancelled"] as const) for (const
   store.finish("selected", terminal); assert.equal(store.get("selected")?.phase, terminal);
   panel.update(rows(["before", "after"]), ["before", "after"]);
   const output = panel.render(120).map(stripTerminalSequences).join("\n");
-  assert.equal(subscriptions, 0); assert.doesNotMatch(output, /selected|Session/);
+  assert.equal(subscriptions, 0); assert.doesNotMatch(output, /selected|Activity ─/);
   assert.match(output, /coder\/typescript.*after/); assert.match(output, /before/);
   const selectedRow = panel.render(120).find(line => line.includes("after"))!;
   assert.match(selectedRow, /\x1b\[7m.*coder\/typescript.*\x1b\[27m/);
@@ -256,7 +260,7 @@ for (const terminal of ["completed", "failed", "cancelled"] as const) for (const
   assert.deepEqual(capture("\x1b"), {consume: true}); assert.equal(capture("\x1b"), undefined);
   capture("\x1b[A"); capture("\x1b[C"); assert.match(panel.render(120).join("\n"), detailAfter("after"));
   capture("\x1b[D"); store.updatePhase("after", "running"); panel.update(rows(["before", "after"]), ["before", "after"]);
-  assert.equal(subscriptions, 0); assert.doesNotMatch(panel.render(120).join("\n"), /Session/);
+  assert.equal(subscriptions, 0); assert.doesNotMatch(panel.render(120).join("\n"), /Activity ─/);
   assert.equal(store.get("after")?.phase, "running"); panel.dispose();
  });
 }
@@ -270,7 +274,7 @@ it("labels omitted still-active detail but removes it once its active ID disappe
  capture("\x1b[A"); capture("\x1b[A"); capture("\x1b[C");
  assert.match(panel.render(100).join("\n"), /unavailable/);
  panel.update(["Guild · 1 active", "⏳ coder/typescript · running · survivor"], ["survivor"]);
- assert.doesNotMatch(panel.render(100).join("\n"), /omitted|unavailable|Session/); panel.dispose();
+ assert.doesNotMatch(panel.render(100).join("\n"), /omitted|unavailable|Activity ─/); panel.dispose();
 });
 
 // Follow-up behavior list: expanded room with editor reserve; semantic activity/task hierarchy.
@@ -375,9 +379,23 @@ it("moves one row per key press when the terminal also reports key releases", ()
  press("B"); assert.match(highlighted()!, /two/);
  // Scrolling inside an expanded session also moves one row per press.
  press("A"); capture("\r");
- const history = () => [...panel.render(100).join("\n").matchAll(/line-(\d+)/g)].map(match => Number(match[1]));
- const top = history()[0];
+ const rowOf = (n: number) => panel.render(100).findIndex(line => new RegExp(`line-${n}\\b`).test(line));
+ const top = Number(/line-(\d+)/.exec(panel.render(100).join("\n"))![1]);
+ const before = rowOf(top);
  press("A");
- assert.equal(history()[0], top - 1);
+ assert.equal(rowOf(top), before + 1);
+ panel.dispose();
+});
+
+it("keeps delivery status on the collapsed panel and gives an open session the room", () => {
+ const store = new LiveTranscriptStore(); start(store, "a"); let capture: any;
+ const panel = createInlineGuildPanel(store, {requestRender() {}, terminal: {rows: 40}}, theme,
+  handler => {capture = handler; return () => {};}, () => {}, () => "", () => true);
+ panel.update(["Guild · 1 occupied · Automatic parent continuation available", "⏳ coder/typescript · running · a"], ["a"]);
+ assert.match(stripTerminalSequences(panel.render(120)[1]), /Automatic parent continuation available/);
+ capture("\x1b[A"); capture("\x1b[C");
+ const header = stripTerminalSequences(panel.render(120)[1]);
+ assert.match(header, /^ Guild · 1 occupied · ← collapse · Esc back/); assert.doesNotMatch(header, /continuation/);
+ capture("\x1b[D"); assert.match(stripTerminalSequences(panel.render(120)[1]), /continuation available/);
  panel.dispose();
 });

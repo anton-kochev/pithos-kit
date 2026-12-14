@@ -114,7 +114,10 @@ export class GuildRunTracker {
 		const runs = [...this.runs.values()];
 		const count = (phase: GuildRunPhase) => runs.filter(run => run.phase === phase).length;
 		const queued = count("queued");
-		const lines = [`Guild · ${runs.length - queued} occupied · ${queued} queued · ${count("waiting")} waiting · ${count("stopping")} stopping`];
+		// Zero counts are noise; occupancy always shows.
+		const counts = ([[queued, "queued"], [count("waiting"), "waiting"], [count("stopping"), "stopping"]] as const)
+			.filter(([value]) => value > 0).map(([value, label]) => ` · ${value} ${label}`).join("");
+		const lines = [`Guild · ${runs.length - queued} occupied${counts}`];
 		for (const run of this.runs.values()) {
 			const turns = ` • ${run.turns ?? 0} turn${run.turns === 1 ? "" : "s"}`;
 			lines.push(`• ${taskPreview(run.identity) ?? "Guild"} • ${run.phase} #${run.label} • ${elapsedTime(run.startedAt, now)}${turns}${contextSuffix(run.contextUsage)}`);
