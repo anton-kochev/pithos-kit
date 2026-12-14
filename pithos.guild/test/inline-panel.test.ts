@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { it, mock } from "node:test";
 import { Theme } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { createInlineGuildPanel } from "../src/inline-panel.ts";
 import { LiveTranscriptStore } from "../src/live-transcript.ts";
+import { SPINNER_FRAMES } from "../src/ui.ts";
+// A run's inline session follows its Task row, an optional Now row and a spacer.
+const detailAfter = (task: string) => new RegExp(`Task: ${task}[^\\n]*\\n(?:[^\\n]*Now: [^\\n]*\\n)?[^\\n]*\\n[^\\n]*Session`);
+const spin = `[${SPINNER_FRAMES.join("")}]`;
 const inverse = (text: string) => `\x1b[7m${text}\x1b[27m`;
 const theme = {fg: (_: string, text: string) => text, inverse} as any;
 const start = (store: LiveTranscriptStore, id: string) => store.start({id, role: "coder", profile: "typescript", task: id, phase: "running", startedAt: 0});
@@ -37,14 +41,14 @@ it("removes terminal eviction, leaves neighboring runs collapsed, and bounds tin
  panel.update(["Guild · 2 active", "⏳ coder/typescript · running · 0s · 中文🧪", "⏳ coder/typescript · running · 0s · neighbor"], ["中文🧪", "neighbor"]);
  capture("\x1b[A"); capture("\x1b[A"); capture("\r");
  const expanded = panel.render(80);
- assert.match(expanded.join("\n"), /Task: 中文🧪[^\n]*\n[^\n]*\n[^\n]*Session/); assert.doesNotMatch(expanded.join("\n"), /F6|inspector/);
+ assert.match(expanded.join("\n"), detailAfter("中文🧪")); assert.doesNotMatch(expanded.join("\n"), /F6|inspector/);
  // Detail should advertise expansion/navigation rather than duplicate a modal list.
  assert.match(expanded[1], /← collapse/);
- assert.match(expanded[2], /\x1b\[7m● coder\/typescript\x1b\[27m/);
+ assert.match(expanded[2], new RegExp(`\\x1b\\[7m${spin} coder/typescript\\x1b\\[27m`));
  store.finish("中文🧪", "completed");
  panel.update(["Guild · 1 active", "⏳ coder/typescript · running · 0s · neighbor"], ["neighbor"]);
  assert.doesNotMatch(panel.render(80).join("\n"), /unavailable|中文🧪|Session/);
- assert.doesNotMatch(panel.render(80).join("\n"), /Task: neighbor[^\n]*\n[^\n]*\n[^\n]*Session/);
+ assert.doesNotMatch(panel.render(80).join("\n"), detailAfter("neighbor"));
  for (const rows of [1, 2, 3, 4, 6, 10, 24]) for (const width of [0, 1, 2, 4, 5, 10, 20, 108, 200]) {
   tui.terminal.rows = rows;
   const output = panel.render(width);
@@ -84,13 +88,13 @@ it("activates only empty eligible editors at the nearest row and consumes the bo
  assert.deepEqual(capture("\x1b[A"), {consume: true});
  assert.match(panel.render(100).find(line => line.includes("last"))!, /\x1b\[7m○ coder\/typescript\x1b\[27m/);
  assert.doesNotMatch(panel.render(100).find(line => line.includes("first"))!, /\x1b\[7m/);
- assert.deepEqual(capture("\r"), {consume: true}); assert.match(panel.render(100).join("\n"), /Task: last[^\n]*\n[^\n]*\n[^\n]*Session/);
+ assert.deepEqual(capture("\r"), {consume: true}); assert.match(panel.render(100).join("\n"), detailAfter("last"));
  assert.deepEqual(capture("\x1b[A"), {consume: true}); // detail scroll, not roster selection
  assert.deepEqual(capture("\x1b"), {consume: true});
  assert.deepEqual(capture("\x1b[B"), {consume: true}); assert.equal(panel.navigating, false);
  assert.equal(capture("\x1b[B"), undefined);
  capture("\x1b[A"); capture("\x1b[A");
- assert.match(panel.render(100).find(line => line.includes("first"))!, /\x1b\[7m● coder\/typescript\x1b\[27m/);
+ assert.match(panel.render(100).find(line => line.includes("first"))!, new RegExp(`\\x1b\\[7m${spin} coder/typescript\\x1b\\[27m`));
  assert.doesNotMatch(panel.render(100).find(line => line.includes("last"))!, /\x1b\[7m/);
  assert.equal(capture("x"), undefined); assert.equal(panel.navigating, false);
  assert.doesNotMatch(panel.render(100).join("\n"), /\x1b\[7m/);
@@ -109,10 +113,10 @@ it("reactivates at the nearest row without showing another row's retained detail
   handler => {capture = handler; return () => {};}, () => {}, () => "", () => true);
  panel.update(["Guild · 2 active", "⏳ coder/typescript · running · first", "⏳ coder/typescript · queued · last"], ["first", "last"]);
  capture("\x1b[A"); capture("\x1b[A"); capture("\r");
- assert.match(panel.render(100).join("\n"), /Task: first[^\n]*\n[^\n]*\n[^\n]*Session/);
+ assert.match(panel.render(100).join("\n"), detailAfter("first"));
  capture("x"); capture("\x1b[A"); capture("\r");
- assert.match(panel.render(100).join("\n"), /Task: last[^\n]*\n[^\n]*\n[^\n]*Session/);
- assert.doesNotMatch(panel.render(100).join("\n"), /Task: first[^\n]*\n[^\n]*\n[^\n]*Session/); panel.dispose();
+ assert.match(panel.render(100).join("\n"), detailAfter("last"));
+ assert.doesNotMatch(panel.render(100).join("\n"), detailAfter("first")); panel.dispose();
 });
 
 it("Right opens one session idempotently and Left collapses without cancelling or releasing selection", () => {
@@ -130,9 +134,9 @@ it("Right opens one session idempotently and Left collapses without cancelling o
  // A click on the row after the inserted session must replace, not stack, detail.
  const row = paused.findIndex(line => line.includes("first")); assert.ok(row >= 0);
  panel.handleMouse!({type: "click", button: "left", x: 2, y: row} as any);
- const switched = panel.render(120); assert.match(switched.join("\n"), /Task: first[^\n]*\n[^\n]*\n[^\n]*Session/); assert.doesNotMatch(switched.join("\n"), /Task: last[^\n]*\n[^\n]*\n[^\n]*Session/);
+ const switched = panel.render(120); assert.match(switched.join("\n"), detailAfter("first")); assert.doesNotMatch(switched.join("\n"), detailAfter("last"));
  panel.handleMouse!({type: "click", button: "left", x: 2, y: switched.findIndex(line => line.includes("last"))} as any);
- assert.match(panel.render(120).join("\n"), /Task: last[^\n]*\n[^\n]*\n[^\n]*Session/); assert.equal(peak, 1);
+ assert.match(panel.render(120).join("\n"), detailAfter("last")); assert.equal(peak, 1);
  capture("\x1b[D"); assert.equal(subscriptions, 0); assert.equal(panel.navigating, true);
  assert.doesNotMatch(panel.render(120).join("\n"), /Session/);
  assert.equal(store.get("first")?.phase, "running"); assert.equal(store.get("last")?.phase, "running");
@@ -151,6 +155,9 @@ it("separates inline sessions with opaque breathing room, padded sections and a 
  const output = panel.render(100); const plain = output.map(stripTerminalSequences);
  const selected = output.findIndex(line => line.includes("\x1b[7m")); const title = plain.findIndex(line => /╭.*Session/.test(line));
  assert.equal(title, selected + 3, "opaque gap before session delimiter"); assert.equal(plain[selected + 2].trim(), "");
+ // The expanded run's activity lives in its session, so it gets no Now row; the collapsed one does.
+ assert.doesNotMatch(plain.slice(0, title).join("\n"), /Now:.*\n.*╭/);
+ assert.match(plain.join("\n"), /Task: last[^\n]*\n[^\n]*Now: → Awaiting child events/);
  assert.match(plain[title], /╭─.*✦ Session.*─╮/); assert.doesNotMatch(plain[title], /coder\/typescript|running/);
  assert.match(plain[selected + 1], /Task: first/); assert.match(plain[title + 1], /^├─.*Activity.*─┤/);
  const footer = plain.findIndex(line => line.includes("← collapse") && line.includes("live")); assert.ok(footer > title);
@@ -158,7 +165,7 @@ it("separates inline sessions with opaque breathing room, padded sections and a 
  assert.ok(output.slice(selected + 1, footer + 1).every(line => line.startsWith("\x1b[48;5;189m") && visibleWidth(line) === 100));
  const other = plain.findIndex(line => line.includes("last")); assert.ok(other > footer);
  panel.handleMouse!({type: "click", button: "left", x: 2, y: other} as any);
- assert.match(panel.render(100).map(stripTerminalSequences).join("\n"), /Task: last[^\n]*\n[^\n]*\n[^\n]*Session/); assert.doesNotMatch(panel.render(100).map(stripTerminalSequences).join("\n"), /Task: first[^\n]*\n[^\n]*\n[^\n]*Session/);
+ assert.match(panel.render(100).map(stripTerminalSequences).join("\n"), detailAfter("last")); assert.doesNotMatch(panel.render(100).map(stripTerminalSequences).join("\n"), detailAfter("first"));
  for (const rows of [1, 2, 4, 6, 8, 10, 12, 20, 48]) for (const width of [1, 2, 4, 6, 10, 20, 100, 200]) {
   tui.terminal.rows = rows; const lines = panel.render(width);
   assert.ok(lines.length <= (rows >= 18 ? Math.min(40, Math.floor(rows * 2 / 3), rows - 6) : Math.max(1, Math.floor(rows / 2))));
@@ -203,8 +210,9 @@ it("renders a uniformly colored selected identity and opaque session with actual
    handler => {capture = handler; return () => {};}, () => {}, () => "", () => true);
   panel.update(["Guild · 1 active", "⏳ coder/typescript · running · a"], ["a"]);
   capture("\x1b[A"); capture("\x1b[C");
-  const lines = panel.render(80); assert.match(stripTerminalSequences(lines[2]), /^ ● coder\/typescript · running/);
-  const identity = realTheme.fg("accent", "● coder/typescript");
+  const lines = panel.render(80); assert.match(stripTerminalSequences(lines[2]), new RegExp(`^ ${spin} coder/typescript · running`));
+  const glyph = stripTerminalSequences(lines[2]).trim()[0];
+  const identity = realTheme.fg("accent", `${glyph} coder/typescript`);
   assert.ok(lines[2].includes(realTheme.inverse(identity) + realTheme.fg("dim", " · running · a")));
   assert.doesNotMatch(lines.join("\n"), /›/);
   assert.ok(lines.every(line => visibleWidth(line) === 80));
@@ -246,7 +254,7 @@ for (const terminal of ["completed", "failed", "cancelled"] as const) for (const
   assert.doesNotMatch(panel.render(120).find(line => line.includes("before"))!, /\x1b\[7m/);
   // Esc racing removal releases compact navigation, rather than opening/cancelling a neighbor.
   assert.deepEqual(capture("\x1b"), {consume: true}); assert.equal(capture("\x1b"), undefined);
-  capture("\x1b[A"); capture("\x1b[C"); assert.match(panel.render(120).join("\n"), /Task: after[^\n]*\n[^\n]*\n[^\n]*Session/);
+  capture("\x1b[A"); capture("\x1b[C"); assert.match(panel.render(120).join("\n"), detailAfter("after"));
   capture("\x1b[D"); store.updatePhase("after", "running"); panel.update(rows(["before", "after"]), ["before", "after"]);
   assert.equal(subscriptions, 0); assert.doesNotMatch(panel.render(120).join("\n"), /Session/);
   assert.equal(store.get("after")?.phase, "running"); panel.dispose();
@@ -293,4 +301,54 @@ it("separates inline task labels from readable task text and muted metadata", ()
  const output = panel.render(200).join("\n");
  assert.ok(output.includes("<accent>  Task: </accent><text>readable task</text>"));
  assert.ok(output.includes("<dim> · running · 0s</dim>")); panel.dispose();
+});
+
+// Phase markers and live activity: spinner only while a run runs; Now shows its latest action.
+it("shows the latest tool action under the task for running runs and nothing for queued runs", () => {
+ const store = new LiveTranscriptStore(); start(store, "busy"); start(store, "later");
+ store.updatePhase("later", "queued");
+ store.ingest("busy", {type: "tool_execution_start", toolCallId: "c1", toolName: "read", args: {path: "src/a.ts"}});
+ store.ingest("busy", {type: "tool_execution_end", toolCallId: "c1", toolName: "read", result: {content: []}});
+ store.ingest("busy", {type: "tool_execution_start", toolCallId: "c2", toolName: "grep", args: {pattern: "x", path: "src"}});
+ const colors = {fg: (color: string, text: string) => `<${color}>${text}</${color}>`, inverse} as any;
+ const panel = createInlineGuildPanel(store, {requestRender() {}, terminal: {rows: 40}}, colors, () => () => {}, () => {}, () => "", () => true);
+ panel.update(["Guild · 2 active", "• coder/typescript • running #1 • 3s • 1 turn", "• coder/typescript • queued #2 • 3s • 0 turns"], ["busy", "later"]);
+ const plainOf = (lines: string[]) => lines.map(line => stripTerminalSequences(line).replace(/<\/?\w+>/g, ""));
+ const plain = plainOf(panel.render(200));
+ const task = plain.findIndex(line => line.includes("Task: busy"));
+ assert.match(plain[task + 1], /Now: → Searching file contents in src\./);
+ const output = panel.render(200).join("\n");
+ assert.ok(output.includes("<accent>  Now: </accent><warning>→ Searching file contents in src.</warning>"));
+ // Once the running tool ends, the latest finished action stays visible.
+ store.ingest("busy", {type: "tool_execution_end", toolCallId: "c2", toolName: "grep", result: {content: []}});
+ assert.match(plainOf(panel.render(200)).join("\n"), /Now: ✓ Searched file contents in src\./);
+ const queued = plain.findIndex(line => line.includes("Task: later"));
+ assert.doesNotMatch(plain[queued + 1] ?? "", /Now:/);
+ assert.match(output, /<muted>○<\/muted> <accent>coder\/typescript<\/accent><dim> • queued #2/);
+ panel.dispose();
+});
+it("animates running rows with a repaint timer that exists only while a run is running", () => {
+ mock.timers.enable({apis: ["setInterval", "Date"], now: 0});
+ try {
+  const store = new LiveTranscriptStore(); start(store, "a"); store.updatePhase("a", "queued");
+  let renders = 0;
+  const panel = createInlineGuildPanel(store, {requestRender() { renders++; }, terminal: {rows: 24}}, theme, () => () => {}, () => {}, () => "", () => true);
+  const row = (phase: string) => ["Guild · 1 active", `• coder/typescript • ${phase} #1 • 0s • 0 turns`];
+  panel.update(row("queued"), ["a"]); renders = 0;
+  mock.timers.tick(1000); assert.equal(renders, 0, "queued runs never schedule repaints");
+  assert.match(panel.render(80)[2], /○ coder\/typescript/);
+  store.updatePhase("a", "running"); panel.update(row("running"), ["a"]); renders = 0;
+  const frameAt = (now: number) => SPINNER_FRAMES[Math.floor(now / 80) % SPINNER_FRAMES.length];
+  assert.equal(stripTerminalSequences(panel.render(80)[2]).trim()[0], frameAt(Date.now()));
+  mock.timers.tick(80); assert.equal(renders, 1);
+  const next = stripTerminalSequences(panel.render(80)[2]).trim()[0];
+  assert.equal(next, frameAt(Date.now())); assert.notEqual(next, frameAt(Date.now() - 80), "frame advances");
+  mock.timers.tick(800); assert.equal(renders, 11);
+  store.updatePhase("a", "waiting"); panel.update(["Guild · 1 active", "• coder/typescript • waiting #1 • 1s • 0 turns"], ["a"]); renders = 0;
+  mock.timers.tick(1000); assert.equal(renders, 0, "timer stops once nothing runs");
+  assert.match(panel.render(80)[2], /◐ coder\/typescript/);
+  store.updatePhase("a", "running"); panel.update(row("running"), ["a"]);
+  panel.dispose(); renders = 0;
+  mock.timers.tick(1000); assert.equal(renders, 0, "dispose clears the timer");
+ } finally { mock.timers.reset(); }
 });

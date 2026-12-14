@@ -32,21 +32,49 @@ function compact(value: string, maxLength = 100): string {
 	return text.length <= maxLength ? text : `${text.slice(0, maxLength - 1)}…`;
 }
 
-function styledPanelLine(line: string, theme: Theme, selected = false): string {
+/** Same frames and pace as pi's own Loader, so Guild runs spin like pi's "Working…" line. */
+export const SPINNER_FRAMES = Object.freeze(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]);
+export const SPINNER_INTERVAL_MS = 80;
+
+/** Time-based so every running row shows the same frame. */
+export function spinnerFrame(now = Date.now()): string {
+	return SPINNER_FRAMES[Math.floor(now / SPINNER_INTERVAL_MS) % SPINNER_FRAMES.length]!;
+}
+
+type ThemeColor = Parameters<Theme["fg"]>[0];
+
+/** Running spins when a frame is supplied and is a static dot otherwise (plain widget, snapshots). */
+export function phaseMarker(phase: string | undefined, frame?: string): { glyph: string; color: ThemeColor } {
+	switch (phase) {
+		case "running": return { glyph: frame ?? "●", color: "warning" };
+		case "queued": return { glyph: "○", color: "muted" };
+		case "waiting": return { glyph: "◐", color: "accent" };
+		case "stopping": return { glyph: "◌", color: "dim" };
+		default: return { glyph: "•", color: "accent" };
+	}
+}
+
+function markedIdentity(theme: Theme, phase: string | undefined, identity: string, selected: boolean, frame?: string): string {
+	const marker = phaseMarker(phase, frame);
+	return selected
+		? theme.inverse(theme.fg("accent", `${marker.glyph} ${identity}`))
+		: theme.fg(marker.color, marker.glyph) + ` ${theme.fg("accent", identity)}`;
+}
+
+function styledPanelLine(line: string, theme: Theme, selected = false, frame?: string): string {
 	if (line.startsWith("  Task: ")) return theme.fg("accent", "  Task: ") + theme.fg("text", line.slice(8));
 	if (line.startsWith("• ")) {
-		const [identity, ...metadata] = line.slice(2).split(" • ");
-		const label = theme.fg("accent", `• ${identity}`);
-		return (selected ? theme.inverse(label) : label) + theme.fg("dim", ` • ${metadata.join(" • ")}`);
+		// Tracker rows: "• role/profile • running #1 • 4s • 2 turns".
+		const [identity = "Guild", ...metadata] = line.slice(2).split(" • ");
+		const phase = metadata[0]?.split(" ")[0];
+		return markedIdentity(theme, phase, identity, selected, frame) +
+			(metadata.length > 0 ? theme.fg("dim", ` • ${metadata.join(" • ")}`) : "");
 	}
 	if (line.startsWith("⏳ ")) {
 		const [member = "guild member", ...metadata] = line.slice("⏳ ".length).split(" · ");
-		const queued = metadata[0] === "queued";
-		const dot = queued ? "○" : "●";
-		const identity = selected
-			? theme.inverse(theme.fg("accent", `${dot} ${member}`))
-			: theme.fg(queued ? "muted" : "warning", dot) + ` ${theme.fg("accent", member)}`;
-		return identity +
+		// Legacy rows without a phase field keep the running look.
+		const phase = metadata[0] && phaseMarker(metadata[0]).glyph !== "•" ? metadata[0] : "running";
+		return markedIdentity(theme, phase, member, selected, frame) +
 			(metadata.length > 0 ? theme.fg("dim", ` · ${metadata.join(" · ")}`) : "");
 	}
 	return theme.fg("muted", line);
@@ -87,7 +115,7 @@ export function guildPanelAnsi(theme: Theme): { background: string; foreground: 
 	};
 }
 
-export function createGuildPanel(lines: string[], theme: Theme, inspection?: { runIds: readonly string[]; inspect(id: string): void }, hint = "↑ select · → expand", selectedIndex?: number): Component {
+export function createGuildPanel(lines: string[], theme: Theme, inspection?: { runIds: readonly string[]; inspect(id: string): void }, hint = "↑ select · → expand", selectedIndex?: number, frame?: string): Component {
 	return {
 		invalidate(): void {},
 		handleMouse(event) {
@@ -101,14 +129,22 @@ export function createGuildPanel(lines: string[], theme: Theme, inspection?: { r
 			if (width <= 0) return [];
 			const summary = lines[0]?.replace(/^Guild\s*/, "") ?? "";
 			const title = theme.fg("accent", "Guild") + (summary ? theme.fg("muted", ` ${summary}`) : "") + theme.fg("dim", ` · ${hint}`);
-			const runs = lines.slice(1).map((line, index) => styledPanelLine(line, theme, index === selectedIndex));
+			const runs = lines.slice(1).map((line, index) => styledPanelLine(line, theme, index === selectedIndex, frame));
 			const { background, foreground } = guildPanelAnsi(theme);
 			const edge = (block: "▄" | "▀") => `${foreground}${block.repeat(width)}\u001b[39m`;
-			const content = [title, ...runs].map((line) =>
-				`${background}${padAnsi(` ${line}`, width)}\u001b[49m`);
+			const content = [title, ...runs].map((line) => panelRow(line, background, width));
 			return [edge("▄"), ...content, edge("▀")];
 		},
 	};
+}
+
+function panelRow(styled: string, background: string, width: number): string {
+	return `${background}${padAnsi(` ${styled}`, width)}\u001b[49m`;
+}
+
+/** One already-styled content row on the Guild panel background. */
+export function guildPanelRow(styled: string, theme: Theme, width: number): string {
+	return panelRow(styled, guildPanelAnsi(theme).background, width);
 }
 
 export type GuildCallArgs =

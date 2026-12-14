@@ -304,6 +304,20 @@ function currentActivity(run: LiveRunSnapshot): string {
  return run.entries.length ? "→ Awaiting next activity" : "→ Awaiting child events";
 }
 
+/**
+ * One-line "what is this run doing" for the collapsed panel. Tool actions only:
+ * assistant text streams token by token and would flicker in a single row.
+ * Queued runs have no activity; their marker already says so.
+ */
+export function latestActivity(run: LiveRunSnapshot | undefined): { text: string; color: Parameters<Theme["fg"]>[0] } | undefined {
+ if (!run || run.phase === "queued") return undefined;
+ if (run.phase !== "running") return { text: currentActivity(run), color: run.phase === "waiting" ? "accent" : "muted" };
+ const tools = run.entries.filter(entry => entry.kind === "tool");
+ const entry = [...tools].reverse().find(tool => tool.status === "running") ?? tools.at(-1);
+ if (!entry) return { text: currentActivity(run), color: "muted" };
+ return { text: activityLine(entry, run), color: activityColor(entry, run) };
+}
+
 // Completion colors describe tool execution, not host validation of the task.
 function activityColor(entry: LiveEntry, run: LiveRunSnapshot): Parameters<Theme["fg"]>[0] {
  if (entry.kind === "text") return "text";

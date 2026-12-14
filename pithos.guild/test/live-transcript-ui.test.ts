@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { LiveTranscriptStore } from "../src/live-transcript.ts";
-import { createLiveTranscriptInspector } from "../src/live-transcript-ui.ts";
+import { createLiveTranscriptInspector, latestActivity } from "../src/live-transcript-ui.ts";
 const theme = { fg: (_: string, text: string) => text } as any;
 // Layout-independent content assertion: ignore only the card's framing/padding.
 const rowText = (row: string) => stripTerminalSequences(row).replace(/^[│╭╰] ?/, "").replace(/[│╮╯]$/, "").trimEnd();
@@ -324,4 +324,31 @@ it("distinguishes read sections by valid offset and limit without inventing an e
    assert.ok(ui.render(108).join("\n").includes(`Read README.md${label ? ` (${label})` : ""}.`));
   } finally { ui.dispose(); store.dispose(); }
  }
+});
+
+it("summarizes the latest tool action for the collapsed panel without claiming queued work", () => {
+ const store = new LiveTranscriptStore(); start(store, "a");
+ assert.equal(latestActivity(undefined), undefined);
+ assert.equal(latestActivity(store.get("a")), undefined, "queued runs have no activity row");
+ store.updatePhase("a", "running");
+ assert.deepEqual(latestActivity(store.get("a")), {text: "→ Awaiting child events", color: "muted"});
+ store.ingest("a", {type: "message_end", message: {role: "assistant", content: [{type: "text", text: "thinking out loud"}]}});
+ assert.deepEqual(latestActivity(store.get("a")), {text: "→ Awaiting next activity", color: "muted"}, "assistant text is not an action");
+ store.ingest("a", {type: "tool_execution_start", toolCallId: "r1", toolName: "read", args: {path: "src/a.ts"}});
+ store.ingest("a", {type: "tool_execution_start", toolCallId: "r2", toolName: "edit", args: {path: "src/b.ts"}});
+ store.ingest("a", {type: "tool_execution_end", toolCallId: "r2", toolName: "edit", result: {content: []}});
+ // A still-running tool beats a newer finished one.
+ assert.deepEqual(latestActivity(store.get("a")), {text: "→ Reading src/a.ts.", color: "warning"});
+ // With nothing running, the most recently started tool is the latest action.
+ store.ingest("a", {type: "tool_execution_end", toolCallId: "r1", toolName: "read", result: {content: []}});
+ assert.deepEqual(latestActivity(store.get("a")), {text: "✓ Updated src/b.ts.", color: "success"});
+ store.ingest("a", {type: "tool_execution_start", toolCallId: "r3", toolName: "read", args: {path: "src/c.ts"}});
+ store.ingest("a", {type: "tool_execution_end", toolCallId: "r3", toolName: "read", isError: true, result: {content: []}});
+ assert.deepEqual(latestActivity(store.get("a")), {text: "✗ Failed to read src/c.ts.", color: "error"});
+ store.ingest("a", {type: "tool_execution_start", toolCallId: "b1", toolName: "bash", args: {command: "npm test", intent: "Run the guild suite"}});
+ assert.deepEqual(latestActivity(store.get("a")), {text: "→ Run the guild suite", color: "warning"});
+ store.updatePhase("a", "waiting");
+ assert.deepEqual(latestActivity(store.get("a")), {text: "→ Waiting for parent", color: "accent"});
+ store.updatePhase("a", "stopping");
+ assert.deepEqual(latestActivity(store.get("a")), {text: "→ Stopping; awaiting cleanup", color: "muted"});
 });

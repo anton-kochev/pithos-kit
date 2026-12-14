@@ -1,8 +1,8 @@
 import type { Theme, TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { getKeybindings, matchesKey, type Component } from "@earendil-works/pi-tui";
-import { createLiveTranscriptInspector, type LiveTranscriptInspector } from "./live-transcript-ui.ts";
+import { createLiveTranscriptInspector, latestActivity, type LiveTranscriptInspector } from "./live-transcript-ui.ts";
 import type { LiveTranscriptStore } from "./live-transcript.ts";
-import { createGuildPanel, guildPanelAnsi } from "./ui.ts";
+import { createGuildPanel, guildPanelAnsi, guildPanelRow, SPINNER_INTERVAL_MS, spinnerFrame } from "./ui.ts";
 import { taskPreview } from "./visibility.ts";
 
 interface PanelTui { requestRender(): void; terminal: { rows: number }; }
@@ -27,11 +27,21 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
  let mouseRows = new Map<number, string>();
  let detailHeight = 1;
  let rosterTaskVisible = false;
+ // Repaint-only timer; lives only while a listed run is running.
+ let spinner: ReturnType<typeof setInterval> | undefined;
  const keys = getKeybindings();
  const roster = () => ids;
  const render = () => { if (!disposed) { tui.requestRender(); changed(); } };
  const collapse = () => { detail?.dispose(); detail = undefined; };
  const release = () => { focused = false; };
+ const stopSpinner = () => { if (spinner) clearInterval(spinner); spinner = undefined; };
+ const syncSpinner = () => {
+  const running = !disposed && ids.some(id => store.get(id)?.phase === "running");
+  if (!running) { stopSpinner(); return; }
+  if (spinner) return;
+  spinner = setInterval(() => { if (!disposed) tui.requestRender(); }, SPINNER_INTERVAL_MS);
+  spinner.unref?.();
+ };
  const expand = () => {
   if (!selected || detail) return;
   collapse();
@@ -92,9 +102,10 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
    mouseRows.clear();
    selected ??= ids[0];
    if (!ids.length) release();
+   syncSpinner();
    tui.requestRender();
   },
-  dispose() { if (disposed) return; disposed = true; unsubscribe?.(); unsubscribe = undefined; release(); collapse(); mouseRows.clear(); lines = []; ids = []; selected = undefined; },
+  dispose() { if (disposed) return; disposed = true; stopSpinner(); unsubscribe?.(); unsubscribe = undefined; release(); collapse(); mouseRows.clear(); lines = []; ids = []; selected = undefined; },
   invalidate() { detail?.invalidate(); },
   handleMouse(event) {
    if (disposed || event.type !== "click" || event.button !== "left") return;
@@ -119,7 +130,8 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
     mouseRows.clear(); detailHeight = budget;
     return detail.render(width);
    }
-   const count = Math.max(1, Math.min(available.length, Math.floor((budget - 3 - (detail ? 8 : 0)) / 2)));
+   // Up to three rows per run: identity, task and current activity.
+   const count = Math.max(1, Math.min(available.length, Math.floor((budget - 3 - (detail ? 8 : 0)) / 3)));
    const top = Math.max(0, Math.min(selectedIndex, available.length - count));
    const shown = available.slice(top, top + count);
    const rowLines = shown.map(id => {
@@ -130,8 +142,18 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
     return line ?? "Selected run unavailable (evicted)";
    });
    const hint = detail ? "← collapse · Esc back" : focused ? "↑↓ select · → expand · Esc editor" : "↑ select · → expand";
-   const compact = createGuildPanel([lines[0] ?? "Guild · 0 active", ...rowLines], theme, undefined, hint, focused ? shown.indexOf(selected ?? "") : undefined).render(width);
+   // Only spin while the repaint timer runs; otherwise running shows a static dot.
+   const frame = spinner ? spinnerFrame() : undefined;
+   const compact = createGuildPanel([lines[0] ?? "Guild · 0 active", ...rowLines], theme, undefined, hint, focused ? shown.indexOf(selected ?? "") : undefined, frame).render(width);
    mouseRows.clear();
+   const nowRows = shown.map(id => {
+    // An expanded run's session already shows its activity; keep the rows for the session.
+    if (detail && id === selected) return undefined;
+    const activity = latestActivity(store.get(id));
+    const text = taskPreview(activity?.text);
+    return activity && text ? guildPanelRow(theme.fg("accent", "  Now: ") + theme.fg(activity.color, text), theme, width) : undefined;
+   });
+   const nowCount = nowRows.filter(row => row !== undefined).length;
    // Insert detail immediately below its row. Later row coordinates include it.
    const output = compact.slice(0, 2);
    shown.forEach((id, index) => {
@@ -141,8 +163,9 @@ export function createInlineGuildPanel(store: LiveTranscriptStore, tui: PanelTui
     const task = taskPreview(run?.taskSummary) ?? taskPreview(run?.task);
     const taskRow = createGuildPanel(["", `  Task: ${task ?? "unavailable"}`], theme).render(width)[2];
     output.push(taskRow);
+    if (nowRows[index]) output.push(nowRows[index]);
     if (detail && id === selected) {
-     detailHeight = Math.max(1, budget - compact.length - shown.length - 1);
+     detailHeight = Math.max(1, budget - compact.length - shown.length - nowCount - 1);
      output.push(`${guildPanelAnsi(theme).background}${" ".repeat(width)}\x1b[49m`, ...detail.render(width));
     }
    });
