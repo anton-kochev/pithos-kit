@@ -21,3 +21,7 @@
 - Plan review keeps full comment history in local guarded-write evidence, while model-facing task metadata contains only comment counts. Review still permits checklist refinement, not status changes or new comments.
 - Saved task mutations preserve existing comment history and reject invalid JSON, invalid UTF-8, or mismatched ownership without overwriting the checklist.
 - Telos opens a cancellable inline loading view before asynchronous reads and safely retires displaced views without replacing a newer prompt. Task and comment windows adapt to actual dock space. On Pi versions before 1.4, settlement of an already-displaced host dialog remains conditional on a safe return to the original editor; otherwise the old host prompt bookkeeping may remain pending until reload.
+
+### Fixed
+
+- Squiggle no longer drops code fences, inline code, URLs or whole sentences from prompts. Code and links go to the correction model as placeholders and come back byte for byte. A reply that loses a placeholder, a line or a question, or changes too much, is discarded with a warning, and the original prompt is sent.

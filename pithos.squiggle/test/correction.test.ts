@@ -5,6 +5,7 @@ import {
 	DEFAULT_CORRECTION_TIMEOUT_MS,
 	MAX_CORRECTION_TIMEOUT_MS,
 	MIN_CORRECTION_TIMEOUT_MS,
+	isSafeCorrection,
 	normalizeTimeoutMs,
 	type SquiggleConfig,
 } from "../extensions/index.ts";
@@ -57,9 +58,11 @@ function createLogger() {
 	};
 }
 
-function createContext(getApiKeyAndHeaders = async (): Promise<unknown> => ({ ok: true, apiKey: "secret" })) {
+function createContext(getApiKeyAndHeaders = async (): Promise<unknown> => ({ ok: true, apiKey: "secret" }), notifications: string[] = []) {
 	return {
 		model: undefined,
+		hasUI: true,
+		ui: { notify: (message: string, level: string) => notifications.push(`${level}: ${message}`) },
 		sessionManager: { getSessionId: () => "session-1" },
 		modelRegistry: {
 			find: () => model,
@@ -246,5 +249,85 @@ describe("Squiggle correction deadline and cancellation", () => {
 			totalTokens: 12,
 			costUsd: 0,
 		});
+	});
+});
+
+const screenshotInput = "```\nThen restart Pithos.\n```\nWhat should I do exactly?";
+
+function promptSentTo(requests: unknown[]): string {
+	const request = requests.at(-1) as { messages: Array<{ content: Array<{ text: string }> }> };
+	return request.messages[0]!.content[0]!.text;
+}
+
+async function correct(input: string, reply: string | ((sent: string) => string), notifications: string[] = []) {
+	const requests: unknown[] = [];
+	const { logger, entries } = createLogger();
+	const result = await correctWithModel(input, createContext(undefined, notifications) as never, config, logger as never, undefined,
+		(async (_model: unknown, request: unknown) => {
+			requests.push(request);
+			return assistant(typeof reply === "function" ? reply(promptSentTo(requests)) : reply);
+		}) as never);
+	return { result, requests, entries, notifications };
+}
+
+describe("Squiggle never drops content or touches code", () => {
+	it("sends code as placeholders inside a data frame and restores it exactly", async () => {
+		const { result, requests } = await correct(screenshotInput, "⟦SQUIGGLE_0000⟧\nWhat should I do exactly?");
+
+		assert.equal(promptSentTo(requests), "<prompt>\n⟦SQUIGGLE_0000⟧\nWhat should I do exactly?\n</prompt>");
+		assert.equal(result, screenshotInput);
+	});
+
+	it("strips an echoed data frame from the reply", async () => {
+		const { result } = await correct("Fix teh typo.", "<prompt>\nFix the typo.\n</prompt>");
+
+		assert.equal(result, "Fix the typo.");
+	});
+
+	it("keeps the original prompt when the model returns what the screenshot showed", async () => {
+		const notifications: string[] = [];
+		const { result, entries } = await correct(screenshotInput, "Then restart Pithos.", notifications);
+
+		assert.equal(result, null);
+		assert.equal(entries.at(-1)?.event, "model.correct.rejected");
+		assert.equal(entries.at(-1)?.metadata?.reason, "protected");
+		assert.match(notifications.at(-1) ?? "", /^warning: Squiggle skipped/);
+	});
+
+	it("keeps the original prompt when the model drops a sentence", async () => {
+		const { result, entries } = await correct(screenshotInput, "⟦SQUIGGLE_0000⟧");
+
+		assert.equal(result, null);
+		assert.equal(entries.at(-1)?.metadata?.reason, "content-loss");
+	});
+
+	it("keeps the original prompt when the model answers instead of correcting", async () => {
+		const { result } = await correct("How do I restart pithos?",
+			"How do I restart Pithos?\nRun /quit, then start pithos again with the same session id from the Mac.");
+
+		assert.equal(result, null);
+	});
+
+	it("does not call the model when there is no prose to correct", async () => {
+		const { result, requests } = await correct("```\nconst teh = 1;\n```", "changed");
+
+		assert.equal(result, null);
+		assert.equal(requests.length, 0);
+	});
+
+	it("still applies ordinary spelling fixes", async () => {
+		const { result, notifications } = await correct("Fix teh typo in `src/aap.ts`, see https://example.com/x",
+			(sent) => sent.replace("<prompt>\n", "").replace("\n</prompt>", "").replace("teh", "the"));
+
+		assert.equal(result, "Fix the typo in `src/aap.ts`, see https://example.com/x");
+		assert.equal(notifications.length, 0);
+	});
+
+	it("judges content loss by lines, questions, and size of the change", () => {
+		assert.equal(isSafeCorrection("teh", "the"), true);
+		assert.equal(isSafeCorrection("Is it ok? Fix it.", "Is it OK? Fix it."), true);
+		assert.equal(isSafeCorrection("A.\nB.", "A. B."), false);
+		assert.equal(isSafeCorrection("Why? Do it.", "Do it."), false);
+		assert.equal(isSafeCorrection("Please refactor the payment module carefully.", "Refactor it."), false);
 	});
 });

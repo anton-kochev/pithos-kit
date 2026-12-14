@@ -95,6 +95,8 @@ The toggle state is saved in the current pi session and overrides `.pi/squiggle.
 
 The default correction model is `openai-codex/gpt-5.4-mini`. Squiggle uses only the exact configured model, never silently substituting the active coding model. `/squiggle-status` shows its exact ID, configuration source, and whether it is missing from the registry. Missing models or failed authentication leave the original prompt unchanged.
 
+Code fences, inline code and URLs are never sent to the correction model; they are swapped for placeholders and restored exactly. If the model loses a placeholder, a line or a question, or rewrites too much, Squiggle shows a warning and submits the original prompt unchanged. Input that is only code skips correction.
+
 If authentication or correction exceeds the configured deadline, Squiggle cancels the request, clears the spinner, and submits the original prompt unchanged. Session shutdown, reload, and an active Pi cancellation signal also cancel in-flight correction.
 
 ## Notes
