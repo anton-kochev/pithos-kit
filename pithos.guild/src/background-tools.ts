@@ -30,6 +30,7 @@ const descriptions = {
 const guidelines: Record<typeof names[number], string[]> = {
  guild_start: [
   ...TDD_PARENT_GUIDELINES,
+  "Choose the guild_start profile from the stack of the files the task will change (for example angular for an Angular client, dotnet for C# projects); use general when no single stack fits. Split work that changes several stacks into one run per stack.",
   "Supply guild_start taskSummary as a short objective sentence for display; keep the full authoritative instructions in task.",
   "Prefer guild_start over blocking guild_handover whenever guild_start is available, including explorer, architect, coder, reviewer, and writer tasks.",
   "After guild_start, continue independent work or finish your turn so the user can send another request while children run. Do not poll guild_status or immediately loop on guild_wait; wait only when your next step actually depends on the result.",
