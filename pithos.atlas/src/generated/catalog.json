@@ -37,7 +37,7 @@
     },
     {
       "name": "@pithos-kit/answer",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "description": "Interactive Q&A extraction and answer submission for Pi assistant responses.",
       "pi": {
         "extensions": [
@@ -65,7 +65,7 @@
     },
     {
       "name": "@pithos-kit/atlas",
-      "version": "0.11.2",
+      "version": "0.11.3",
       "description": "Session names, catalog, diagnostics, configuration, and guarded Pi runtime patches for pithos-kit.",
       "pi": {
         "extensions": [
@@ -118,7 +118,7 @@
     },
     {
       "name": "@pithos-kit/clio",
-      "version": "0.10.0",
+      "version": "0.10.1",
       "description": "Clio: documents committed work in the background and commits the good doc changes as their own docs(clio) commits.",
       "pi": {
         "extensions": [
@@ -261,7 +261,7 @@
     },
     {
       "name": "@pithos-kit/guild",
-      "version": "0.18.1",
+      "version": "0.19.0",
       "description": "Bounded software-development and writing Guild roles with technical discovery, delivery planning, content craft, architecture, review, comments, and TDD guidance.",
       "pi": {
         "extensions": [
@@ -478,7 +478,7 @@
     },
     {
       "name": "@pithos-kit/squiggle",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "description": "Quietly polish grammar and spelling in your Pi prompts.",
       "pi": {
         "extensions": [
@@ -537,7 +537,7 @@
     },
     {
       "name": "@pithos-kit/telos",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "description": "Telos: session-scoped task checklists with live progress for Pi.",
       "pi": {
         "extensions": [
@@ -612,7 +612,7 @@
     },
     {
       "name": "@pithos-kit/translate",
-      "version": "3.3.0",
+      "version": "3.3.1",
       "description": "Translate interactive input into English and assistant output into a chosen language for Pi.",
       "pi": {
         "extensions": [

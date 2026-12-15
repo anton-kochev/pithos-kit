@@ -40,7 +40,7 @@ pi -e ./pithos.telos
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/telos": "npm:0.8.0"
+    "@pithos-kit/telos": "npm:0.9.0"
 ```
 
 ## Usage

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 3.3.1
+
+### Fixed
+
+- Short commands such as "Go ahead." are translated instead of answered. The source goes to the model as JSON data, and text already in the target language comes back unchanged.
+- Malformed, cut-off or tool-calling translation responses are rejected, so they never replace the original text. The model returns a `{"translation": ...}` envelope, and commentary-phase text is ignored.
 
 ### Changed
 

@@ -7,21 +7,21 @@ const root = resolve(import.meta.dirname, "..");
 const repositoryUrl = "git+https://github.com/anton-kochev/pithos-kit.git";
 const minimumPi = ">=1.0.0";
 const packages = [
-  { directory: "pithos.squiggle", shortName: "squiggle", version: "0.7.0" },
+  { directory: "pithos.squiggle", shortName: "squiggle", version: "0.7.1" },
   { directory: "pithos.echo", shortName: "echo", version: "0.6.0" },
-  { directory: "pithos.answer", shortName: "answer", version: "0.4.0" },
-  { directory: "pithos.telos", shortName: "telos", version: "0.8.0" },
+  { directory: "pithos.answer", shortName: "answer", version: "0.4.1" },
+  { directory: "pithos.telos", shortName: "telos", version: "0.9.0" },
   { directory: "pithos.aegis", shortName: "aegis", version: "0.3.0" },
   { directory: "pithos.compass", shortName: "compass", version: "0.1.0" },
-  { directory: "pithos.guild", shortName: "guild", version: "0.18.1" },
+  { directory: "pithos.guild", shortName: "guild", version: "0.19.0" },
   { directory: "pithos.context-bar", shortName: "context-bar", version: "0.4.1" },
   { directory: "pithos.plan", shortName: "plan", version: "0.8.0" },
   { directory: "pithos.themes", shortName: "themes", version: "0.2.0" },
-  { directory: "pithos.translate", shortName: "translate", version: "3.3.0" },
+  { directory: "pithos.translate", shortName: "translate", version: "3.3.1" },
   { directory: "pithos.web", shortName: "web", version: "0.4.0" },
   // Clio needs 1.0.3 for agent_settled background runs and the classification API.
-  { directory: "pithos.clio", shortName: "clio", version: "0.10.0", minimumPi: ">=1.0.3" },
-  { directory: "pithos.atlas", shortName: "atlas", version: "0.11.2" },
+  { directory: "pithos.clio", shortName: "clio", version: "0.10.1", minimumPi: ">=1.0.3" },
+  { directory: "pithos.atlas", shortName: "atlas", version: "0.11.3" },
 ];
 
 const capabilityKinds = ["commands", "tools", "prompts", "skills", "themes", "agents"];

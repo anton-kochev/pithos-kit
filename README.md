@@ -42,7 +42,7 @@ pi install npm:@pithos-kit/web
 Pin an exact version when reproducibility matters:
 
 ```bash
-pi install npm:@pithos-kit/squiggle@0.7.0
+pi install npm:@pithos-kit/squiggle@0.7.1
 ```
 
 In `.pithos`, Pi packages live under `pi.extensions`:
@@ -51,11 +51,11 @@ In `.pithos`, Pi packages live under `pi.extensions`:
 pi:
   version: "1.0.0"
   extensions:
-    "@pithos-kit/atlas": "npm:0.11.2"
-    "@pithos-kit/guild": "npm:0.18.1"
-    "@pithos-kit/plan": "npm:0.7.0"
-    "@pithos-kit/squiggle": "npm:0.7.0"
-    "@pithos-kit/translate": "npm:3.3.0"
+    "@pithos-kit/atlas": "npm:0.11.3"
+    "@pithos-kit/guild": "npm:0.19.0"
+    "@pithos-kit/plan": "npm:0.8.0"
+    "@pithos-kit/squiggle": "npm:0.7.1"
+    "@pithos-kit/translate": "npm:3.3.1"
     "@pithos-kit/web": "npm:0.4.0"
 ```
 

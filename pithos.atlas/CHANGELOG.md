@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.3
+
+### Changed
+
+- The bundled catalog lists Compass 0.1.0.
+- Refreshed bundled release versions for Guild 0.19.0, Plan 0.8.0, Squiggle 0.7.1, Translate 3.3.1, Telos 0.9.0, Clio 0.10.1, and Answer 0.4.1.
+
 ## 0.11.2
 
 ### Changed

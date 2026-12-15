@@ -21,7 +21,7 @@ pi install -l ./pithos.translate
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/translate": "npm:3.3.0"
+    "@pithos-kit/translate": "npm:3.3.1"
 ```
 
 ## Commands

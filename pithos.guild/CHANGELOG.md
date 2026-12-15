@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.19.0
+
+### Added
+
+- `vue` and `svelte` profiles for every engineering role. Delegation tools build their profile list from the registered profiles.
+- The inline panel marks run phases: running runs spin, and queued, waiting and stopping runs get their own markers. A Now row under each task shows the run's latest tool action.
+- Run rows end with a right-aligned usage column: turns, output tokens and cost. Cost is marked "(sub)" for subscription models. Totals include compaction summaries.
+- The Activity view shows why a child acts. Children write one short reason before each tool batch, and finished tools under it fold into a count line. When a child writes no text, the title of its reasoning summary is used.
+- Readable reasoning is stored and shown under Reasoning in Tab details. Signatures and redacted or encrypted reasoning are still never stored or shown.
+
+### Changed
+
+- `guild_start` and `guild_handover` tell the parent to pick the profile from the files a task will change and to split cross-stack work. Stack profiles flag out-of-stack assignments in their report.
+- The expanded session is a section of the panel with an `Activity` rule that shows `live` or how many lines are below. Steps are spaced and marked, settled tools are muted, and paths show relative to the parent's working directory.
+
+### Fixed
+
+- Up and Down in the panel move one row per key press in terminals that report key releases.
+
 ## 0.18.1
 
 ### Changed

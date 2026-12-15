@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- Show each task's comment count (`❝N`) after the dependency marker in the task list.
+
 ## 0.8.0
 
 **Breaking:** Saved checklists now use JSON. Existing Markdown checklists stay on disk but are ignored; there is no automatic migration.
