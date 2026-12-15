@@ -7,7 +7,8 @@ export function expectedEdit(text: string, oldText: string, newText: string): st
   const normalize = (value: string) => value.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const base = normalize(content);
   const old = normalize(oldText);
-  if (!old || base.split(old).length !== 2) throw new Error('Clio: patch needs a unique exact normalized match');
+  if (!old || base.split(old).length !== 2)
+    throw new Error('Clio: patch needs a unique exact normalized match');
   const expected = base.replace(old, () => normalize(newText));
   const crlf = content.indexOf('\r\n');
   const ending = crlf !== -1 && crlf < content.indexOf('\n') ? '\r\n' : '\n';

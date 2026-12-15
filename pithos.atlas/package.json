@@ -31,7 +31,9 @@
   "scripts": {
     "catalog:generate": "node --import tsx ../scripts/generate-atlas-catalog.ts",
     "test": "node --import tsx --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   },
   "dependencies": {
     "diff": "^8.0.2",

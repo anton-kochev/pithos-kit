@@ -24,7 +24,7 @@ pi install -l ./pithos.plan
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/plan": "npm:0.8.0"
+    '@pithos-kit/plan': 'npm:0.8.0'
 ```
 
 ## Command lifecycle

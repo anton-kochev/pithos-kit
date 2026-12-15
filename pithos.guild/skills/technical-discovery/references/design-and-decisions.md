@@ -2,13 +2,13 @@
 
 ## Choose an artifact by its job
 
-| Need | Useful artifact |
-| --- | --- |
-| Explore a change with unresolved trade-offs | Design proposal or RFC |
-| Record a consequential decision and why it was made | Architecture decision record (ADR) |
-| Specify an integration boundary | API, event, schema, or interface contract |
-| Explain how the current system fits together | Architecture overview with source references |
-| Describe safe operation or change | Runbook, migration, rollout, or recovery plan |
+| Need                                                | Useful artifact                               |
+| --------------------------------------------------- | --------------------------------------------- |
+| Explore a change with unresolved trade-offs         | Design proposal or RFC                        |
+| Record a consequential decision and why it was made | Architecture decision record (ADR)            |
+| Specify an integration boundary                     | API, event, schema, or interface contract     |
+| Explain how the current system fits together        | Architecture overview with source references  |
+| Describe safe operation or change                   | Runbook, migration, rollout, or recovery plan |
 
 These are options, not a required set. A small change may need a paragraph in the
 spec. Reuse existing formats and paths; don't invent a parallel knowledge base.
@@ -53,6 +53,7 @@ was always the original one. A written ADR does not itself authorize code change
 ## Cover implementation and operation boundaries
 
 Include only the relevant contracts and risks, but do not hide consequential ones:
+
 - API and data contracts, validation, authorization, tenancy, and compatibility.
 - Transaction/consistency boundaries, retries, deduplication, concurrency, and
   failure recovery when multiple systems or asynchronous work are involved.

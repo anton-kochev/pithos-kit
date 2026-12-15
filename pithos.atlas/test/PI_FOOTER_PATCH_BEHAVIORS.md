@@ -1,6 +1,7 @@
 # Atlas Pi footer patch behaviors
 
 ## Patch engine
+
 - [x] Verify the target package identity and version before reading its footer.
 - [x] Recognize reviewed full-source digests for explicit Pi versions and reject unknown/local/partial sources.
 - [x] Report compatible stock, fully patched, and unsupported/partial states without mutation.
@@ -13,6 +14,7 @@
 - [x] Support explicit package-directory and JSON CLI options.
 
 ## Persistent launcher
+
 - [x] Find the next real `pi` executable on `PATH`, skipping direct and chained aliases of the launcher.
 - [x] Derive and validate the owning `@earendil-works/pi-coding-agent` package from its executable.
 - [x] Apply the footer patch before launching Pi, including idempotent already-patched startup.
@@ -22,6 +24,7 @@
 - [x] Ship the launcher as the `pithos-atlas-pi` package executable.
 
 ## Atlas integration
+
 - [x] Resolve the active Pi package root and version from the running entry point.
 - [x] Parse, document, and complete footer status/apply/remove commands.
 - [x] Keep status read-only.
@@ -31,6 +34,7 @@
 - [x] Expose patch status from the Atlas main menu.
 
 ## Footer presentation
+
 - [x] Combine cwd/branch/session and provider/model/reasoning on one line.
 - [x] Prioritize and safely truncate model identity at narrow widths.
 - [x] Handle zero-width rendering.

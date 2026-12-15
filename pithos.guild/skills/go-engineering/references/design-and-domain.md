@@ -40,6 +40,7 @@ For simple CRUD, adapters, or transformations, direct functions and structs may 
 clearer than entities, repositories, factories, and application-service layers.
 
 When complexity warrants modeling:
+
 - Name packages, types, functions, and operations in the domain's language.
 - Identify who owns each invariant and which transitions can change it.
 - Distinguish identity from value equality. Specify identifiers, units, precision,

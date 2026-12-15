@@ -21,7 +21,9 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.0.0"
@@ -31,7 +33,11 @@
     "summary": "Stop runaway turns at a cost, call, delegation or change-size limit and ask before going on.",
     "minimumPi": ">=1.0.0",
     "commands": [
-      { "name": "compass", "usage": "/compass [status|off|on|--help]", "summary": "Show this turn's usage or pause the tripwire for the session." }
+      {
+        "name": "compass",
+        "usage": "/compass [status|off|on|--help]",
+        "summary": "Show this turn's usage or pause the tripwire for the session."
+      }
     ],
     "tools": [],
     "prompts": [],
@@ -39,7 +45,11 @@
     "themes": [],
     "agents": [],
     "configuration": [
-      { "kind": "file", "key": ".pi/compass.json", "summary": "Per-turn limits for cost, model calls, delegations, changed lines and new files." }
+      {
+        "kind": "file",
+        "key": ".pi/compass.json",
+        "summary": "Per-turn limits for cost, model calls, delegations, changed lines and new files."
+      }
     ]
   },
   "pi": {

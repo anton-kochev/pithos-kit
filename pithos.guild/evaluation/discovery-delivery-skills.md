@@ -100,13 +100,13 @@ skill paths, the case request and inputs, and one scratch output path each.
 Writers were not supplied this rubric or other case outputs. The parent and a
 separate reviewer inspected all five resulting artifacts against the cases:
 
-| Case | Observed result |
-| --- | --- |
-| Early idea | Provisional hypotheses, focused questions, no stack or invented research |
-| Existing behavior | Observed 50 distinguished from required 100; isolation unverified and error contract unresolved |
-| Accepted ADR | One ADR with requester-attributed acceptance and supplied rationale; no reopened option selection |
-| Conflicting requirements | Both sources retained; affected implementation/release readiness blocked |
-| Large scope | User stories with first-release safeguards; later work coarse; dispatch blocked for missing context |
+| Case                     | Observed result                                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| Early idea               | Provisional hypotheses, focused questions, no stack or invented research                            |
+| Existing behavior        | Observed 50 distinguished from required 100; isolation unverified and error contract unresolved     |
+| Accepted ADR             | One ADR with requester-attributed acceptance and supplied rationale; no reopened option selection   |
+| Conflicting requirements | Both sources retained; affected implementation/release readiness blocked                            |
+| Large scope              | User stories with first-release safeguards; later work coarse; dispatch blocked for missing context |
 
 These were single prompted dry runs, not a comparative or repeated evaluation.
 Writer's fixed content-craft guidance was also present. Questions were written for

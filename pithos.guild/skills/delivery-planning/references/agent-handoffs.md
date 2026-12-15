@@ -47,6 +47,7 @@ that selecting a profile loads this skill or its references. Fixed role guidance
 not permission to add tools or expand scope.
 
 Use existing supported roles, only when delegation is authorized:
+
 - **Explorer:** gather repository evidence and unknowns; read-only, no shell/tests.
 - **Architect:** compare options, define contracts and test strategy; read-only.
 - **Reviewer:** inspect an eligible repository-connected code/change review against

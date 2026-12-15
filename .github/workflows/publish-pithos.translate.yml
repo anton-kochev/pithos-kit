@@ -2,7 +2,7 @@ name: Publish Pithos Translate
 
 on:
   push:
-    tags: ["pithos-kit.translate-v*"]
+    tags: ['pithos-kit.translate-v*']
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24
-          registry-url: "https://registry.npmjs.org"
+          registry-url: 'https://registry.npmjs.org'
           cache: npm
           cache-dependency-path: pithos.translate/package-lock.json
 

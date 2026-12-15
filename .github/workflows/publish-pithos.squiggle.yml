@@ -2,7 +2,7 @@ name: Publish Pithos Squiggle
 
 on:
   push:
-    tags: ["pithos-kit.squiggle-v*"]
+    tags: ['pithos-kit.squiggle-v*']
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24
-          registry-url: "https://registry.npmjs.org"
+          registry-url: 'https://registry.npmjs.org'
 
       - name: Upgrade npm for trusted publishing
         run: npm install -g npm@latest

@@ -7,14 +7,14 @@ copying a template; start by mapping the repository.
 
 Build an evidence table before proposing changes:
 
-| Evidence | What it answers |
-| --- | --- |
-| solution and project files | project boundaries, target frameworks and build graph |
+| Evidence                                      | What it answers                                               |
+| --------------------------------------------- | ------------------------------------------------------------- |
+| solution and project files                    | project boundaries, target frameworks and build graph         |
 | central build/package files and SDK selection | shared policy, analyzers, package ownership and compatibility |
-| project references and namespaces | actual compile-time dependency direction |
-| host entry points and registrations | composition roots and runtime ownership |
-| source and tests | where behavior really lives and how boundaries are exercised |
-| deployment manifests and pipelines | independently deployed units and operational coupling |
+| project references and namespaces             | actual compile-time dependency direction                      |
+| host entry points and registrations           | composition roots and runtime ownership                       |
+| source and tests                              | where behavior really lives and how boundaries are exercised  |
+| deployment manifests and pipelines            | independently deployed units and operational coupling         |
 
 Trace representative use cases from entry point through policy, persistence, and
 external calls. Folder names such as `Domain`, `Core`, or `Services` are not proof

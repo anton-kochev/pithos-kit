@@ -19,7 +19,7 @@ not a required document or proof of approval.
 ## Evidence and uncertainty
 
 | Finding or assumption | Source / provenance | Status and applicability | Impact / next question |
-| --- | --- | --- | --- |
+| --------------------- | ------------------- | ------------------------ | ---------------------- |
 
 ## Options and recommendation
 

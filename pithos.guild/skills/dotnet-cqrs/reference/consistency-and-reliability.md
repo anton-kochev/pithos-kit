@@ -172,16 +172,16 @@ backup/restore, and rollback; record observed times and gaps.
 
 ## Verification matrix
 
-| Risk | Useful evidence |
-| --- | --- |
+| Risk                  | Useful evidence                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------- |
 | atomic state + intent | real-provider test that commit/rollback includes both authoritative change and outbox record |
-| duplicate delivery | apply the same message concurrently and sequentially; observe one logical effect |
-| uncertain publish | simulate timeout after broker acceptance and prove retry/reconciliation is safe |
-| ordering/gaps | feed old, duplicate, future, and missing positions through the real consumer logic |
-| poison handling | exhaust bounded retries, observe failed state/alert, repair, and replay |
-| compatibility | deserialize historical fixtures under mixed producer/consumer versions |
-| lag UX | verify current and stale query routing plus pending/failure user contracts |
-| recovery | rebuild from the durable source and reconcile against authoritative expectations |
+| duplicate delivery    | apply the same message concurrently and sequentially; observe one logical effect             |
+| uncertain publish     | simulate timeout after broker acceptance and prove retry/reconciliation is safe              |
+| ordering/gaps         | feed old, duplicate, future, and missing positions through the real consumer logic           |
+| poison handling       | exhaust bounded retries, observe failed state/alert, repair, and replay                      |
+| compatibility         | deserialize historical fixtures under mixed producer/consumer versions                       |
+| lag UX                | verify current and stale query routing plus pending/failure user contracts                   |
+| recovery              | rebuild from the durable source and reconcile against authoritative expectations             |
 
 Use repository-supported fault injection and isolated infrastructure. Never claim
 exactly-once, no-loss, ordered, or recoverable behavior from an interface name or

@@ -2,7 +2,7 @@ name: Publish Pithos Web
 
 on:
   push:
-    tags: ["pithos-kit.web-v*"]
+    tags: ['pithos-kit.web-v*']
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24
-          registry-url: "https://registry.npmjs.org"
+          registry-url: 'https://registry.npmjs.org'
           cache: npm
           cache-dependency-path: pithos.web/package-lock.json
 

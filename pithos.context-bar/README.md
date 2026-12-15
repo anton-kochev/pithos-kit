@@ -27,21 +27,21 @@ pi install -l ./pithos.context-bar
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/context-bar": "npm:0.4.1"
+    '@pithos-kit/context-bar': 'npm:0.4.1'
 ```
 
 ## Commands
 
-| Command | Action |
-|---|---|
-| `/context-bar` | Toggle the bar and Codex usage status |
-| `/context-bar on` | Enable it |
-| `/context-bar off` | Disable it |
-| `/context-bar status` | Show the legend, estimated counts, model/window, estimation basis, and latest Codex usage details |
-| `/context-bar refresh` | Bypass the one-minute cache and refresh Codex usage immediately |
-| `/context-bar codex-on` | Enable the separate Codex account meter on `openai` subscription models and save the choice |
-| `/context-bar codex-off` | Save the opt-out without changing the meter on `openai-codex` models |
-| `/context-bar --help` | Show command usage without changing state |
+| Command                  | Action                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------- |
+| `/context-bar`           | Toggle the bar and Codex usage status                                                             |
+| `/context-bar on`        | Enable it                                                                                         |
+| `/context-bar off`       | Disable it                                                                                        |
+| `/context-bar status`    | Show the legend, estimated counts, model/window, estimation basis, and latest Codex usage details |
+| `/context-bar refresh`   | Bypass the one-minute cache and refresh Codex usage immediately                                   |
+| `/context-bar codex-on`  | Enable the separate Codex account meter on `openai` subscription models and save the choice       |
+| `/context-bar codex-off` | Save the opt-out without changing the meter on `openai-codex` models                              |
+| `/context-bar --help`    | Show command usage without changing state                                                         |
 
 `-h` is also accepted. Typing `/context-bar ` shows the canonical arguments with descriptions; suggestions filter as you continue typing.
 
@@ -71,15 +71,15 @@ Usage lookup requires ChatGPT Plus/Pro OAuth login through Pi. API-key OpenAI mo
 
 Segments always appear in this order:
 
-| Segment | Includes | Color identity |
-|---|---|---|
-| **Prompt** | Pi's base prompt, custom/append prompts, working directory, and extension prompt changes | Violet |
-| **Project context** | Loaded `AGENTS.md`, `CLAUDE.md`, and related project instruction context | Blue |
-| **Skills** | Skill catalogue metadata, explicit `/skill:*` expansions, and recognized skill-file read results | Teal |
-| **Tools** | Active definitions/schemas, prompt guidance, calls, arguments, results, and context-visible shell output | Green |
-| **Conversation** | User content, prompt templates, images, assistant text/thinking, summaries, and custom context messages | Amber |
-| **Other** | Provider framing, serialization differences, extension rewrites, and estimation residual | Gray |
-| **Free** | Remaining context capacity | Thin line matching the current editor border (`borderMuted` fallback) |
+| Segment             | Includes                                                                                                 | Color identity                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| **Prompt**          | Pi's base prompt, custom/append prompts, working directory, and extension prompt changes                 | Violet                                                                |
+| **Project context** | Loaded `AGENTS.md`, `CLAUDE.md`, and related project instruction context                                 | Blue                                                                  |
+| **Skills**          | Skill catalogue metadata, explicit `/skill:*` expansions, and recognized skill-file read results         | Teal                                                                  |
+| **Tools**           | Active definitions/schemas, prompt guidance, calls, arguments, results, and context-visible shell output | Green                                                                 |
+| **Conversation**    | User content, prompt templates, images, assistant text/thinking, summaries, and custom context messages  | Amber                                                                 |
+| **Other**           | Provider framing, serialization differences, extension rewrites, and estimation residual                 | Gray                                                                  |
+| **Free**            | Remaining context capacity                                                                               | Thin line matching the current editor border (`borderMuted` fallback) |
 
 The original violet → blue → teal → green → amber progression remains stable across themes. Context Bar selects darker or brighter variants from the active theme's foreground contrast instead of relying on semantic theme tokens whose hues may vary. Free capacity still follows the editor border as its mode/thinking color changes. The percentage uses the same `dim` theme color as Pi's footer path; it does not change color at thresholds.
 

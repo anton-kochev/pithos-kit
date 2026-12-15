@@ -44,6 +44,7 @@ A requirement can be drafted without being ready for implementation.
 ## Make quality constraints verifiable
 
 Select relevant concerns rather than filling every category by habit:
+
 - Security/privacy: actors, tenant boundaries, abuse cases, sensitive data,
   retention/deletion, audit and disclosure limits.
 - Reliability: acceptable failure behavior, recovery, durability, idempotency,

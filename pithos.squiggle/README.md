@@ -41,7 +41,7 @@ pi -e ./pithos.squiggle
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/squiggle": "npm:0.7.1"
+    '@pithos-kit/squiggle': 'npm:0.7.1'
 ```
 
 ## Configuration

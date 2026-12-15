@@ -13,7 +13,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   },
   "repository": {
     "type": "git",
@@ -34,7 +36,11 @@
     "summary": "Extract questions from the latest assistant response and answer them interactively.",
     "minimumPi": ">=1.0.0",
     "commands": [
-      { "name": "answer", "usage": "/answer [--help]", "summary": "Open the interactive answer form." }
+      {
+        "name": "answer",
+        "usage": "/answer [--help]",
+        "summary": "Open the interactive answer form."
+      }
     ],
     "tools": [],
     "prompts": [],

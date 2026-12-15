@@ -1,4 +1,4 @@
-export type EchoCommandName = "ask" | "ask-clear" | "asked";
+export type EchoCommandName = 'ask' | 'ask-clear' | 'asked';
 
 export const ASK_HELP = `Usage: /ask [options] [--] question
 
@@ -14,14 +14,14 @@ Examples:
   /ask --model anthropic/claude-haiku-4-5 summarize the open questions`;
 
 const ECHO_COMMAND_HELP: Record<EchoCommandName, string> = {
-	ask: ASK_HELP,
-	"ask-clear": `Usage: /ask-clear
+  ask: ASK_HELP,
+  'ask-clear': `Usage: /ask-clear
 
 Hide any stale Echo answer widget without deleting saved Echo history.
 
 Options:
   --help, -h  Show this help`,
-	asked: `Usage: /asked
+  asked: `Usage: /asked
 
 Browse answers saved by previous /ask commands in the current session.
 
@@ -30,8 +30,6 @@ Options:
 };
 
 export function getEchoCommandHelp(command: EchoCommandName, args: string): string | undefined {
-	const normalized = args.trim();
-	return normalized === "--help" || normalized === "-h"
-		? ECHO_COMMAND_HELP[command]
-		: undefined;
+  const normalized = args.trim();
+  return normalized === '--help' || normalized === '-h' ? ECHO_COMMAND_HELP[command] : undefined;
 }

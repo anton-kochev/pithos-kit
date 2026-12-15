@@ -1,9 +1,11 @@
 # Plan: Direct Guild handover with main-agent awareness
 
 ## Goal
+
 Allow the user to delegate a task directly to a Guild member from the Pi TUI without asking the main agent to call `guild_handover`. Run the handover synchronously, preserve its lifecycle in the transcript, and make the started and terminal events available to the main agent on its next turn without automatically triggering a response.
 
 ## Context (from the codebase)
+
 - `pithos.guild/src/guild.ts` currently registers the agent-callable `guild_handover` tool and the roster-only `/guild` command. Tool preparation, project-override approval, active-run visibility, child execution, and result construction currently live in the tool handler.
 - `pithos.guild/src/runner.ts` already runs an isolated child Pi process, inherits the active model/thinking level/cwd/trust decision, enforces member tool boundaries, streams updates, and supports cancellation through an `AbortSignal`.
 - `pithos.guild/src/visibility.ts` and `pithos.guild/src/ui.ts` provide the active-only `guild-dashboard` and the existing Guild call/result presentation.
@@ -16,6 +18,7 @@ Allow the user to delegate a task directly to a Guild member from the Pi TUI wit
 - The extension previously required a fresh Pi process for reliable manual verification after source changes.
 
 ## Approach
+
 Keep `/guild` as the roster command and add a dedicated `/guild-handover` command with member-name argument completion:
 
 ```text
@@ -25,12 +28,14 @@ Keep `/guild` as the roster command and add a dedicated `/guild-handover` comman
 ```
 
 The command will be TUI-only in this iteration:
+
 - With no arguments, discover the effective roster and let the user select a member.
 - With a member but no task, open a multiline task editor.
 - With a member and task, execute the task directly.
 - Empty tasks, unknown members, selection cancellation, and editor cancellation stop before a run is started.
 
 Refactor the current tool path into shared preparation and execution operations used by both adapters:
+
 1. Validate and normalize the task.
 2. Discover and select the effective member.
 3. Apply project-override approval.
@@ -45,6 +50,7 @@ The agent-facing tool will retain its existing schema, rendering, streaming upda
 After approval and immediately before child execution, the direct command will send a visible `started` custom message with an opaque run ID, user initiator, member identity/source, task, permissions, model, and thinking level. It will use `triggerTurn: false`.
 
 When execution ends, the command will send exactly one correlated terminal message:
+
 - `completed` with the bounded member report and run metadata;
 - `failed` with diagnostics; or
 - `cancelled` when the loader signal aborts a run that already started.
@@ -54,6 +60,7 @@ Terminal message content sent to the model will clearly delimit the member repor
 Add a custom Guild lifecycle renderer that distinguishes started, completed, failed, and cancelled events, reuses the existing result visual language, supports transcript expansion, and does not create a persistent live-history panel. The existing `guild-dashboard` remains the only authoritative live state and clears when the synchronous run stops.
 
 ### Alternatives considered
+
 - **Transcript-only `appendEntry()` history:** rejected because the confirmed requirement is for the main agent to receive lifecycle and result context on its next turn.
 - **Automatically trigger the main agent when the run finishes:** rejected because it adds an unsolicited model turn and undermines direct delegation.
 - **Background execution:** rejected for this iteration because it permits concurrent main-agent and coder edits and would require persistent controllers, cancellation commands, shutdown coordination, and overlap policy.
@@ -64,6 +71,7 @@ Add a custom Guild lifecycle renderer that distinguishes started, completed, fai
 - **Keyboard shortcut:** deferred until the command workflow is established.
 
 ## Steps
+
 1. Write a failing extension test that specifies `/guild-handover` registration, preserves `/guild`, and exposes member-name argument completions; run it and confirm the expected red result.
 2. Implement the minimum command registration and argument parsing needed to pass, then refactor parsing names and errors while green.
 3. Add failing tests for the no-argument picker, member-only task editor, inline member/task form, empty input, unknown member, and pre-run cancellation; implement each behavior through small red-green-refactor cycles.
@@ -78,6 +86,7 @@ Add a custom Guild lifecycle renderer that distinguishes started, completed, fai
 12. Run the full automated verification suite, package dry-run, whitespace checks, and manual fresh-process TUI scenarios.
 
 ## Files to change
+
 - `pithos.guild/src/guild.ts` — register `/guild-handover`, add completions and TUI flow, share preparation/execution between command and tool, emit lifecycle messages, and coordinate cancellation/visibility.
 - `pithos.guild/src/ui.ts` — render started, completed, failed, and cancelled lifecycle messages consistently with existing Guild cards.
 - `pithos.guild/test/extension.test.ts` — cover command forms, idle waiting, shared execution behavior, approval, cancellation, lifecycle context, failures, and regressions.
@@ -88,6 +97,7 @@ Add a custom Guild lifecycle renderer that distinguishes started, completed, fai
 A separate source/test module may be extracted for command parsing or lifecycle types if a red-green-refactor cycle shows that `guild.ts` is becoming difficult to test or understand; that mechanical extraction does not change the approved behavior.
 
 ## Testing & verification
+
 Follow strict red-green-refactor cycles, running the focused test after every red and green step before the full suite.
 
 Automated verification from `pithos.guild/`:
@@ -105,6 +115,7 @@ git diff --check
 ```
 
 Manual verification in a fresh Pi process:
+
 - `/guild` still lists effective members and sources.
 - `/guild-handover` opens member selection and then the task editor.
 - `/guild-handover csharp-coder` opens only the task editor.
@@ -119,6 +130,7 @@ Manual verification in a fresh Pi process:
 - The existing agent-callable `guild_handover` behavior and tool-result cards remain unchanged.
 
 ## Out of scope
+
 - Concurrent/background direct handovers.
 - Main-agent and Guild-member coordination during simultaneous execution.
 - Automatic main-agent turns on start or completion.
@@ -130,6 +142,7 @@ Manual verification in a fresh Pi process:
 - Package version bumps, publishing, or unrelated usage-accounting changes.
 
 ## Open assumptions
+
 - `/guild-handover` is the approved command name and `/guild` remains roster-only.
 - Lifecycle messages are visible in the transcript as well as available to the next main-agent turn.
 - A `started` event is emitted only after validation and project approval, immediately before the child run starts.

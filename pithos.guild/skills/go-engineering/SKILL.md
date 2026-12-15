@@ -32,6 +32,7 @@ this body or its references to a child. Supply needed constraints and explicit
 local reading paths in a self-contained handover instead of assuming inheritance.
 
 Follow role permissions and repository instructions before any proposed action:
+
 - Explorer gathers evidence and identifies unknowns; it does not edit or run tests.
 - Architect defines options, contracts, risks, and a testable handoff; it stays read-only.
 - Reviewer inspects evidence and reports findings, not unexecuted verification.

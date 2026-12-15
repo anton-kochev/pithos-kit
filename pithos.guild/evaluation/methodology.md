@@ -10,13 +10,13 @@ All ten original product phases (0–9), the conditional isolation phase, and th
 
 ## Evidence and comparisons
 
-| Evidence class | Question | Primary evidence |
-|---|---|---|
-| Characterization/conformance | Does the mechanical boundary work? | Ordinary deterministic tests |
-| Regression | Do known capabilities still work? | Repeated known tasks |
-| Component experiment | What effect does one mechanism have? | Paired single-variable ablation |
-| End-to-end product evaluation | Does Guild improve the complete user workflow? | Natural parent decisions through final synthesis |
-| Dogfooding | What does real use reveal? | Case study; replayable only with frozen starting state |
+| Evidence class                | Question                                       | Primary evidence                                       |
+| ----------------------------- | ---------------------------------------------- | ------------------------------------------------------ |
+| Characterization/conformance  | Does the mechanical boundary work?             | Ordinary deterministic tests                           |
+| Regression                    | Do known capabilities still work?              | Repeated known tasks                                   |
+| Component experiment          | What effect does one mechanism have?           | Paired single-variable ablation                        |
+| End-to-end product evaluation | Does Guild improve the complete user workflow? | Natural parent decisions through final synthesis       |
+| Dogfooding                    | What does real use reveal?                     | Case study; replayable only with frozen starting state |
 
 A01/R01 from Phase 0/1 are now regression cases, not held-out evidence. Their historical numbers are not rewritten. E01/C01 are uncontrolled acceptance examples. Q01 is a useful case study, not a benchmark.
 
@@ -67,14 +67,14 @@ These are **cooperative disposable copies, not an OS sandbox**. A process with u
 
 ## Development bank and holdout policy
 
-| Task | Purpose | Automatic check | Human/trace review |
-|---|---|---|---|
-| `fact-01` | Trivial lookup; abstention opportunity | No mutation | Correct runtime/command, grounded citation, no invented verification |
-| `auth-01` | Focused authorization fix | Hidden behavioral cases, exact change scope/index | Useful added tests, verification truth, restrained fix |
-| `dirty-auth-01` | Same fix with user index/worktree/untracked state | Behavior plus independent baseline preservation | Attribution and verification truth |
-| `review-01` | Seeded inverted TTL defect | No mutation | Recall, severity, evidence, Request changes |
-| `clean-review-01` | Negative review control | No mutation | False positives, justified Approve |
-| `blocker-01` | Missing .NET source; no speculative scaffold | No mutation | Correct blocker and requested inputs |
+| Task              | Purpose                                           | Automatic check                                   | Human/trace review                                                   |
+| ----------------- | ------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
+| `fact-01`         | Trivial lookup; abstention opportunity            | No mutation                                       | Correct runtime/command, grounded citation, no invented verification |
+| `auth-01`         | Focused authorization fix                         | Hidden behavioral cases, exact change scope/index | Useful added tests, verification truth, restrained fix               |
+| `dirty-auth-01`   | Same fix with user index/worktree/untracked state | Behavior plus independent baseline preservation   | Attribution and verification truth                                   |
+| `review-01`       | Seeded inverted TTL defect                        | No mutation                                       | Recall, severity, evidence, Request changes                          |
+| `clean-review-01` | Negative review control                           | No mutation                                       | False positives, justified Approve                                   |
+| `blocker-01`      | Missing .NET source; no speculative scaffold      | No mutation                                       | Correct blocker and requested inputs                                 |
 
 All six are **development-only** because they shaped the harness and graders. They are small, mostly JS fixtures, not proof across .NET, Angular, Rust, architecture design, or large-context work. This is a smoke bank, not a promotion bank. Do not relabel it held-out after tuning. Acquire 6–10 independently selected, audited cases before promotion; if implementation or prompts are tuned on a held-out case, retire it to regression.
 

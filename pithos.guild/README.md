@@ -52,34 +52,34 @@ pi -e ./pithos.guild
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/guild": "npm:0.19.0"
+    '@pithos-kit/guild': 'npm:0.19.0'
 ```
 
 ## Roles and profiles
 
 Roles own responsibility and the repository tool ceiling. Every child additionally receives `guild_submit_result`, a child-only reporting tool with no repository or delegation capability. Background children of every role also receive `guild_ask_parent` for correlated clarification; it does not expand repository permissions or enable delegation:
 
-| Role | Responsibility | Tools |
-|---|---|---|
-| `explorer` | Inspect repository structure, behavior, versions, conventions, dependencies, and relevant paths | `read`, `grep`, `find`, `ls`, `git_read` |
-| `architect` | Compare designs and define contracts, invariants, test strategy, and an implementation handoff | `read`, `grep`, `find`, `ls`, `git_read` |
-| `coder` | Implement one coherent scope, own relevant tests, and verify it | `read`, `grep`, `find`, `ls`, `edit`, `write`, `bash` |
-| `reviewer` | Independently inspect a focused change and return severity-ranked evidence and a verdict | `read`, `grep`, `find`, `ls`, `git_read` |
-| `writer` | Create or revise articles, tutorials, stories, and scripts from a supplied brief and evidence; `general` only | `read`, `grep`, `find`, `ls`, `git_read`, `edit`, `write` |
+| Role        | Responsibility                                                                                                | Tools                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `explorer`  | Inspect repository structure, behavior, versions, conventions, dependencies, and relevant paths               | `read`, `grep`, `find`, `ls`, `git_read`                  |
+| `architect` | Compare designs and define contracts, invariants, test strategy, and an implementation handoff                | `read`, `grep`, `find`, `ls`, `git_read`                  |
+| `coder`     | Implement one coherent scope, own relevant tests, and verify it                                               | `read`, `grep`, `find`, `ls`, `edit`, `write`, `bash`     |
+| `reviewer`  | Independently inspect a focused change and return severity-ranked evidence and a verdict                      | `read`, `grep`, `find`, `ls`, `git_read`                  |
+| `writer`    | Create or revise articles, tutorials, stories, and scripts from a supplied brief and evidence; `general` only | `read`, `grep`, `find`, `ls`, `git_read`, `edit`, `write` |
 
 Profiles select package-owned guidance and never add tools:
 
-| Profile | Focus |
-|---|---|
-| `general` | Task-grounded general guidance; software engineering only when relevant |
-| `frontend` | Browser UI, components, state, rendering, accessibility, and performance |
-| `angular` | Angular applications, templates, reactivity, forms, and tests |
-| `vue` | Vue single-file components, reactivity, composables, routing, stores, and tests |
-| `svelte` | Svelte and SvelteKit components, reactivity, stores, routing, data loading, and tests |
-| `typescript` | TypeScript, JavaScript, Node.js, modules, runtime boundaries, and async behavior |
-| `dotnet` | .NET, C#, projects, persistence, dependency injection, async behavior, and tests |
-| `rust` | Rust, Cargo, ownership, errors, concurrency, unsafe boundaries, and tests |
-| `go` | Go modules, packages, APIs, errors, concurrency, resource ownership, tests, and conditional domain modeling |
+| Profile      | Focus                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------- |
+| `general`    | Task-grounded general guidance; software engineering only when relevant                                     |
+| `frontend`   | Browser UI, components, state, rendering, accessibility, and performance                                    |
+| `angular`    | Angular applications, templates, reactivity, forms, and tests                                               |
+| `vue`        | Vue single-file components, reactivity, composables, routing, stores, and tests                             |
+| `svelte`     | Svelte and SvelteKit components, reactivity, stores, routing, data loading, and tests                       |
+| `typescript` | TypeScript, JavaScript, Node.js, modules, runtime boundaries, and async behavior                            |
+| `dotnet`     | .NET, C#, projects, persistence, dependency injection, async behavior, and tests                            |
+| `rust`       | Rust, Cargo, ownership, errors, concurrency, unsafe boundaries, and tests                                   |
+| `go`         | Go modules, packages, APIs, errors, concurrency, resource ownership, tests, and conditional domain modeling |
 
 There are 37 supported role/profile pairs: all 36 engineering pairs plus `writer/general`. Unsupported writer pairs are rejected, not silently mapped to general. Writer can edit or write assigned artifacts; only `coder` can invoke shell commands. Explorer, architect, and reviewer remain mechanically read-only. Their `git_read` tool, also available to writer, runs only `status`, `diff`, `log`, `show`, `ls-files`, and `blame` without a shell, accepts an exact allowlist of read-only options (no `--output`, external diff, textconv, or signature checks), disables fsmonitor and optional index locks, and caps output at 50 KiB. It never changes staged content, refs, or the working tree; like any plain `git diff`, `diff` may refresh the index stat cache, and repository-configured clean filters still run. `researcher` is intentionally unavailable until Guild has controlled read-only web tools.
 
@@ -109,10 +109,10 @@ Long-form prose goes into the assigned files, not bounded report strings. The re
 
 Two independent, parent-discoverable skills connect ideas and evidence to technical documents and safe delivery increments. Use either at the point you need it; neither starts implementation or requires a full document pipeline.
 
-| Skill | Use it for | Possible outputs |
-| --- | --- | --- |
-| [`technical-discovery`](skills/technical-discovery/SKILL.md) | Clarify an idea, inspect a repository, research constraints, define requirements, compare designs, or draft/review an artifact | Brief, spec/SRS, RFC/design proposal, ADR, contract, operational document |
-| [`delivery-planning`](skills/delivery-planning/SKILL.md) | Split existing scope into outcomes, sequence dependencies and learning, prepare bounded assignments | Release slices, optional user stories, acceptance criteria, agent handoffs |
+| Skill                                                        | Use it for                                                                                                                     | Possible outputs                                                           |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| [`technical-discovery`](skills/technical-discovery/SKILL.md) | Clarify an idea, inspect a repository, research constraints, define requirements, compare designs, or draft/review an artifact | Brief, spec/SRS, RFC/design proposal, ADR, contract, operational document  |
+| [`delivery-planning`](skills/delivery-planning/SKILL.md)     | Split existing scope into outcomes, sequence dependencies and learning, prepare bounded assignments                            | Release slices, optional user stories, acceptance criteria, agent handoffs |
 
 ```text
 /skill:technical-discovery Explore this idea using the repo and relevant sources. Ask focused questions and propose the smallest useful document set. Do not implement.
@@ -309,13 +309,13 @@ The roster command also accepts `-h`; help returns before idle waits, UI prompts
 
 On a qualified interactive host, all 29 canonical role/profile pairs can run in the background. Writer remains `general`-only, TDD remains coder-only, and repository tool permissions are unchanged.
 
-| Tool | Purpose |
-|---|---|
-| `guild_start` | Admit a task with canonical role, profile, task, optional display taskSummary and optional coder practices; returns IDs, not proof of launch |
-| `guild_status` | Inspect runs and current untrusted questions without collecting usage |
-| `guild_send` | Send an update, or reply with the exact pending `questionId`; acceptance is not delivery or scope acknowledgment |
-| `guild_wait` | Observe a run and explicitly collect its terminal report; non-blocking by default (`timeoutMs: 0`), explicit waits up to 60 seconds |
-| `guild_cancel` | Cancel one run and join cleanup |
+| Tool           | Purpose                                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guild_start`  | Admit a task with canonical role, profile, task, optional display taskSummary and optional coder practices; returns IDs, not proof of launch |
+| `guild_status` | Inspect runs and current untrusted questions without collecting usage                                                                        |
+| `guild_send`   | Send an update, or reply with the exact pending `questionId`; acceptance is not delivery or scope acknowledgment                             |
+| `guild_wait`   | Observe a run and explicitly collect its terminal report; non-blocking by default (`timeoutMs: 0`), explicit waits up to 60 seconds          |
+| `guild_cancel` | Cancel one run and join cleanup                                                                                                              |
 
 ```text
 guild_start({role: "coder", profile: "typescript", task: "...scope and acceptance criteria..."})
@@ -456,7 +456,6 @@ Empty findings and unperformed checks are legitimate when reported honestly. Eac
 A malformed submission or prose-only completion gets **one shared corrective opportunity in the same child**. The next assistant response must submit the result alone; there is no respawn, queue re-entry, or reset on continued agent runs. Identity mismatch, mixed batches, duplicates, post-submission work, exhausted repair, missing handshake/settlement, process/provider errors, and cleanup failures fail closed. Cancellation and failure override a previously valid submission. Mixed-batch rejection is not a claim that sibling work never happened or was rolled back.
 
 Reports, commands, changes, references, TDD phase observations, and judgments are **child-reported claims**, not authenticated or host-certified truth. Fixed package core selection is host-owned: every coder selects `skills/code-comments/SKILL.md`, with `skills/tdd/SKILL.md` first when required TDD is requested; reviewer selects only `skills/code-review-standards/SKILL.md`; writer selects only `skills/content-craft/SKILL.md`; explorer and architect select none. Each selected raw valid UTF-8 core must be a canonical regular package file <=32 KiB; missing, symlinked or oversized cores fail before child launch. Its complete content is embedded with absolute source and references-directory anchors, not loaded via ambient skills or references preloading. Details receipts record package-relative path, byte count and SHA-256 of injected raw bytes; they attest selection, not authenticity, child attention, or test execution. Host role/tools/protocol overrides required practice, which overrides general skill exceptions. For optional parent-selected reviewer work, the caller supplies the self-contained review brief above in the task (not coder practices), with an author report if available; the reviewer classifies claims as corroborated/contradicted/unverified. No automatic reviewer pipeline is installed. These guardrails are not a filesystem sandbox. Tool failures carry structured terminal details and are marked as errors through Pi's `tool_result` hook. Known usage is retained on failures/cancellation: `usageFields` identifies fields actually observed, totals may be partial, and `usageKnown: false` means the numeric compatibility placeholders must not be read as measured zero usage.
-
 
 ## Development
 

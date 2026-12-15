@@ -29,8 +29,8 @@ Local fixtures exercise all 24 role/profile combinations, multi-turn children, n
 
 A sensitivity check copied the auditor and tests into temporary evaluation-only files, removed one version check in the copy, ran the package test script, and removed both copies with an exit trap. The maintained auditor and active execution guards were never weakened.
 
-| Controlled mutation | Test that went red | Diagnostic |
-| --- | --- | --- |
+| Controlled mutation                          | Test that went red                                                       | Diagnostic                         |
+| -------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------- |
 | Omit the copied auditor's Node-version check | `npm run eval:test`: producer/lifecycle/context/payload/meter drift case | `Missing expected exception: node` |
 
 The maintained suite then passed after copy cleanup.

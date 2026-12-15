@@ -22,17 +22,33 @@ export class Inbox {
 
   async add(range: string, reason: string, change: Change): Promise<InboxItem> {
     await mkdir(this.dir, { recursive: true });
-    const item: InboxItem = { id: `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`, createdAt: new Date().toISOString(), range, reason, change };
-    await writeFile(join(this.dir, `${item.id}.json`), `${JSON.stringify(item, null, 2)}\n`, { flag: 'wx' });
+    const item: InboxItem = {
+      id: `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`,
+      createdAt: new Date().toISOString(),
+      range,
+      reason,
+      change,
+    };
+    await writeFile(join(this.dir, `${item.id}.json`), `${JSON.stringify(item, null, 2)}\n`, {
+      flag: 'wx',
+    });
     return item;
   }
 
   async list(): Promise<InboxItem[]> {
     let names: string[];
-    try { names = await readdir(this.dir); } catch { return []; }
+    try {
+      names = await readdir(this.dir);
+    } catch {
+      return [];
+    }
     const items: InboxItem[] = [];
-    for (const name of names.filter(n => n.endsWith('.json')).sort()) {
-      try { items.push(JSON.parse(await readFile(join(this.dir, name), 'utf8')) as InboxItem); } catch { /* skip unreadable items */ }
+    for (const name of names.filter((n) => n.endsWith('.json')).sort()) {
+      try {
+        items.push(JSON.parse(await readFile(join(this.dir, name), 'utf8')) as InboxItem);
+      } catch {
+        /* skip unreadable items */
+      }
     }
     return items;
   }

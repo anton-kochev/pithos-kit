@@ -57,18 +57,18 @@ A trial's raw-capture status can remain `recorded` while its stricter campaign r
 
 Each maintained behavior was driven with package-local `npm run eval:test`. The suite progressed from 71 to 80 passing tests.
 
-| Behavior | Observed RED before implementation |
-|---|---|
-| Base arithmetic API | Deliberately missing `pricing.ts` import |
-| Strict per-turn tier selection | `8 !== 16` |
-| Exact policy validation | Deliberately missing `validateBasePricing` export |
-| Invalid usage rejection | `Missing expected exception` |
-| Parent cost/API/model/category audit | `true !== false` |
-| Raw child pricing propagation | `true !== false` |
-| Frozen specification field | `Invalid campaign: unknown or missing fields` |
-| Fresh settlement pricing binding | `0.25 !== null` |
-| Historical receipt pricing binding | `Missing expected rejection` for historical evidence mismatch |
-| Unknown cost fields and zero-input/output reports | `true !== false`, then restored GREEN |
+| Behavior                                          | Observed RED before implementation                            |
+| ------------------------------------------------- | ------------------------------------------------------------- |
+| Base arithmetic API                               | Deliberately missing `pricing.ts` import                      |
+| Strict per-turn tier selection                    | `8 !== 16`                                                    |
+| Exact policy validation                           | Deliberately missing `validateBasePricing` export             |
+| Invalid usage rejection                           | `Missing expected exception`                                  |
+| Parent cost/API/model/category audit              | `true !== false`                                              |
+| Raw child pricing propagation                     | `true !== false`                                              |
+| Frozen specification field                        | `Invalid campaign: unknown or missing fields`                 |
+| Fresh settlement pricing binding                  | `0.25 !== null`                                               |
+| Historical receipt pricing binding                | `Missing expected rejection` for historical evidence mismatch |
+| Unknown cost fields and zero-input/output reports | `true !== false`, then restored GREEN                         |
 
 A separate sensitivity check copied only the pricing/trace modules and their trace tests to disposable locations. Omitting the cost comparison in that copy made both parent and child pricing assertions fail with `true !== false`. The maintained guard was never disabled. Copies were removed in `finally`; the normal 80-test suite was restored GREEN.
 
@@ -94,17 +94,17 @@ Both SDK probe executions passed, each with eleven vectors, zero fetch attempts,
 
 Final checks on Node.js 24.20.0:
 
-| Check | Result |
-|---|---|
-| Guild `npm test` | 135/135 passed |
-| Guild `npm run typecheck` | Passed |
-| `npm run eval:test` | 80/80 passed |
-| `npm run eval:typecheck` | Passed |
-| Root `npm test` | 2/2 passed |
-| Bank validation / offline schedule | Six tasks; approved digest unchanged; schedule generated without execution |
-| `npm pack --dry-run --json` | 39 files; evaluation/private assets excluded |
-| `git diff --check` | Passed |
-| SDK/sensitivity temporary directories and copies | Removed |
+| Check                                            | Result                                                                     |
+| ------------------------------------------------ | -------------------------------------------------------------------------- |
+| Guild `npm test`                                 | 135/135 passed                                                             |
+| Guild `npm run typecheck`                        | Passed                                                                     |
+| `npm run eval:test`                              | 80/80 passed                                                               |
+| `npm run eval:typecheck`                         | Passed                                                                     |
+| Root `npm test`                                  | 2/2 passed                                                                 |
+| Bank validation / offline schedule               | Six tasks; approved digest unchanged; schedule generated without execution |
+| `npm pack --dry-run --json`                      | 39 files; evaluation/private assets excluded                               |
+| `git diff --check`                               | Passed                                                                     |
+| SDK/sensitivity temporary directories and copies | Removed                                                                    |
 
 No historical trial or campaign files were rewritten. All intentional REDs were restored; nothing was staged or committed.
 

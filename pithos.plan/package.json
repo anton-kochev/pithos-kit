@@ -13,7 +13,9 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.ts",
-    "test:naming": "node --test test/plan-session-name.test.ts"
+    "test:naming": "node --test test/plan-session-name.test.ts",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": ">=1.0.0",
@@ -38,20 +40,39 @@
     "summary": "Provide session-owned read-only planning, durable exact checkpoints, explicit save/preview/exit lifecycle commands, safe atomic publication, and a Plan theme.",
     "minimumPi": ">=1.0.0",
     "commands": [
-      { "name": "plan", "usage": "/plan [save | preview | exit | status | help]", "summary": "Enter or restore Plan mode, publish checkpoints, preview, report status, or safely exit." }
+      {
+        "name": "plan",
+        "usage": "/plan [save | preview | exit | status | help]",
+        "summary": "Enter or restore Plan mode, publish checkpoints, preview, report status, or safely exit."
+      }
     ],
     "tools": [
-      { "name": "update_plan_draft", "summary": "Persist an exact branch-local Markdown checkpoint with optimistic revision concurrency.", "internal": true },
-      { "name": "create_plan", "summary": "Review and atomically create or update an approved checkpoint revision.", "internal": true }
+      {
+        "name": "update_plan_draft",
+        "summary": "Persist an exact branch-local Markdown checkpoint with optimistic revision concurrency.",
+        "internal": true
+      },
+      {
+        "name": "create_plan",
+        "summary": "Review and atomically create or update an approved checkpoint revision.",
+        "internal": true
+      }
     ],
     "prompts": [],
     "skills": [],
     "themes": [
-      { "name": "plan", "summary": "Minimal planning-state theme." }
+      {
+        "name": "plan",
+        "summary": "Minimal planning-state theme."
+      }
     ],
     "agents": [],
     "configuration": [
-      { "kind": "directory", "key": ".pi/plans", "summary": "Approved published plan checkpoints." }
+      {
+        "kind": "directory",
+        "key": ".pi/plans",
+        "summary": "Approved published plan checkpoints."
+      }
     ]
   },
   "pi": {

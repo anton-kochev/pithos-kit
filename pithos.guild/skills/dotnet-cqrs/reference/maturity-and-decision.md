@@ -122,12 +122,12 @@ operate those mechanisms.
 
 For any move, record both a trigger and a reversal plan:
 
-| Change | Evidence that can justify it | Evidence to stay or move back |
-| --- | --- | --- |
-| direct path → command/query split | responsibilities and tests are tangled; write policy and read projection genuinely diverge | handlers only forward; files multiply without independent behavior |
-| one shape → derived read shape | repeated measured query complexity or latency cannot be solved proportionally | an index/projection/view meets the target; write amplification dominates |
-| one store → async read store | proven capability, scale, ownership, or availability boundary | lag/repair cost exceeds value; one provider can now meet the target |
-| state storage → event sourcing | history/temporal behavior is a requirement with funded operations | events carry no useful history; projections recreate the CRUD table everyone needs |
+| Change                            | Evidence that can justify it                                                               | Evidence to stay or move back                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| direct path → command/query split | responsibilities and tests are tangled; write policy and read projection genuinely diverge | handlers only forward; files multiply without independent behavior                 |
+| one shape → derived read shape    | repeated measured query complexity or latency cannot be solved proportionally              | an index/projection/view meets the target; write amplification dominates           |
+| one store → async read store      | proven capability, scale, ownership, or availability boundary                              | lag/repair cost exceeds value; one provider can now meet the target                |
+| state storage → event sourcing    | history/temporal behavior is a requirement with funded operations                          | events carry no useful history; projections recreate the CRUD table everyone needs |
 
 Prefer an incremental slice: one bounded query, one derived model, one projection,
 or one event-sourced aggregate. Preserve compatibility and run both paths long

@@ -15,8 +15,11 @@ export interface GradingProcessTransport {
 
 export function gradingTransportSession(transport: GradingProcessTransport): GradingSession {
   let pending: { resolve(frame: string): void; reject(error: Error): void } | undefined;
-  let frame = Buffer.alloc(0), total = 0, count = 0;
-  let failure: Error | undefined, closing = false;
+  let frame = Buffer.alloc(0),
+    total = 0,
+    count = 0;
+  let failure: Error | undefined,
+    closing = false;
   let closed: Promise<'confirmed' | 'uncertain'> | undefined;
   const fail = () => {
     failure ??= new Error('Invalid grading transport'); // Never retain candidate diagnostics.
@@ -24,38 +27,65 @@ export function gradingTransportSession(transport: GradingProcessTransport): Gra
     pending = undefined;
   };
   const account = (chunk: unknown): chunk is Buffer => {
-    if (!Buffer.isBuffer(chunk)) { fail(); return false; }
+    if (!Buffer.isBuffer(chunk)) {
+      fail();
+      return false;
+    }
     total += chunk.length;
-    if (total > 65536) { fail(); return false; }
+    if (total > 65536) {
+      fail();
+      return false;
+    }
     return !failure;
   };
   const stdout = (chunk: Buffer) => {
     if (!account(chunk)) return;
-    if (!pending) { fail(); return; }
+    if (!pending) {
+      fail();
+      return;
+    }
     const newline = chunk.indexOf(10);
-    if (frame.length + (newline < 0 ? chunk.length : newline) > 4096) { fail(); return; }
-    if (newline < 0) { frame = Buffer.concat([frame, chunk]); return; }
+    if (frame.length + (newline < 0 ? chunk.length : newline) > 4096) {
+      fail();
+      return;
+    }
+    if (newline < 0) {
+      frame = Buffer.concat([frame, chunk]);
+      return;
+    }
     // A response is exactly one LF-terminated record, never a queued batch.
-    if (newline !== chunk.length - 1) { fail(); return; }
+    if (newline !== chunk.length - 1) {
+      fail();
+      return;
+    }
     const bytes = Buffer.concat([frame, chunk.subarray(0, newline)]);
     frame = Buffer.alloc(0);
     const value = bytes.toString('utf8');
-    if (!Buffer.from(value, 'utf8').equals(bytes)) { fail(); return; }
+    if (!Buffer.from(value, 'utf8').equals(bytes)) {
+      fail();
+      return;
+    }
     const active = pending;
     pending = undefined;
     active.resolve(value);
   };
-  const stderr = (chunk: Buffer) => { account(chunk); };
-  const ended = () => { if (!closing) fail(); };
+  const stderr = (chunk: Buffer) => {
+    account(chunk);
+  };
+  const ended = () => {
+    if (!closing) fail();
+  };
   transport.stdout.on('data', stdout);
   transport.stderr.on('data', stderr);
-  for (const stream of [transport.stdin, transport.stdout, transport.stderr]) stream.on('error', fail);
+  for (const stream of [transport.stdin, transport.stdout, transport.stderr])
+    stream.on('error', fail);
   transport.stdout.on('end', ended);
   transport.stdout.on('close', ended);
   return {
     async exchange(request: PublicCase, signal: AbortSignal) {
       signal.throwIfAborted();
-      if (failure || closing || pending || count >= 7 || request.caseId !== count) throw new Error('Grading transport unavailable');
+      if (failure || closing || pending || count >= 7 || request.caseId !== count)
+        throw new Error('Grading transport unavailable');
       const bytes = Buffer.from(JSON.stringify(request) + '\n');
       if (bytes.length > 4097) throw new Error('Grading request limit');
       count++;
@@ -67,9 +97,13 @@ export function gradingTransportSession(transport: GradingProcessTransport): Gra
       try {
         return await new Promise<string>((resolve, reject) => {
           pending = { resolve, reject };
-          transport.stdin.write(bytes, error => { if (error) fail(); });
+          transport.stdin.write(bytes, (error) => {
+            if (error) fail();
+          });
         });
-      } finally { signal.removeEventListener('abort', abort); }
+      } finally {
+        signal.removeEventListener('abort', abort);
+      }
     },
     close() {
       if (closed) return closed;
@@ -84,7 +118,8 @@ export function gradingTransportSession(transport: GradingProcessTransport): Gra
           // Late unsolicited output must not promote a completed observation.
           return failure ? 'uncertain' : result;
         } finally {
-          for (const stream of [transport.stdin, transport.stdout, transport.stderr]) stream.destroy();
+          for (const stream of [transport.stdin, transport.stdout, transport.stderr])
+            stream.destroy();
           frame = Buffer.alloc(0);
         }
       })();

@@ -15,7 +15,12 @@ export interface RunRecord {
   range: string;
   status: string;
   summary: string;
-  session?: { considered: number; kept: number; classified: boolean; classifierFailure?: { failed: number; total: number; error: string } };
+  session?: {
+    considered: number;
+    kept: number;
+    classified: boolean;
+    classifierFailure?: { failed: number; total: number; error: string };
+  };
   classifier?: { model: string } & ClassifierUsage;
   worker?: {
     model: string;
@@ -44,7 +49,8 @@ export async function writeRecord(clioDir: string, record: RunRecord): Promise<s
   const name = `${record.startedAt.replace(/[:.]/g, '-')}-${record.range.replace('..', '-')}.json`;
   const path = join(dir, name);
   await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
-  const names = (await readdir(dir)).filter(n => n.endsWith('.json')).sort();
-  for (const old of names.slice(0, Math.max(0, names.length - KEEP))) await rm(join(dir, old), { force: true });
+  const names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort();
+  for (const old of names.slice(0, Math.max(0, names.length - KEEP)))
+    await rm(join(dir, old), { force: true });
   return path;
 }

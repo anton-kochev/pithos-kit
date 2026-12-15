@@ -96,15 +96,15 @@ Snapshot. Existing raw-versus-canonical digest semantics remain unchanged.
 
 Observed RED then GREEN:
 
-| Behavior | RED |
-| --- | --- |
-| Versioned deployment data and original handles | Missing producer-deployment module |
-| Exclusive identity-bound storage | Missing finalization-storage module |
-| Registered composition through retained audit | Missing producer-launcher module; then retained snapshot hash mismatch |
-| No second attempt reservation for the trial | Missing expected exception |
-| Symlinked declared mount alias | Missing expected rejection |
-| Preflight state distinct from submitted create | create-submitted instead of consumed |
-| Original create plan cannot use another daemon endpoint | Missing expected exception |
+| Behavior                                                | RED                                                                    |
+| ------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Versioned deployment data and original handles          | Missing producer-deployment module                                     |
+| Exclusive identity-bound storage                        | Missing finalization-storage module                                    |
+| Registered composition through retained audit           | Missing producer-launcher module; then retained snapshot hash mismatch |
+| No second attempt reservation for the trial             | Missing expected exception                                             |
+| Symlinked declared mount alias                          | Missing expected rejection                                             |
+| Preflight state distinct from submitted create          | create-submitted instead of consumed                                   |
+| Original create plan cannot use another daemon endpoint | Missing expected exception                                             |
 
 Malformed/missing nested inputs, clone/replay/cross-attempt/storage/deployment
 substitution, detached mutation, wrong image/token/mount, mount change at the

@@ -76,14 +76,14 @@ dead-letter flow, and recovery after partial failure.
 
 ## Dispatch decision table
 
-| Need | Smallest likely option | Questions before escalating |
-| --- | --- | --- |
-| one known local use case | direct call or injected handler | Does an abstraction protect a real boundary? |
-| repeated local cross-cutting behavior | existing middleware/filter/decorator or mediator pipeline | Is ordering observable and tested? |
-| local dynamic dispatch | existing compatible mediator | Why is compile-time dispatch insufficient? |
-| durable deferred work | repository-supported durable queue or worker | Where are intent, retries, dedup, and poison state stored? |
-| remote integration | existing broker/transport and stable message contract | Who owns compatibility, topology, security, and operations? |
-| long-running coordination | explicit state machine/saga only when required | How are timeouts, compensation, upgrades, and replay handled? |
+| Need                                  | Smallest likely option                                    | Questions before escalating                                   |
+| ------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------- |
+| one known local use case              | direct call or injected handler                           | Does an abstraction protect a real boundary?                  |
+| repeated local cross-cutting behavior | existing middleware/filter/decorator or mediator pipeline | Is ordering observable and tested?                            |
+| local dynamic dispatch                | existing compatible mediator                              | Why is compile-time dispatch insufficient?                    |
+| durable deferred work                 | repository-supported durable queue or worker              | Where are intent, retries, dedup, and poison state stored?    |
+| remote integration                    | existing broker/transport and stable message contract     | Who owns compatibility, topology, security, and operations?   |
+| long-running coordination             | explicit state machine/saga only when required            | How are timeouts, compensation, upgrades, and replay handled? |
 
 A single repository can legitimately use direct handlers for simple HTTP paths,
 a mediator for an established application pipeline, and a bus for durable
@@ -137,17 +137,17 @@ explicit query, callback, event, or product workflow supported by the host.
 
 Put each concern at a trustworthy boundary:
 
-| Concern | Candidate owner |
-| --- | --- |
-| protocol/request shape | endpoint, consumer adapter, or host validation |
-| application command shape | handler boundary or established pipeline |
-| domain invariant | aggregate/entity/policy owner |
-| authentication | host/transport |
-| authorization and tenant ownership | endpoint and/or use case according to threat model |
-| local transaction | use case or persistence/message integration |
-| retry | adapter or durable infrastructure that understands idempotency |
-| telemetry | boundary/pipeline with sensitive-data controls |
-| caching | query owner with invalidation, tenant, and staleness semantics |
+| Concern                            | Candidate owner                                                |
+| ---------------------------------- | -------------------------------------------------------------- |
+| protocol/request shape             | endpoint, consumer adapter, or host validation                 |
+| application command shape          | handler boundary or established pipeline                       |
+| domain invariant                   | aggregate/entity/policy owner                                  |
+| authentication                     | host/transport                                                 |
+| authorization and tenant ownership | endpoint and/or use case according to threat model             |
+| local transaction                  | use case or persistence/message integration                    |
+| retry                              | adapter or durable infrastructure that understands idempotency |
+| telemetry                          | boundary/pipeline with sensitive-data controls                 |
+| caching                            | query owner with invalidation, tenant, and staleness semantics |
 
 Pipeline convenience must not hide business rules, database calls disguised as
 shape validation, unsafe retries, or exception translation that erases causality.

@@ -38,12 +38,12 @@ Additional pins cover exact size admission, bounded streaming/short reads, descr
 
 Controlled changes were made only in disposable copies:
 
-| Copied mutation | Test that went RED | Diagnostic |
-| --- | --- | --- |
-| Reject the exact 256 MiB boundary | Size-admission pin | Zero read attempts instead of one |
-| Increase the read buffer to 128 KiB | Bounded short-read stream | Fixed mismatch after the fixture's chunk-bound assertion |
-| Omit descriptor close | Cleanup pin | Missing expected `EBADF` |
-| Discard the input snapshot | Expectation-mutation pin | Fixed mismatch instead of successful original-input observation |
+| Copied mutation                     | Test that went RED        | Diagnostic                                                      |
+| ----------------------------------- | ------------------------- | --------------------------------------------------------------- |
+| Reject the exact 256 MiB boundary   | Size-admission pin        | Zero read attempts instead of one                               |
+| Increase the read buffer to 128 KiB | Bounded short-read stream | Fixed mismatch after the fixture's chunk-bound assertion        |
+| Omit descriptor close               | Cleanup pin               | Missing expected `EBADF`                                        |
+| Discard the input snapshot          | Expectation-mutation pin  | Fixed mismatch instead of successful original-input observation |
 
 An exit trap removed both copies. Maintained controls, historical evidence and isolation settings were not changed. Self-inspection is not independent review.
 

@@ -19,15 +19,15 @@ The requirement is labelled `native-runtime-input-requirement`, not approval or 
 
 The inventory retains the historical `offline-runtime.ts` shape and raw-byte SHA-256 convention. It must declare exactly Node `v24.20.0` at `/usr/bin/node`, Linux/arm64, and Pi/pi-ai `0.85.1`, with the original ordered 13 paths:
 
-| Selection | Purpose |
-| --- | --- |
-| Node executable | Executable bytes and kernel image identity |
-| Pi package, CLI, CLI setup | Package/entry/setup selection |
-| HTTP dispatcher | Selected transport initialization implementation |
-| Model runtime, agent session | Selected request/session implementation |
-| Resource loader, system prompt | Selected resource/prompt implementation |
-| Auth storage | Selected authentication-storage implementation |
-| pi-ai package, Codex API, Codex catalog | Selected provider/catalog implementation |
+| Selection                               | Purpose                                          |
+| --------------------------------------- | ------------------------------------------------ |
+| Node executable                         | Executable bytes and kernel image identity       |
+| Pi package, CLI, CLI setup              | Package/entry/setup selection                    |
+| HTTP dispatcher                         | Selected transport initialization implementation |
+| Model runtime, agent session            | Selected request/session implementation          |
+| Resource loader, system prompt          | Selected resource/prompt implementation          |
+| Auth storage                            | Selected authentication-storage implementation   |
+| pi-ai package, Codex API, Codex catalog | Selected provider/catalog implementation         |
 
 Missing, duplicated, reordered, expanded, relocated or malformed selections are rejected, even when a caller recomputes the campaign digest. No replacement runtime, automatic inventory refresh or hash conversion is provided. This is the already documented **selected-file roster**, not a transitive dependency closure or newly approved set of concrete runtime bytes.
 
@@ -56,12 +56,12 @@ One initial fixture searched for the substring `prompt` and incorrectly matched 
 
 Intentional pins were checked with disposable copies only:
 
-| Copied control omitted | Test that went RED | Diagnostic |
-| --- | --- | --- |
-| Campaign runtime-digest equality | Frozen runtime binding | Missing expected binding rejection |
-| Current process tuple comparison | Process drift | Missing expected rejection for `execPath` |
-| Kernel executable path comparison | Alternate/deleted image paths | Missing expected observation rejection |
-| Selected-file expected-hash comparison | Changed inert CLI bytes | Missing expected observation rejection |
+| Copied control omitted                 | Test that went RED            | Diagnostic                                |
+| -------------------------------------- | ----------------------------- | ----------------------------------------- |
+| Campaign runtime-digest equality       | Frozen runtime binding        | Missing expected binding rejection        |
+| Current process tuple comparison       | Process drift                 | Missing expected rejection for `execPath` |
+| Kernel executable path comparison      | Alternate/deleted image paths | Missing expected observation rejection    |
+| Selected-file expected-hash comparison | Changed inert CLI bytes       | Missing expected observation rejection    |
 
 All three copies were removed by an exit trap. Maintained controls were never weakened. The filesystem fixtures map every permitted runtime/procfs read to inert data or fail; no installed SDK or real kernel-image evidence was collected. Self-inspection is not independent review.
 
@@ -79,14 +79,14 @@ Observed RED/GREEN cycles demonstrated the missing actual-name/version check and
 
 A second disposable-copy sensitivity run produced six expected failures:
 
-| Copied mutation | Test that went RED | Diagnostic |
-| --- | --- | --- |
-| Nonfatal UTF-8 | Invalid byte in an otherwise valid package document | Missing expected rejection |
-| Permit 65,537-byte documents | Exact document bound | Missing expected rejection |
-| Omit inode comparison | Equal-content replacement before semantic open | Missing expected rejection |
-| Omit byte-hash comparison | Same-size key-order rewrite before semantic open | Missing expected rejection |
-| Omit during-read stamp checks | Replacement during semantic read | Missing expected rejection |
-| Omit descriptor close | Invalid-JSON cleanup | Missing expected `EBADF` |
+| Copied mutation               | Test that went RED                                  | Diagnostic                 |
+| ----------------------------- | --------------------------------------------------- | -------------------------- |
+| Nonfatal UTF-8                | Invalid byte in an otherwise valid package document | Missing expected rejection |
+| Permit 65,537-byte documents  | Exact document bound                                | Missing expected rejection |
+| Omit inode comparison         | Equal-content replacement before semantic open      | Missing expected rejection |
+| Omit byte-hash comparison     | Same-size key-order rewrite before semantic open    | Missing expected rejection |
+| Omit during-read stamp checks | Replacement during semantic read                    | Missing expected rejection |
+| Omit descriptor close         | Invalid-JSON cleanup                                | Missing expected `EBADF`   |
 
 Both copies were removed by an exit trap; maintained controls were unchanged. Earlier records/checkpoints are not backfilled or promoted to package-identity verification.
 

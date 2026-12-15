@@ -49,14 +49,14 @@ In `.pithos`, Pi packages live under `pi.extensions`:
 
 ```yaml
 pi:
-  version: "1.0.0"
+  version: '1.0.0'
   extensions:
-    "@pithos-kit/atlas": "npm:0.11.3"
-    "@pithos-kit/guild": "npm:0.19.0"
-    "@pithos-kit/plan": "npm:0.8.0"
-    "@pithos-kit/squiggle": "npm:0.7.1"
-    "@pithos-kit/translate": "npm:3.3.1"
-    "@pithos-kit/web": "npm:0.4.0"
+    '@pithos-kit/atlas': 'npm:0.11.3'
+    '@pithos-kit/guild': 'npm:0.19.0'
+    '@pithos-kit/plan': 'npm:0.8.0'
+    '@pithos-kit/squiggle': 'npm:0.7.1'
+    '@pithos-kit/translate': 'npm:3.3.1'
+    '@pithos-kit/web': 'npm:0.4.0'
 ```
 
 Host-backed search needs Web `0.4.0` or later and a Pithos launcher with host-search support. See the [Web setup guide](./pithos.web/README.md#pithos-host-owned-search).
@@ -128,6 +128,14 @@ pi install -l ./pithos.atlas
 
 Each dotted subdirectory has its own `package.json` and is published as a standalone npm package with a short name under `@pithos-kit`.
 
+### Formatting
+
+Run `npm ci` at the repository root to install the shared Prettier and Lefthook dependencies. Run `npm run format:check` to check formatting without writing changes, or `npm run format` to rewrite files. Run either command from the root for the whole checkout or from a `pithos.*` directory to limit it to that package.
+
+The Lefthook pre-commit hook formats and re-stages files rather than just checking them. Format files before partially staging them or approving a commit in Pi's `/commit` workflow: hook-time edits can pull unstaged changes into the commit or make the committed tree differ from the approved one.
+
+Keep Prettier configuration at the root rather than adding package-local configs. Package scripts use the root ignore files, so lockfiles, generated Atlas files, and upstream snapshot fixtures stay out of formatting runs. The root `.editorconfig` gives compatible editors matching indentation defaults and preserves trailing spaces in Markdown, where they can mark hard line breaks.
+
 ## Local Pi patches
 
 Repo-local helper scripts for local Pi install patches live in [`scripts/pi-patches/`](./scripts/pi-patches). These changes survive restarts but may be overwritten by a Pi package update.
@@ -148,21 +156,21 @@ npm version patch --tag-version-prefix="pithos-kit.squiggle-v"
 git push --follow-tags
 ```
 
-| Package directory | npm package | Tag prefix | Workflow |
-|---|---|---|---|
-| `pithos.squiggle` | `@pithos-kit/squiggle` | `pithos-kit.squiggle-v` | `publish-pithos.squiggle.yml` |
-| `pithos.echo` | `@pithos-kit/echo` | `pithos-kit.echo-v` | `publish-pithos.echo.yml` |
-| `pithos.answer` | `@pithos-kit/answer` | `pithos-kit.answer-v` | `publish-pithos.answer.yml` |
-| `pithos.telos` | `@pithos-kit/telos` | `pithos-kit.telos-v` | `publish-pithos.telos.yml` |
-| `pithos.aegis` | `@pithos-kit/aegis` | `pithos-kit.aegis-v` | `publish-pithos.aegis.yml` |
-| `pithos.compass` | `@pithos-kit/compass` | `pithos-kit.compass-v` | `publish-pithos.compass.yml` |
-| `pithos.guild` | `@pithos-kit/guild` | `pithos-kit.guild-v` | `publish-pithos.guild.yml` |
+| Package directory    | npm package               | Tag prefix                 | Workflow                         |
+| -------------------- | ------------------------- | -------------------------- | -------------------------------- |
+| `pithos.squiggle`    | `@pithos-kit/squiggle`    | `pithos-kit.squiggle-v`    | `publish-pithos.squiggle.yml`    |
+| `pithos.echo`        | `@pithos-kit/echo`        | `pithos-kit.echo-v`        | `publish-pithos.echo.yml`        |
+| `pithos.answer`      | `@pithos-kit/answer`      | `pithos-kit.answer-v`      | `publish-pithos.answer.yml`      |
+| `pithos.telos`       | `@pithos-kit/telos`       | `pithos-kit.telos-v`       | `publish-pithos.telos.yml`       |
+| `pithos.aegis`       | `@pithos-kit/aegis`       | `pithos-kit.aegis-v`       | `publish-pithos.aegis.yml`       |
+| `pithos.compass`     | `@pithos-kit/compass`     | `pithos-kit.compass-v`     | `publish-pithos.compass.yml`     |
+| `pithos.guild`       | `@pithos-kit/guild`       | `pithos-kit.guild-v`       | `publish-pithos.guild.yml`       |
 | `pithos.context-bar` | `@pithos-kit/context-bar` | `pithos-kit.context-bar-v` | `publish-pithos.context-bar.yml` |
-| `pithos.plan` | `@pithos-kit/plan` | `pithos-kit.plan-v` | `publish-pithos.plan.yml` |
-| `pithos.clio` | `@pithos-kit/clio` | `pithos-kit.clio-v` | `publish-pithos.clio.yml` |
-| `pithos.themes` | `@pithos-kit/themes` | `pithos-kit.themes-v` | `publish-pithos.themes.yml` |
-| `pithos.translate` | `@pithos-kit/translate` | `pithos-kit.translate-v` | `publish-pithos.translate.yml` |
-| `pithos.web` | `@pithos-kit/web` | `pithos-kit.web-v` | `publish-pithos.web.yml` |
-| `pithos.atlas` | `@pithos-kit/atlas` | `pithos-kit.atlas-v` | `publish-pithos.atlas.yml` |
+| `pithos.plan`        | `@pithos-kit/plan`        | `pithos-kit.plan-v`        | `publish-pithos.plan.yml`        |
+| `pithos.clio`        | `@pithos-kit/clio`        | `pithos-kit.clio-v`        | `publish-pithos.clio.yml`        |
+| `pithos.themes`      | `@pithos-kit/themes`      | `pithos-kit.themes-v`      | `publish-pithos.themes.yml`      |
+| `pithos.translate`   | `@pithos-kit/translate`   | `pithos-kit.translate-v`   | `publish-pithos.translate.yml`   |
+| `pithos.web`         | `@pithos-kit/web`         | `pithos-kit.web-v`         | `publish-pithos.web.yml`         |
+| `pithos.atlas`       | `@pithos-kit/atlas`       | `pithos-kit.atlas-v`       | `publish-pithos.atlas.yml`       |
 
 The workflows publish through npm trusted publishing and OIDC. The completed Skills retirement baseline is Guild 0.3.0 with Atlas 0.6.0 or later; see [`CUTOVER.md`](./CUTOVER.md) for the administrative history.

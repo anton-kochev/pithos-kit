@@ -31,13 +31,13 @@ RED/GREEN demonstrated a missing reader API, missing writer digest, oversized wr
 
 Reader invariants were then pinned with synthetic files and mocked filesystem/UID boundaries. These pins passed initially; disposable-copy sensitivity made five tests fail:
 
-| Copied mutation | Diagnostic |
-| --- | --- |
-| Freeze root only | Nested array was not frozen |
-| Omit SHA comparison | Missing expected digest rejection |
-| Permit 65537-byte preflight | One byte-read call instead of zero |
-| Omit descriptor close | Missing `EBADF` |
-| Omit descriptor/path stability | Missing replacement rejection |
+| Copied mutation                | Diagnostic                         |
+| ------------------------------ | ---------------------------------- |
+| Freeze root only               | Nested array was not frozen        |
+| Omit SHA comparison            | Missing expected digest rejection  |
+| Permit 65537-byte preflight    | One byte-read call instead of zero |
+| Omit descriptor close          | Missing `EBADF`                    |
+| Omit descriptor/path stability | Missing replacement rejection      |
 
 That copied run had 250 tests, five expected failures; both copies were removed by an exit trap. Maintained controls were never weakened. Two local typecheck failures were corrected: optional POSIX `getuid` typing in a mock, and an explicit session-policy projection replacing an overly broad object spread. Neither was counted as behavioral RED. Self-inspection is not independent review.
 

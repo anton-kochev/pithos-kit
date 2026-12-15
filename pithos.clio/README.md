@@ -22,21 +22,21 @@ From a checkout: `pi install -l ./pithos.clio`, or `pi -e ./pithos.clio` for one
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/clio": "npm:0.10.1"
+    '@pithos-kit/clio': 'npm:0.10.1'
 ```
 
 ## Commands
 
 Run `/clio --help` for the same list.
 
-| Command | What it does |
-|---|---|
-| `/clio` | Capture new commits now instead of waiting for the next settle. |
-| `/clio --since <rev>` | Capture `<rev>..HEAD`, for example to retry a failed run or to cover commits from before Clio was installed. |
-| `/clio review` | Go through the inbox: commit, drop or skip each waiting change. |
-| `/clio undo [--yes]` | Revert Clio's most recent docs commit. |
-| `/clio status` | Show the branch cursor, classifier health, inbox and last run. |
-| `/clio status --probe` | Also make one tiny classifier call (about $0.0001) to test the model and its credentials right now. |
+| Command                | What it does                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `/clio`                | Capture new commits now instead of waiting for the next settle.                                              |
+| `/clio --since <rev>`  | Capture `<rev>..HEAD`, for example to retry a failed run or to cover commits from before Clio was installed. |
+| `/clio review`         | Go through the inbox: commit, drop or skip each waiting change.                                              |
+| `/clio undo [--yes]`   | Revert Clio's most recent docs commit.                                                                       |
+| `/clio status`         | Show the branch cursor, classifier health, inbox and last run.                                               |
+| `/clio status --probe` | Also make one tiny classifier call (about $0.0001) to test the model and its credentials right now.          |
 
 ### Translated review
 
@@ -147,6 +147,7 @@ npm pack --dry-run
 ```
 
 Tests use Pi's faux provider and real temporary git repositories; no paid model calls. They cover:
+
 - the cursor and range rules;
 - session windows and the classifier filter;
 - proposal validation;

@@ -81,24 +81,24 @@ The new baseline/interruption fields apply to newly captured trials. Historical 
 
 Focused command throughout: `npm run eval:test` from `pithos.guild/`.
 
-| Slice | Observed RED |
-|---|---|
-| Reserved trial UUID | Returned random ID instead of the admitted ID |
-| Checker cancellation | Missing cancellation result; checker launched/ran instead |
-| External workflow/active deadlines | `driver_error` / `recorded` instead of deadline outcomes |
-| Workflow deadline detached before grading | Completed work incorrectly became `timeout` |
-| Active-expiry precedence with original interruption retained | `timeout` instead of `campaign_timeout` |
-| Cancellable fixture/Git/snapshot entry | Missing expected rejection |
-| Evidence receipt API | Missing `trial-receipt.ts` module |
-| Missing/altered/unsafe evidence | Stored-summary alteration was accepted |
-| Cohort/process/final-state verification | Known cost for wrong model; late allowed-file mutation accepted |
-| Execution bridge API | Missing `campaign-execution.ts` module |
-| Pre-result failure retention | `EEXIST` escaped without a settled failure record |
-| Required inputs / observation rechecks | Missing rejection; driver entered after drift |
-| Active timer through native inert CLI | Ordinary workflow `timeout` instead of earlier `campaign_timeout` |
-| Audit/admission concurrency | Stale audited history was accepted |
-| Re-audit retained evidence on resume | Another admission proceeded after prior raw evidence was removed |
-| Whole-campaign credential exclusion | Missing retention-root propagation; inert CLI launched with transient auth beneath the campaign root instead of rejecting it |
+| Slice                                                        | Observed RED                                                                                                                 |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Reserved trial UUID                                          | Returned random ID instead of the admitted ID                                                                                |
+| Checker cancellation                                         | Missing cancellation result; checker launched/ran instead                                                                    |
+| External workflow/active deadlines                           | `driver_error` / `recorded` instead of deadline outcomes                                                                     |
+| Workflow deadline detached before grading                    | Completed work incorrectly became `timeout`                                                                                  |
+| Active-expiry precedence with original interruption retained | `timeout` instead of `campaign_timeout`                                                                                      |
+| Cancellable fixture/Git/snapshot entry                       | Missing expected rejection                                                                                                   |
+| Evidence receipt API                                         | Missing `trial-receipt.ts` module                                                                                            |
+| Missing/altered/unsafe evidence                              | Stored-summary alteration was accepted                                                                                       |
+| Cohort/process/final-state verification                      | Known cost for wrong model; late allowed-file mutation accepted                                                              |
+| Execution bridge API                                         | Missing `campaign-execution.ts` module                                                                                       |
+| Pre-result failure retention                                 | `EEXIST` escaped without a settled failure record                                                                            |
+| Required inputs / observation rechecks                       | Missing rejection; driver entered after drift                                                                                |
+| Active timer through native inert CLI                        | Ordinary workflow `timeout` instead of earlier `campaign_timeout`                                                            |
+| Audit/admission concurrency                                  | Stale audited history was accepted                                                                                           |
+| Re-audit retained evidence on resume                         | Another admission proceeded after prior raw evidence was removed                                                             |
+| Whole-campaign credential exclusion                          | Missing retention-root propagation; inert CLI launched with transient auth beneath the campaign root instead of rejecting it |
 
 Each returned GREEN with the same command after implementation. The native test launches the existing Node/POSIX adapter with an inert CLI, verifies that its descendant actually started, and checks that the descendant's delayed write never occurs. It imports no provider and is not production Pi/Guild registration verification.
 
@@ -109,17 +109,17 @@ Two existing tests needed explicit contract/timing corrections:
 
 Final verification observed on Node.js 24.20.0:
 
-| Command/check | Result |
-|---|---|
-| Guild `npm test` | 135/135 passed |
-| Guild `npm run typecheck` | Passed |
-| `npm run eval:test` | 69/69 passed |
-| `npm run eval:typecheck` | Passed |
-| `npm run eval -- validate` | Six tasks valid; approved bank digest unchanged |
-| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution |
-| Repository root `npm test` | 2/2 passed |
-| Guild `npm pack --dry-run --json` | 39 files; evaluation/private artifacts excluded |
-| `git diff --check` | Passed |
+| Command/check                                 | Result                                          |
+| --------------------------------------------- | ----------------------------------------------- |
+| Guild `npm test`                              | 135/135 passed                                  |
+| Guild `npm run typecheck`                     | Passed                                          |
+| `npm run eval:test`                           | 69/69 passed                                    |
+| `npm run eval:typecheck`                      | Passed                                          |
+| `npm run eval -- validate`                    | Six tasks valid; approved bank digest unchanged |
+| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution        |
+| Repository root `npm test`                    | 2/2 passed                                      |
+| Guild `npm pack --dry-run --json`             | 39 files; evaluation/private artifacts excluded |
+| `git diff --check`                            | Passed                                          |
 
 Runtime code changes are confined to evaluation: new `campaign-execution.ts` / `trial-receipt.ts` and changes to `campaign.ts`, `runner.ts`, `pi-driver.ts`, `grading.ts`, and `fixture.ts`. Corresponding tests and evaluation documentation were updated. No production Guild source, tool/prompt/skill, dependency, lockfile, version, or publish metadata changed. Nothing was staged or committed; independent review remains pending.
 

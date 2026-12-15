@@ -33,9 +33,9 @@ One existing integration fixture advanced its clock after a fixed number of read
 
 Sensitivity was verified only in disposable copies; maintained controls were never weakened:
 
-| Controlled mutation | Test that went RED | Diagnostic |
-| --- | --- | --- |
-| Remove copied private-mode check | Unsafe-file rejection | Missing expected exception for mode 0644 |
+| Controlled mutation                              | Test that went RED                          | Diagnostic                                                      |
+| ------------------------------------------------ | ------------------------------------------- | --------------------------------------------------------------- |
+| Remove copied private-mode check                 | Unsafe-file rejection                       | Missing expected exception for mode 0644                        |
 | Remove copied driver's pre-spawn `assertFresh()` | Lifetime recheck after invocation recording | `incomplete_trace` instead of `driver_error`; inert CLI entered |
 
 An exit trap removed all four copies, followed by maintained-suite verification. No real campaign, paid review, staging, commit, dependency/version change or isolation/resource-limit change was made.
@@ -54,10 +54,10 @@ Observed RED/GREEN cycles cover missing launch identity, asynchronous input muta
 
 The future restricted harness now copies `scoped-auth-identity.ts` and constructs synthetic JWTs with matching integral expiry claims. Mock-Docker copy tests and a provider-free fixture-construction test pass. No fresh host run occurred, and earlier fixed runs/configurations/auth fixtures are not rewritten or promoted.
 
-| Disposable copied mutation | Test that went RED | Diagnostic |
-| --- | --- | --- |
+| Disposable copied mutation                                      | Test that went RED            | Diagnostic                    |
+| --------------------------------------------------------------- | ----------------------------- | ----------------------------- |
 | Move initial auth capture after asynchronous directory creation | Invalid auth before artifacts | Unexpected `native` directory |
-| Same mutation | Auth drift during preparation | Missing expected rejection |
+| Same mutation                                                   | Auth drift during preparation | Missing expected rejection    |
 
 Both copies were removed by an exit trap; maintained controls were not weakened. Self-inspection is not independent review.
 

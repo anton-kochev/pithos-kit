@@ -36,7 +36,11 @@
     "summary": "Show context-window composition above the editor and ChatGPT Codex usage in the footer.",
     "minimumPi": ">=1.0.0",
     "commands": [
-      { "name": "context-bar", "usage": "/context-bar [on|off|status|refresh|codex-on|codex-off|--help]", "summary": "Toggle or inspect context composition and Codex subscription usage." }
+      {
+        "name": "context-bar",
+        "usage": "/context-bar [on|off|status|refresh|codex-on|codex-off|--help]",
+        "summary": "Toggle or inspect context composition and Codex subscription usage."
+      }
     ],
     "tools": [],
     "prompts": [],
@@ -44,7 +48,11 @@
     "themes": [],
     "agents": [],
     "configuration": [
-      { "kind": "environment", "key": "PI_OFFLINE", "summary": "Disable ChatGPT Codex usage requests when true, yes, or 1." }
+      {
+        "kind": "environment",
+        "key": "PI_OFFLINE",
+        "summary": "Disable ChatGPT Codex usage requests when true, yes, or 1."
+      }
     ]
   },
   "pi": {
@@ -61,6 +69,8 @@
   "scripts": {
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "audit": "npm audit --audit-level=moderate"
+    "audit": "npm audit --audit-level=moderate",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   }
 }

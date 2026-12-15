@@ -44,23 +44,23 @@ The lifetime reserve prevents expected automatic refresh during bounded trials; 
 
 Test-first slices used `npm run eval:test` from `pithos.guild/`:
 
-| Behavior | Observed RED before implementation |
-|---|---|
-| Private access-only lease | Missing `codex-auth.ts` module |
-| Private/absolute/bounded/non-overlapping paths | Missing expected rejection |
-| Credential type, identity, expiry validation | Missing expected rejection |
-| Native parent/child borrowing | Missing synthetic auth check; process error |
-| Ambiguous/provider-mismatched authentication | Missing expected exception |
-| Unverified runtime admission | Reached credential handling instead of rejecting the unverified runtime policy |
+| Behavior                                       | Observed RED before implementation                                             |
+| ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| Private access-only lease                      | Missing `codex-auth.ts` module                                                 |
+| Private/absolute/bounded/non-overlapping paths | Missing expected rejection                                                     |
+| Credential type, identity, expiry validation   | Missing expected rejection                                                     |
+| Native parent/child borrowing                  | Missing synthetic auth check; process error                                    |
+| Ambiguous/provider-mismatched authentication   | Missing expected exception                                                     |
+| Unverified runtime admission                   | Reached credential handling instead of rejecting the unverified runtime policy |
 
 Each slice returned GREEN with the same command. An initial runtime-admission test omitted necessary driver context; that unrelated setup error was corrected and is not counted as behavioral RED evidence.
 
 Additional lifecycle tests pin cleanup and the pre-spawn lifetime recheck. Sensitivity was demonstrated in **disposable copies** of the driver and tests, never by disabling the actual credential controls:
 
-| Mutation in isolated copy | Observed RED |
-|---|---|
+| Mutation in isolated copy            | Observed RED                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------ |
 | Omit the pre-spawn freshness recheck | Fake CLI launched; `incomplete_trace` instead of expected `driver_error` |
-| Omit private-directory cleanup | Temporary credential directory remained after setup failure/completion |
+| Omit private-directory cleanup       | Temporary credential directory remained after setup failure/completion   |
 
 The copies were removed and the original controls remained intact.
 
@@ -85,18 +85,18 @@ The shipped catalog in `pi-ai/dist/providers/data/openai-codex.json` independent
 
 Final checks observed on Node.js 24.20.0:
 
-| Command/check | Result |
-|---|---|
-| Guild `npm test` | 135/135 passed |
-| Guild `npm run typecheck` | Passed |
-| `npm run eval:test` | 36/36 passed |
-| `npm run eval:typecheck` | Passed |
-| `npm run eval -- validate` | Six tasks valid; approved bank digest unchanged |
-| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution |
-| Repository root `npm test` | 2/2 passed |
-| Guild `npm pack --dry-run --json` | 39 files; evaluation/private artifacts excluded |
-| `git diff --check` | Passed |
-| Real Pi 0.83.0 synthetic SDK auth probe | Passed; zero network attempts; approved model absent |
+| Command/check                                 | Result                                               |
+| --------------------------------------------- | ---------------------------------------------------- |
+| Guild `npm test`                              | 135/135 passed                                       |
+| Guild `npm run typecheck`                     | Passed                                               |
+| `npm run eval:test`                           | 36/36 passed                                         |
+| `npm run eval:typecheck`                      | Passed                                               |
+| `npm run eval -- validate`                    | Six tasks valid; approved bank digest unchanged      |
+| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution             |
+| Repository root `npm test`                    | 2/2 passed                                           |
+| Guild `npm pack --dry-run --json`             | 39 files; evaluation/private artifacts excluded      |
+| `git diff --check`                            | Passed                                               |
+| Real Pi 0.83.0 synthetic SDK auth probe       | Passed; zero network attempts; approved model absent |
 
 Changed runtime logic is confined to `evaluation/src/{codex-auth,pi-driver}.ts`, with new `evaluation/test/{codex-auth,pi-driver-auth}.test.ts` and documentation updates. No production Guild source, prompts, tools, dependency versions, lockfiles, or publish metadata changed in this increment. Independent review remains pending.
 

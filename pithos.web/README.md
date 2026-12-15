@@ -30,10 +30,11 @@ In Pithos, remove the published Web pin from `pi.extensions` first, then install
    ```yaml
    pi:
      extensions:
-       "@pithos-kit/web": "npm:0.4.0"
+       '@pithos-kit/web': 'npm:0.4.0'
    ```
 
    Use one Web installation; you don't need a separate Pi extension for Keenable.
+
 2. On the **host**, create `$HOME/.config/pithos/web/` (mode `0700`) and its `.env` file (mode `0600`). Keep both outside every Pithos bind mount. Follow [Pithos host setup](https://github.com/anton-kochev/pithos#private-web-search) for the commands. Open the file in a host editor, not inside Pi.
 3. Set `PITHOS_WEB_SEARCH_PROVIDER` to `brave` or `keenable` and set the matching key on a separate line. For example:
 
@@ -43,6 +44,7 @@ In Pithos, remove the published Web pin from `pi.extensions` first, then install
    ```
 
    For Brave use `BRAVE_SEARCH_API_KEY`. Use plain literal values, not shell exports. Move keys out of old project `.env` files and rotate any that Pi could previously read.
+
 4. Restart Pithos and run `/web-setup` in Pi. This checks whether Pi can reach and authenticate to the host broker. It doesn't send a search or validate the upstream key or quota. `web_search` uses the host's choice automatically on normal and managed Pi launches; no Docker flags or per-session exports are needed.
 
 The host sends the query only to the selected provider. Missing or rejected credentials don't trigger a switch or keyless Keenable. Pi can spend the session's search quota, but the provider key is never part of the tool contract. `web_fetch` works independently and never uses either provider.

@@ -1,5 +1,5 @@
 ---
-description: "Enter or restore session-owned Plan mode; use explicit save, preview, exit, status, or help subcommands."
+description: 'Enter or restore session-owned Plan mode; use explicit save, preview, exit, status, or help subcommands.'
 ---
 
 # Plan Mode
@@ -89,47 +89,63 @@ Use this complete Markdown shape (retain sections even when an item is empty):
 # Plan: <short outcome-focused title>
 
 ## Goal
+
 <What is being solved and why.>
 
 ## Requirements
+
 - <Observable requirement or acceptance criterion.>
 
 ## Constraints
+
 ### From the user
+
 - "<The user's own words, quoted.>" — <constraint they state.>
+
 ### Proposed by the agent
+
 - <Constraint you suggest; it binds only after the user explicitly agrees.>
 
 ## Simplest version
+
 <The smallest change that works end to end. If you plan more than this, say
 what the user asked for that needs it; otherwise plan this.>
 
 ## Size budget
+
 - <Expected lines and files.> Stop and ask the user if the work grows past
   twice this.
 
 ## Context
+
 - `<path>` — <relevant existing behavior or convention.>
 
 ## Decisions
+
 - **<Decision>** — <reason and trade-off.>
 
 ## Assumptions
+
 - <Assumption the user can correct.>
 
 ## Open questions
+
 - <Only unresolved human decisions; write “None” when resolved.>
 
 ## Plan
+
 1. <Concrete ordered implementation step.>
 
 ## Files to change
+
 - `<path>` — <intended change and reason.>
 
 ## Testing and verification
+
 - `<exact command>` — <behavior it proves.>
 
 ## Out of scope
+
 - <Explicit exclusion.>
 ```
 

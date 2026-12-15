@@ -15,7 +15,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.0.0"
@@ -37,8 +39,14 @@
     "prompts": [],
     "skills": [],
     "themes": [
-      { "name": "auric-dark", "summary": "Near-black dark theme with antique gold and restrained semantic surfaces." },
-      { "name": "auric-light", "summary": "Solarized-inspired light theme with sand and gold surfaces." }
+      {
+        "name": "auric-dark",
+        "summary": "Near-black dark theme with antique gold and restrained semantic surfaces."
+      },
+      {
+        "name": "auric-light",
+        "summary": "Solarized-inspired light theme with sand and gold surfaces."
+      }
     ],
     "agents": [],
     "configuration": []

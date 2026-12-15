@@ -8,19 +8,19 @@ This repository is a clean break. Runtime code, Atlas, and package documentation
 
 Confirm the `@pithos-kit` organization and all short names are available:
 
-| Previous package | New package | First organization version |
-|---|---|---|
-| `@anton-kochev/pithos.squiggle` | `@pithos-kit/squiggle` | `0.4.0` |
-| `@anton-kochev/pithos.echo` | `@pithos-kit/echo` | `0.4.1` |
-| `@anton-kochev/pithos.answer` | `@pithos-kit/answer` | `0.2.0` |
-| `@anton-kochev/pithos.telos` | `@pithos-kit/telos` | `0.2.0` |
-| `@anton-kochev/pithos.aegis` | `@pithos-kit/aegis` | `0.1.0` |
-| `@anton-kochev/pithos.guild` | `@pithos-kit/guild` | `0.1.0` |
-| `@anton-kochev/pithos.context-bar` | `@pithos-kit/context-bar` | `0.1.0` |
-| none | `@pithos-kit/plan` | `0.1.0` |
-| `@anton-kochev/pithos.skills` | `@pithos-kit/skills` | `0.3.2` |
-| none | `@pithos-kit/themes` | `0.1.0` |
-| none | `@pithos-kit/atlas` | `0.1.0` |
+| Previous package                   | New package               | First organization version |
+| ---------------------------------- | ------------------------- | -------------------------- |
+| `@anton-kochev/pithos.squiggle`    | `@pithos-kit/squiggle`    | `0.4.0`                    |
+| `@anton-kochev/pithos.echo`        | `@pithos-kit/echo`        | `0.4.1`                    |
+| `@anton-kochev/pithos.answer`      | `@pithos-kit/answer`      | `0.2.0`                    |
+| `@anton-kochev/pithos.telos`       | `@pithos-kit/telos`       | `0.2.0`                    |
+| `@anton-kochev/pithos.aegis`       | `@pithos-kit/aegis`       | `0.1.0`                    |
+| `@anton-kochev/pithos.guild`       | `@pithos-kit/guild`       | `0.1.0`                    |
+| `@anton-kochev/pithos.context-bar` | `@pithos-kit/context-bar` | `0.1.0`                    |
+| none                               | `@pithos-kit/plan`        | `0.1.0`                    |
+| `@anton-kochev/pithos.skills`      | `@pithos-kit/skills`      | `0.3.2`                    |
+| none                               | `@pithos-kit/themes`      | `0.1.0`                    |
+| none                               | `@pithos-kit/atlas`       | `0.1.0`                    |
 
 The preserved versions are valid because these are new npm package identities. Existing Git tags already use those versions, so organization releases use the distinct `pithos-kit.<name>-v<version>` namespace. Do not delete or rewrite historical tags.
 

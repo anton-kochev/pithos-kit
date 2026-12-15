@@ -1,7 +1,7 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { ContextCategory } from "./context-model.ts";
+import type { Theme } from '@earendil-works/pi-coding-agent';
+import type { ContextCategory } from './context-model.ts';
 
-type UsedContextCategory = Exclude<ContextCategory, "free">;
+type UsedContextCategory = Exclude<ContextCategory, 'free'>;
 type RgbColor = Readonly<{ r: number; g: number; b: number }>;
 type ContextPalette = Readonly<Record<UsedContextCategory, RgbColor>>;
 
@@ -75,13 +75,15 @@ function channelLuminance(channel: number): number {
 }
 
 function relativeLuminance(color: RgbColor): number {
-  return 0.2126 * channelLuminance(color.r)
-    + 0.7152 * channelLuminance(color.g)
-    + 0.0722 * channelLuminance(color.b);
+  return (
+    0.2126 * channelLuminance(color.r) +
+    0.7152 * channelLuminance(color.g) +
+    0.0722 * channelLuminance(color.b)
+  );
 }
 
 function usesLightBackground(theme: Theme): boolean {
-  for (const anchor of ["text", "accent", "muted", "dim"] as const) {
+  for (const anchor of ['text', 'accent', 'muted', 'dim'] as const) {
     try {
       const foreground = parseForegroundAnsi(theme.getFgAnsi(anchor));
       if (foreground) {
@@ -91,7 +93,7 @@ function usesLightBackground(theme: Theme): boolean {
       // Try the next public foreground token when this one is unavailable.
     }
   }
-  return theme.name?.toLowerCase().includes("light") ?? false;
+  return theme.name?.toLowerCase().includes('light') ?? false;
 }
 
 function colorDistance(left: RgbColor, right: RgbColor): number {
@@ -122,14 +124,15 @@ export function colorizeContextCategory(
 ): string {
   const palette = usesLightBackground(theme) ? LIGHT_BACKGROUND_PALETTE : DARK_BACKGROUND_PALETTE;
   const color = palette[category];
-  let mode: "truecolor" | "256color" = "truecolor";
+  let mode: 'truecolor' | '256color' = 'truecolor';
   try {
     mode = theme.getColorMode();
   } catch {
     // Test doubles and older compatible theme objects default to truecolor.
   }
-  const foreground = mode === "256color"
-    ? `\u001b[38;5;${rgbToXtermIndex(color)}m`
-    : `\u001b[38;2;${color.r};${color.g};${color.b}m`;
+  const foreground =
+    mode === '256color'
+      ? `\u001b[38;5;${rgbToXtermIndex(color)}m`
+      : `\u001b[38;2;${color.r};${color.g};${color.b}m`;
   return `${foreground}${text}\u001b[39m`;
 }

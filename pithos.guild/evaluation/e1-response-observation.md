@@ -33,17 +33,17 @@ The private `.pi/evaluation/e1-response-sdk-probe.mjs` invokes the actual instal
 
 The final completed probe contains **14 cases, 15 SDK provider-stream invocations and 17 captured transport attempts**:
 
-| Case | Observed result |
-|---|---|
-| Default tier, SSE and auto-selected WebSocket | Raw counts reconcile with actual SDK normalization/base arithmetic |
-| Two default auto turns in one session | One synthetic socket actually reused; distinct response/attempt IDs |
-| Response priority tier | Actual Codex multiplier applied; raw priority retained; base reconciliation rejected |
-| Missing whole usage | SDK zero-fills usage; raw unknown remains unknown; rejected |
-| Missing cache-write category with otherwise populated usage | SDK substitutes zero and produces valid base arithmetic; raw missing category still rejects reconciliation |
-| Missing response tier with populated usage | Base arithmetic agrees, but unknown raw tier rejects reconciliation |
-| Explicit priority request, response `default` | Actual provider-specific `stream()` payload tier asserted; SDK applies priority multiplier; base reconciliation rejected |
-| Dropped WebSocket send followed by SDK SSE fallback | Both attempts retained; later success cannot certify unknown earlier usage |
-| Synthetic HTTP 429 followed by SDK retry | Both fetches retained; later success cannot erase the first attempt |
+| Case                                                        | Observed result                                                                                                          |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Default tier, SSE and auto-selected WebSocket               | Raw counts reconcile with actual SDK normalization/base arithmetic                                                       |
+| Two default auto turns in one session                       | One synthetic socket actually reused; distinct response/attempt IDs                                                      |
+| Response priority tier                                      | Actual Codex multiplier applied; raw priority retained; base reconciliation rejected                                     |
+| Missing whole usage                                         | SDK zero-fills usage; raw unknown remains unknown; rejected                                                              |
+| Missing cache-write category with otherwise populated usage | SDK substitutes zero and produces valid base arithmetic; raw missing category still rejects reconciliation               |
+| Missing response tier with populated usage                  | Base arithmetic agrees, but unknown raw tier rejects reconciliation                                                      |
+| Explicit priority request, response `default`               | Actual provider-specific `stream()` payload tier asserted; SDK applies priority multiplier; base reconciliation rejected |
+| Dropped WebSocket send followed by SDK SSE fallback         | Both attempts retained; later success cannot certify unknown earlier usage                                               |
+| Synthetic HTTP 429 followed by SDK retry                    | Both fetches retained; later success cannot erase the first attempt                                                      |
 
 The retry fixture explicitly permits one **synthetic SDK retry**; campaign retries remain disabled. Final-payload assertions check model reasoning at the SDK hook; these assertions are not installed in campaign execution.
 
