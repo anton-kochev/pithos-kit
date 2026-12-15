@@ -988,7 +988,7 @@ describe("guild extension", () => {
       ],
     );
     assert.deepEqual(
-      [...roster.matchAll(/^- (general|frontend|angular|typescript|dotnet|rust|go) —/gm)].map((match) => match[1]),
+      [...roster.matchAll(new RegExp(`^- (${GUILD_PROFILES.join("|")}) —`, "gm"))].map((match) => match[1]),
       GUILD_PROFILES,
     );
     for (const [alias, target] of Object.entries(GUILD_MEMBER_ALIASES)) {

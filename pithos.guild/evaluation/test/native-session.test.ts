@@ -36,7 +36,7 @@ test("rejects session model, tools, resources, trust, settings and actual prompt
 
 test("verifies package-owned child prompts and role ceilings for every canonical target", () => {
   const guildRoot = resolve(".");
-  for (const role of ["explorer", "architect", "coder", "reviewer"]) for (const profile of ["general", "frontend", "angular", "typescript", "dotnet", "rust", "go"]) {
+  for (const role of ["explorer", "architect", "coder", "reviewer"]) for (const profile of ["general", "frontend", "angular", "vue", "svelte", "typescript", "dotnet", "rust", "go"]) {
     const input: any = session();
     const selected = ["read", "grep", "find", "ls", ...(role === "coder" ? ["edit", "write", "bash"] : [])];
     input.getActiveToolNames = () => selected.slice(); input.getAllTools = () => selected.map(name => ({ name }));

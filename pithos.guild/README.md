@@ -1,6 +1,6 @@
 # guild
 
-A standalone bounded Guild with stable exploration, architecture, implementation, review, and writing roles; reusable general, front-end, Angular, TypeScript, .NET, Rust, and Go profiles; and technical discovery, delivery planning, content-craft, repository-aware Go engineering, Clean Architecture, CQRS, code-review, code-comments, and test-driven development guidance for [pi](https://github.com/earendil-works/pi-mono).
+A standalone bounded Guild with stable exploration, architecture, implementation, review, and writing roles; reusable general, front-end, Angular, Vue, Svelte, TypeScript, .NET, Rust, and Go profiles; and technical discovery, delivery planning, content-craft, repository-aware Go engineering, Clean Architecture, CQRS, code-review, code-comments, and test-driven development guidance for [pi](https://github.com/earendil-works/pi-mono).
 
 The extension adds agent-callable `guild_handover` and `guild_review_phase` tools, plus the interactive `/guild` command. Every handover names a canonical `role/profile`, starts an isolated ephemeral pi process with package-controlled prompts and a role-owned hard tool allowlist, and inherits the parent session's active provider, model, thinking level, working directory, and project-trust decision.
 
@@ -74,12 +74,14 @@ Profiles select package-owned guidance and never add tools:
 | `general` | Task-grounded general guidance; software engineering only when relevant |
 | `frontend` | Browser UI, components, state, rendering, accessibility, and performance |
 | `angular` | Angular applications, templates, reactivity, forms, and tests |
+| `vue` | Vue single-file components, reactivity, composables, routing, stores, and tests |
+| `svelte` | Svelte and SvelteKit components, reactivity, stores, routing, data loading, and tests |
 | `typescript` | TypeScript, JavaScript, Node.js, modules, runtime boundaries, and async behavior |
 | `dotnet` | .NET, C#, projects, persistence, dependency injection, async behavior, and tests |
 | `rust` | Rust, Cargo, ownership, errors, concurrency, unsafe boundaries, and tests |
 | `go` | Go modules, packages, APIs, errors, concurrency, resource ownership, tests, and conditional domain modeling |
 
-There are 29 supported role/profile pairs: all 28 engineering pairs plus `writer/general`. Unsupported writer pairs are rejected, not silently mapped to general. Writer can edit or write assigned artifacts; only `coder` can invoke shell commands. Explorer, architect, and reviewer remain mechanically read-only. Their `git_read` tool, also available to writer, runs only `status`, `diff`, `log`, `show`, `ls-files`, and `blame` without a shell, accepts an exact allowlist of read-only options (no `--output`, external diff, textconv, or signature checks), disables fsmonitor and optional index locks, and caps output at 50 KiB. It never changes staged content, refs, or the working tree; like any plain `git diff`, `diff` may refresh the index stat cache, and repository-configured clean filters still run. `researcher` is intentionally unavailable until Guild has controlled read-only web tools.
+There are 37 supported role/profile pairs: all 36 engineering pairs plus `writer/general`. Unsupported writer pairs are rejected, not silently mapped to general. Writer can edit or write assigned artifacts; only `coder` can invoke shell commands. Explorer, architect, and reviewer remain mechanically read-only. Their `git_read` tool, also available to writer, runs only `status`, `diff`, `log`, `show`, `ls-files`, and `blame` without a shell, accepts an exact allowlist of read-only options (no `--output`, external diff, textconv, or signature checks), disables fsmonitor and optional index locks, and caps output at 50 KiB. It never changes staged content, refs, or the working tree; like any plain `git diff`, `diff` may refresh the index stat cache, and repository-configured clean filters still run. `researcher` is intentionally unavailable until Guild has controlled read-only web tools.
 
 ## Writer and content-craft skill
 

@@ -8,6 +8,7 @@
 
 ### Added
 
+- Guild adds `vue` and `svelte` profiles for every engineering role (37 role/profile pairs). Tool guidance builds its profile list from the registry, so new profiles appear without hand edits.
 - New package `@pithos-kit/compass`. It stops a turn that passes a cost, model-call, delegation, changed-line or new-file limit and asks whether to go on, and it keeps the user's own messages verbatim at the top of every compaction summary.
 - Telos tasks have append-only comment threads, separate from editable notes. Each thread accepts up to 100 comments of 1,000 Unicode code points, with automatic UTC timestamps and user/agent attribution. Completed tasks accept comments; archived and full threads remain readable.
 - The original inline `/tasks` list, detail layout and footer are preserved. Task details add `▸ Comments · n/100` below Updated, collapsed by default. Tab toggles `▾ Comments · n/100`, Up/Down scrolls the expanded thread independently of metadata, and `c` opens the inline comment composer. Successful posts reveal the new entry, while failed or interrupted posts retain their draft and original task. Agents can append comments through the existing `telos_tasks` tool and read individual comment pages, even when task metadata exceeds the tool's text budget.
