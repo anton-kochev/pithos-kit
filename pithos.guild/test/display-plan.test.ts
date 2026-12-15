@@ -40,7 +40,7 @@ it("renders compact session-local labels and a separate bounded parent task sent
  for (const id of ["old", "older"]) { tracker.start({id, member: "legacy", startedAt: 0}); tracker.finish(id); }
  const run = {id: "uuid-private:42", role: "coder" as const, profile: "typescript" as const, task: "Full instructions", taskSummary: "Verify\n\x1b[31m display.", phase: "running" as const, startedAt: 0, turns: 25};
  tracker.start(run);
- assert.equal(tracker.formatLines(475000)[1], "• coder/typescript • running #3 • 7m 55s • 25 turns");
+ assert.equal(tracker.formatLines(475000)[1], "• coder/typescript • running #3 • 7m 55s\t↻ 25");
  const store = new LiveTranscriptStore(); store.start(run);
  const panel = createInlineGuildPanel(store, {requestRender() {}, terminal: {rows: 30}}, {fg: (_: string, text: string) => text} as any, () => () => {}, () => {}, () => "", () => true);
  panel.update(tracker.formatLines(475000), [run.id]);

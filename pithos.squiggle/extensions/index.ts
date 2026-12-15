@@ -233,7 +233,8 @@ export async function correctWithModel(
 			ctx.modelRegistry.getApiKeyAndHeaders(model),
 			interruption,
 		]);
-		if (!auth.ok || !auth.apiKey) {
+		// OAuth logins (e.g. google-ai-ultra) authenticate by header with no API key.
+		if (!auth.ok) {
 			log.warn("model.correct.unavailable", { sessionId, durationMs: Date.now() - started, inputChars: input.length, ...modelMetadata(model) });
 			return null;
 		}
@@ -248,7 +249,7 @@ export async function correctWithModel(
 			completePrompt(
 				model,
 				{ systemPrompt: CORRECTION_PROMPT, messages: [userMessage] },
-				{ apiKey: auth.apiKey, headers: auth.headers, signal: requestController.signal },
+				{ apiKey: auth.apiKey, headers: auth.headers, env: auth.env, signal: requestController.signal },
 			),
 			interruption,
 		]);
@@ -262,6 +263,12 @@ export async function correctWithModel(
 			} else {
 				log.warn("model.correct.aborted", metadata);
 			}
+			return null;
+		}
+		// A cut-off or failed reply (e.g. a thinking model hitting its token limit,
+		// or a safety stop) may carry partial text: never let it replace the prompt.
+		if (response.stopReason !== "stop" || response.content.some((c) => c.type === "toolCall")) {
+			log.warn("model.correct.incomplete", { sessionId, durationMs: Date.now() - started, inputChars: input.length, stopReason: response.stopReason, ...modelMetadata(model), usage: usageMetadata(response.usage) });
 			return null;
 		}
 

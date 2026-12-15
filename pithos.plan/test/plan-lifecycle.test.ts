@@ -318,7 +318,8 @@ async function withHarness(
 	options: Omit<Parameters<typeof createHarness>[0], "cwd">,
 	run: (harness: ReturnType<typeof createHarness>) => Promise<void>,
 ): Promise<void> {
-	const cwd = await mkdtemp(join(tmpdir(), "pi-plan-lifecycle-"));
+	// Canonical: macOS tmpdir() is a /var symlink, and plan queues mutations on resolved paths.
+	const cwd = await realpath(await mkdtemp(join(tmpdir(), "pi-plan-lifecycle-")));
 	try {
 		await run(createHarness({ cwd, ...options }));
 	} finally {
@@ -5070,7 +5071,7 @@ describe("Plan session lifecycle", () => {
 
 describe("factory coordination capability", () => {
 	it("disposes before shutdown yields and never reopens on a reused session_start", async () => {
-		const cwd = await mkdtemp(join(tmpdir(), "plan-coordination-"));
+		const cwd = await realpath(await mkdtemp(join(tmpdir(), "plan-coordination-")));
 		try {
 			const harness = createHarness({ cwd });
 			const discover = (events: any) => {
@@ -5097,7 +5098,7 @@ describe("factory coordination capability", () => {
 		}
 	});
 	it("replies synchronously before session_start and opens readiness after clean reconciliation", async () => {
-		const cwd = await mkdtemp(join(tmpdir(), "plan-coordination-"));
+		const cwd = await realpath(await mkdtemp(join(tmpdir(), "plan-coordination-")));
 		try {
 			const harness = createHarness({ cwd });
 			const providers: any[] = [];

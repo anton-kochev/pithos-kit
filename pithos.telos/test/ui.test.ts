@@ -235,6 +235,21 @@ describe("interactive task list", () => {
 		]);
 	});
 
+	it("shows the comment count next to the dependency marker", () => {
+		const comment = {created: tasks[0].created, author: "user", text: "Note"};
+		const component = new TaskListComponent([
+			makeTask("TSK-a", "Commented", {comments: [comment, comment, comment]}),
+			makeTask("TSK-b", "Both", {comments: [comment], dependencies: [tasks[0].id]}),
+			makeTask("TSK-c", "Silent"),
+		], theme, () => {});
+
+		assert.deepEqual(taskRows(component), [
+			"› □ TSK-a ●○○ Commented  ❝3",
+			"  □ TSK-b ●○○ Both  ◂1 ❝1",
+			"  □ TSK-c ●○○ Silent",
+		]);
+	});
+
 	it("moves the chevron with up and down keys", () => {
 		let renderRequests = 0;
 		const component = new TaskListComponent(tasks, theme, () => {}, () => renderRequests++);

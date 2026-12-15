@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -7,7 +7,8 @@ import { resolveActivePiPackage, resolveActivePiVersion } from "../src/active-pi
 
 describe("active Pi version detection", () => {
 	it("reads the running Pi package instead of Atlas's local development dependency", () => {
-		const root = mkdtempSync(join(tmpdir(), "atlas-active-pi-"));
+		// Canonical, as the resolver reports it: macOS tmpdir() is a /var symlink.
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "atlas-active-pi-")));
 		try {
 			mkdirSync(join(root, "dist"));
 			writeFileSync(join(root, "dist", "cli.js"), "");

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import {
   createGuildPanel,
+  phaseMarker,
+  SPINNER_FRAMES,
+  spinnerFrame,
   renderGuildCall,
   renderGuildLifecycleMessage,
   renderGuildResult,
@@ -367,4 +370,68 @@ it("shows code-comments receipts by ID only in tool and direct results", () => {
    assert.doesNotMatch(text, /private\/|privatehash|unrecognized/);
   }
  }
+});
+
+describe("Guild panel phase markers", () => {
+  const tagged = { fg: (color: string, text: string) => `<${color}>${text}</${color}>`, inverse: (text: string) => `[${text}]` } as any;
+  const rows = [
+    "Guild · 4 occupied · 1 queued · 1 waiting · 1 stopping",
+    "• reviewer/typescript • running #1 • 1m 53s • 22 turns",
+    "• reviewer/typescript • queued #2 • 1m 53s • 0 turns",
+    "• coder/dotnet • waiting #3 • 4s • 2 turns",
+    "• writer/general • stopping #4 • 9s • 3 turns",
+  ];
+
+  it("gives each tracker phase its own marker and spins running rows when a frame is supplied", () => {
+    const lines = createGuildPanel(rows, tagged, undefined, undefined, undefined, "⠙").render(200);
+    assert.match(lines[2] ?? "", /<warning>⠙<\/warning> <accent>reviewer\/typescript<\/accent><dim> • running #1 • 1m 53s • 22 turns<\/dim>/);
+    assert.match(lines[3] ?? "", /<muted>○<\/muted> <accent>reviewer\/typescript<\/accent><dim> • queued #2/);
+    assert.match(lines[4] ?? "", /<accent>◐<\/accent> <accent>coder\/dotnet<\/accent><dim> • waiting #3/);
+    assert.match(lines[5] ?? "", /<dim>◌<\/dim> <accent>writer\/general<\/accent><dim> • stopping #4/);
+  });
+
+  it("shows a static dot for running rows without a frame and keeps the marker inside selection", () => {
+    const still = createGuildPanel(rows, tagged).render(200);
+    assert.match(still[2] ?? "", /<warning>●<\/warning> <accent>reviewer\/typescript/);
+    const selected = createGuildPanel(rows, tagged, undefined, undefined, 1, "⠙").render(200);
+    assert.match(selected[3] ?? "", /\[<accent>○ reviewer\/typescript<\/accent>\]<dim> • queued #2/);
+    assert.doesNotMatch(selected[2] ?? "", /\[<accent>/);
+  });
+
+  it("falls back to a neutral bullet for unknown phases and keeps legacy rows without a phase as running", () => {
+    assert.deepEqual(phaseMarker("mystery"), { glyph: "•", color: "accent" });
+    const legacy = createGuildPanel(["Guild · 1 active", "⏳ csharp-coder · 3s"], tagged, undefined, undefined, undefined, "⠼").render(100);
+    assert.match(legacy[2] ?? "", /<warning>⠼<\/warning> <accent>csharp-coder<\/accent><dim> · 3s<\/dim>/);
+  });
+
+  it("cycles pi's loader frames every 80ms, identically for every caller", () => {
+    assert.equal(SPINNER_FRAMES.length, 10);
+    assert.equal(spinnerFrame(0), "⠋");
+    assert.equal(spinnerFrame(79), "⠋");
+    assert.equal(spinnerFrame(80), "⠙");
+    assert.equal(spinnerFrame(800), "⠋");
+  });
+});
+
+describe("Guild panel usage column", () => {
+  const plain = { fg: (_: string, text: string) => text, inverse: (text: string) => text } as any;
+  const rows = ["Guild · 1 occupied", "• explorer/typescript • running #1 • 44s • Ctx: 2%\t↻ 10 • ↓ 184k tokens · $0.42"];
+  it("aligns usage to the right edge and sheds it in steps when the run needs the room", () => {
+    const row = (width: number) => stripTerminalSequences(createGuildPanel(rows, plain).render(width)[2] ?? "");
+    assert.match(row(100), /^ ● explorer\/typescript • running #1 • 44s • Ctx: 2% +↻ 10 • ↓ 184k tokens · \$0\.42 $/);
+    assert.equal(visibleWidth(row(100)), 100);
+    assert.match(row(80), /Ctx: 2% +↻ 10 • ↓ 184k · \$0\.42 $/);
+    assert.match(row(70), /Ctx: 2% +↻ 10 $/);
+    assert.match(row(52), /Ctx: 2% *$/);
+    for (const width of [52, 60, 70, 80, 100]) assert.equal(visibleWidth(row(width)), width);
+  });
+
+  it("splits only tracker rows and keeps the usage column clear of a selected identity", () => {
+    const ansi = { fg: (_: string, text: string) => `\x1b[2m${text}\x1b[22m`, inverse: (text: string) => `\x1b[7m${text}\x1b[27m` } as any;
+    const lines = createGuildPanel([...rows, "  Task: a\tb"], ansi, undefined, undefined, 0, "⠙").render(120);
+    // Inverse ends with the identity; the gap and usage column stay on the panel background.
+    assert.match(lines[2] ?? "", /explorer\/typescript\x1b\[22m\x1b\[27m.* • Ctx: 2%\x1b\[22m {20,}\x1b\[2m↻ 10 • ↓ 184k tokens · \$0\.42\x1b\[22m /);
+    assert.equal(visibleWidth(lines[2] ?? ""), 120);
+    assert.match(stripTerminalSequences(lines[3] ?? ""), /Task: a\tb/);
+  });
 });

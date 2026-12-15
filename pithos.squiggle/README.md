@@ -77,6 +77,12 @@ SQUIGGLE_MAX_CHARS=1000 pi
 SQUIGGLE_TIMEOUT_MS=15000 pi
 ```
 
+### Using Gemini
+
+Log in with a Gemini subscription (`google-ai-ultra/...` models), set `GEMINI_API_KEY` (`google/...`), or set up Vertex AI (`google-vertex/...`). Then pick one in `/squiggle config`, for example `google-ai-ultra/gemini-3.5-flash-lite`, which answers in about a second. Larger Gemini models cannot turn thinking off and take a few seconds; raise `timeoutMs` if corrections time out.
+
+Squiggle only uses a reply that finished normally. A cut-off or failed reply (token limit, safety stop, provider error) leaves the prompt unchanged.
+
 ## Commands
 
 Inside pi:

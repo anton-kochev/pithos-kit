@@ -480,9 +480,9 @@ export class TaskListComponent {
 				const id = th.fg(isDone ? "dim" : "accent", singleLine(task.id));
 				const priority = isDone ? th.fg("dim", priorityGlyph(task.priority)) : priorityColor(task.priority, th);
 				const title = isDone ? th.fg("dim", th.strikethrough(singleLine(task.title))) : th.fg("text", singleLine(task.title));
-				const dependency = dependencyIndicator(task, th);
+				const markers = [dependencyIndicator(task, th), commentIndicator(task, th)].filter(Boolean).join(" ");
 				const prefix = `${pointer} ${status} ${id} ${priority} `;
-				const suffix = dependency ? `  ${dependency}` : "";
+				const suffix = markers ? `  ${markers}` : "";
 				const titleWidth = Math.max(0, width - visibleWidth(prefix) - visibleWidth(suffix));
 				add(`${prefix}${truncateToWidth(title, titleWidth, "…")}${suffix}`);
 			}
@@ -880,6 +880,11 @@ function statusGlyph(status: Task["status"]): string {
 function dependencyIndicator(task: Task, theme: Theme): string {
 	if (task.dependencies.length === 0) return "";
 	return theme.fg("dim", `◂${task.dependencies.length}`);
+}
+
+function commentIndicator(task: Task, theme: Theme): string {
+	if (task.comments.length === 0) return "";
+	return theme.fg("dim", `❝${task.comments.length}`);
 }
 
 function priorityColor(priority: Task["priority"], theme: Theme): string {

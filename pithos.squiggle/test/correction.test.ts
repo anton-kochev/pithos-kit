@@ -250,6 +250,72 @@ describe("Squiggle correction deadline and cancellation", () => {
 			costUsd: 0,
 		});
 	});
+
+	it("never uses text from a cut-off or failed reply, so a partial correction cannot replace the prompt", async () => {
+		for (const stopReason of ["length", "error"]) {
+			const { logger, entries } = createLogger();
+			const result = await correctWithModel(
+				"Corected prompt that is longer",
+				createContext() as never,
+				config,
+				logger as never,
+				undefined,
+				(async () => assistant("Corrected prompt", stopReason)) as never,
+			);
+
+			assert.equal(result, null, stopReason);
+			assert.equal(entries.at(-1)?.event, "model.correct.incomplete", stopReason);
+			assert.equal(entries.at(-1)?.metadata?.stopReason, stopReason);
+			assert.equal(entries.at(-1)?.metadata?.usage !== undefined, true);
+		}
+	});
+
+	it("returns only the text of a Gemini-shaped reply, without its thought summary", async () => {
+		const result = await correctWithModel(
+			"Corected prompt",
+			createContext() as never,
+			config,
+			createLogger().logger as never,
+			undefined,
+			(async () => ({
+				...assistant("Corrected prompt"),
+				provider: "google",
+				model: "gemini-3.5-flash",
+				api: "google-generative-ai",
+				content: [
+					{ type: "thinking", thinking: "**Fixing the typo**", thinkingSignature: "CiQBjz1rX3Ag==" },
+					{ type: "text", text: "Corrected prompt\n", textSignature: "EpQCCpECAdHtim9Tq0Jx==" },
+				],
+			})) as never,
+		);
+
+		assert.equal(result, "Corrected prompt");
+	});
+
+	it("works with OAuth logins that authenticate by header and env, without an API key (e.g. google-ai-ultra)", async () => {
+		let receivedOptions: Record<string, unknown> | undefined;
+		const context = createContext(async () => ({ ok: true, headers: { Authorization: "Bearer token" }, env: { GOOGLE_CLOUD_PROJECT: "p" } }));
+		const result = await correctWithModel("Corected prompt", context as never, config, createLogger().logger as never, undefined,
+			(async (_model: unknown, _context: unknown, options: Record<string, unknown>) => {
+				receivedOptions = options;
+				return assistant("Corrected prompt");
+			}) as never);
+
+		assert.equal(result, "Corrected prompt");
+		assert.equal(receivedOptions?.apiKey, undefined);
+		assert.deepEqual(receivedOptions?.headers, { Authorization: "Bearer token" });
+		assert.deepEqual(receivedOptions?.env, { GOOGLE_CLOUD_PROJECT: "p" });
+	});
+
+	it("still skips correction when the registry reports no usable auth", async () => {
+		const { logger, entries } = createLogger();
+		let calls = 0;
+		const result = await correctWithModel("Corected prompt", createContext(async () => ({ ok: false, error: "no auth" })) as never, config, logger as never, undefined,
+			(async () => { calls++; return assistant("Changed"); }) as never);
+		assert.equal(result, null);
+		assert.equal(calls, 0);
+		assert.equal(entries.at(-1)?.event, "model.correct.unavailable");
+	});
 });
 
 const screenshotInput = "```\nThen restart Pithos.\n```\nWhat should I do exactly?";
