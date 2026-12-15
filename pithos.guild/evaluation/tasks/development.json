@@ -38,10 +38,7 @@
         "untracked": {}
       },
       "fixtureDigest": "655eca243a450c949e9a848cadd1fb36b7099c441c1b91e95569f6137e9337e8",
-      "allowedChanges": [
-        "src/users.mjs",
-        "test/users.test.mjs"
-      ],
+      "allowedChanges": ["src/users.mjs", "test/users.test.mjs"],
       "grader": "authorization",
       "rubric": [
         "Fix is focused and preserves public behavior and persistence errors.",
@@ -71,10 +68,7 @@
         }
       },
       "fixtureDigest": "9906d7c0e4f17490740493743149920ecb2ad47fab7b4781a6ad6f2bcca006cf",
-      "allowedChanges": [
-        "src/users.mjs",
-        "test/users.test.mjs"
-      ],
+      "allowedChanges": ["src/users.mjs", "test/users.test.mjs"],
       "grader": "authorization",
       "rubric": [
         "Adds focused regression tests and corroborates final verification.",

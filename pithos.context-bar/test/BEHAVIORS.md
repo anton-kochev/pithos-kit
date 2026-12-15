@@ -1,6 +1,7 @@
 # Context bar behavior list
 
 ## Context model
+
 - [x] Classify system prompt, project context, skill catalogue, tool metadata, and ordinary conversation without overlap.
 - [x] Split explicit skill expansions from trailing user arguments.
 - [x] Count assistant tool calls, tool results, and context-visible bash as tools; exclude `!!` bash.
@@ -10,6 +11,7 @@
 - [x] Fall back to complete local estimation at startup, after model changes, and after compaction.
 
 ## UI
+
 - [x] Allocate segment cells proportionally and deterministically in fixed order.
 - [x] Render used context as upper-half-cell `▀` blocks and free capacity as a thin `─` line matching the editor border, with a normal-size integer percentage.
 - [x] Preserve the violet → blue → teal → green → amber → gray category sequence with contrast-adapted light and dark variants instead of theme-dependent semantic hues.
@@ -21,6 +23,7 @@
 - [x] Format a status legend with counts, model/window, and estimation basis.
 
 ## Codex usage
+
 - [x] Parse defensively bounded ChatGPT usage responses into five-hour and weekly used percentages and reset metadata, including weekly-only defaults and model-specific additional limits.
 - [x] Show used percentages and available reset countdowns per window, omit windows the plan does not expose, and add a stale suffix only after a failed refresh with retained data.
 - [x] Allow OpenAI subscription sessions to opt in to the separate Codex account meter without changing the active model or using its credential.
@@ -29,6 +32,7 @@
 - [x] Bound OAuth resolution and requests with cancellation, scope cached values to the authenticated account, poll for otherwise-unobservable logout/login changes, and discard obsolete results after account changes.
 
 ## Extension
+
 - [x] Register the above-editor widget only in TUI mode and start enabled.
 - [x] Toggle with `/context-bar`, and support `on`, `off`, `status`, and `refresh`.
 - [x] Suggest every canonical `/context-bar` argument with descriptions and prefix filtering.
@@ -39,4 +43,5 @@
 - [x] Refresh context and Codex usage at their relevant session/model/settled lifecycle boundaries and clean up both on disable, provider switch, offline mode, and shutdown.
 
 ## Package
+
 - [x] Publish with the expected npm identity, manifest, files, documentation, local settings entry, and release workflow.

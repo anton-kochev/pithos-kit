@@ -20,14 +20,14 @@ That measured gate is **not available**. The roadmap permits an explicitly accep
 
 These are source-level acceptance behaviors, not measured model-failure frequencies.
 
-| Current source | Gap and consequence |
-| --- | --- |
-| `src/guild.ts:74–79,185–205` | Parent input resolves role/profile and nonempty task prose. There is no versioned child task identity contract. |
+| Current source                                  | Gap and consequence                                                                                                                          |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/guild.ts:74–79,185–205`                    | Parent input resolves role/profile and nonempty task prose. There is no versioned child task identity contract.                              |
 | `src/runner.ts:140–177`; `src/guild.ts:436–444` | Accepted completion depends on process/stop status and nonempty assistant text, not a role-result schema or exactly one matching submission. |
-| `src/runner.ts:186–197` | A JSON error event records an error message, but a zero exit/non-error stop can still pass `getRunFailure`. |
-| `src/runner.ts:330–360`; `src/guild.ts:419–444` | Presentation truncation is not an ingestion bound on child output/diagnostics. |
-| `src/guild.ts:468–475,675–733` | Tool and direct-command failure handling do not share one typed terminal outcome. |
-| `src/ui.ts:481–487` | Tool-result cancellation presentation needs examination alongside the explicit direct-lifecycle cancellation branch at 146–150. |
+| `src/runner.ts:186–197`                         | A JSON error event records an error message, but a zero exit/non-error stop can still pass `getRunFailure`.                                  |
+| `src/runner.ts:330–360`; `src/guild.ts:419–444` | Presentation truncation is not an ingestion bound on child output/diagnostics.                                                               |
+| `src/guild.ts:468–475,675–733`                  | Tool and direct-command failure handling do not share one typed terminal outcome.                                                            |
+| `src/ui.ts:481–487`                             | Tool-result cancellation presentation needs examination alongside the explicit direct-lifecycle cancellation branch at 146–150.              |
 
 Preserve the existing four roles, six profiles, migration aliases, package-controlled resources, role-owned repository tool ceilings, common trust/Plan admission, non-recursive children and cancellation-safe FIFO queue. Do not add roles, parallelism or project routing.
 

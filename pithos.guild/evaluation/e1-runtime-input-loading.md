@@ -35,11 +35,11 @@ RED/GREEN covered the additional binding field, missing loader API, missing prel
 
 Negative fixtures cover missing/aliased files, byte corruption, rehashed trial and trial-binding mismatches, altered tuple/inventory, unexpected private-bank marker fields, missing raw hash, wrong raw/canonical/internal digests and extra binding fields. These pins initially passed. A disposable loader copy omitting schema and canonical/trial correlation produced seven expected `Missing expected exception` failures:
 
-| Omitted control | Rejecting cases |
-| --- | --- |
-| Trial correlations | Different UUID, different trial binding |
-| Closed requirement/runtime validation | Wrong architecture, incomplete inventory, extra field |
-| Canonical digest checks | Wrong requirement digest, wrong internal inventory digest |
+| Omitted control                       | Rejecting cases                                           |
+| ------------------------------------- | --------------------------------------------------------- |
+| Trial correlations                    | Different UUID, different trial binding                   |
+| Closed requirement/runtime validation | Wrong architecture, incomplete inventory, extra field     |
+| Canonical digest checks               | Wrong requirement digest, wrong internal inventory digest |
 
 That run had 271 tests and seven expected copied-control failures. Both copies were removed by an exit trap; maintained controls were never weakened. Self-inspection is not independent review.
 

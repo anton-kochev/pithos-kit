@@ -49,14 +49,14 @@ In `.pithos`, Pi packages live under `pi.extensions`:
 
 ```yaml
 pi:
-  version: "1.0.0"
+  version: '1.0.0'
   extensions:
-    "@pithos-kit/atlas": "npm:0.11.3"
-    "@pithos-kit/guild": "npm:0.19.0"
-    "@pithos-kit/plan": "npm:0.8.0"
-    "@pithos-kit/squiggle": "npm:0.7.1"
-    "@pithos-kit/translate": "npm:3.3.1"
-    "@pithos-kit/web": "npm:0.4.0"
+    '@pithos-kit/atlas': 'npm:0.11.3'
+    '@pithos-kit/guild': 'npm:0.19.0'
+    '@pithos-kit/plan': 'npm:0.8.0'
+    '@pithos-kit/squiggle': 'npm:0.7.1'
+    '@pithos-kit/translate': 'npm:3.3.1'
+    '@pithos-kit/web': 'npm:0.4.0'
 ```
 
 Host-backed search needs Web `0.4.0` or later and a Pithos launcher with host-search support. See the [Web setup guide](./pithos.web/README.md#pithos-host-owned-search).
@@ -154,21 +154,21 @@ npm version patch --tag-version-prefix="pithos-kit.squiggle-v"
 git push --follow-tags
 ```
 
-| Package directory | npm package | Tag prefix | Workflow |
-|---|---|---|---|
-| `pithos.squiggle` | `@pithos-kit/squiggle` | `pithos-kit.squiggle-v` | `publish-pithos.squiggle.yml` |
-| `pithos.echo` | `@pithos-kit/echo` | `pithos-kit.echo-v` | `publish-pithos.echo.yml` |
-| `pithos.answer` | `@pithos-kit/answer` | `pithos-kit.answer-v` | `publish-pithos.answer.yml` |
-| `pithos.telos` | `@pithos-kit/telos` | `pithos-kit.telos-v` | `publish-pithos.telos.yml` |
-| `pithos.aegis` | `@pithos-kit/aegis` | `pithos-kit.aegis-v` | `publish-pithos.aegis.yml` |
-| `pithos.compass` | `@pithos-kit/compass` | `pithos-kit.compass-v` | `publish-pithos.compass.yml` |
-| `pithos.guild` | `@pithos-kit/guild` | `pithos-kit.guild-v` | `publish-pithos.guild.yml` |
+| Package directory    | npm package               | Tag prefix                 | Workflow                         |
+| -------------------- | ------------------------- | -------------------------- | -------------------------------- |
+| `pithos.squiggle`    | `@pithos-kit/squiggle`    | `pithos-kit.squiggle-v`    | `publish-pithos.squiggle.yml`    |
+| `pithos.echo`        | `@pithos-kit/echo`        | `pithos-kit.echo-v`        | `publish-pithos.echo.yml`        |
+| `pithos.answer`      | `@pithos-kit/answer`      | `pithos-kit.answer-v`      | `publish-pithos.answer.yml`      |
+| `pithos.telos`       | `@pithos-kit/telos`       | `pithos-kit.telos-v`       | `publish-pithos.telos.yml`       |
+| `pithos.aegis`       | `@pithos-kit/aegis`       | `pithos-kit.aegis-v`       | `publish-pithos.aegis.yml`       |
+| `pithos.compass`     | `@pithos-kit/compass`     | `pithos-kit.compass-v`     | `publish-pithos.compass.yml`     |
+| `pithos.guild`       | `@pithos-kit/guild`       | `pithos-kit.guild-v`       | `publish-pithos.guild.yml`       |
 | `pithos.context-bar` | `@pithos-kit/context-bar` | `pithos-kit.context-bar-v` | `publish-pithos.context-bar.yml` |
-| `pithos.plan` | `@pithos-kit/plan` | `pithos-kit.plan-v` | `publish-pithos.plan.yml` |
-| `pithos.clio` | `@pithos-kit/clio` | `pithos-kit.clio-v` | `publish-pithos.clio.yml` |
-| `pithos.themes` | `@pithos-kit/themes` | `pithos-kit.themes-v` | `publish-pithos.themes.yml` |
-| `pithos.translate` | `@pithos-kit/translate` | `pithos-kit.translate-v` | `publish-pithos.translate.yml` |
-| `pithos.web` | `@pithos-kit/web` | `pithos-kit.web-v` | `publish-pithos.web.yml` |
-| `pithos.atlas` | `@pithos-kit/atlas` | `pithos-kit.atlas-v` | `publish-pithos.atlas.yml` |
+| `pithos.plan`        | `@pithos-kit/plan`        | `pithos-kit.plan-v`        | `publish-pithos.plan.yml`        |
+| `pithos.clio`        | `@pithos-kit/clio`        | `pithos-kit.clio-v`        | `publish-pithos.clio.yml`        |
+| `pithos.themes`      | `@pithos-kit/themes`      | `pithos-kit.themes-v`      | `publish-pithos.themes.yml`      |
+| `pithos.translate`   | `@pithos-kit/translate`   | `pithos-kit.translate-v`   | `publish-pithos.translate.yml`   |
+| `pithos.web`         | `@pithos-kit/web`         | `pithos-kit.web-v`         | `publish-pithos.web.yml`         |
+| `pithos.atlas`       | `@pithos-kit/atlas`       | `pithos-kit.atlas-v`       | `publish-pithos.atlas.yml`       |
 
 The workflows publish through npm trusted publishing and OIDC. The completed Skills retirement baseline is Guild 0.3.0 with Atlas 0.6.0 or later; see [`CUTOVER.md`](./CUTOVER.md) for the administrative history.

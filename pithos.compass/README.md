@@ -24,7 +24,7 @@ pi install -l ./pithos.compass
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/compass": "npm:0.1.0"
+    '@pithos-kit/compass': 'npm:0.1.0'
 ```
 
 ## Configure

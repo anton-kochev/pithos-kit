@@ -29,7 +29,7 @@ pi install -l ./pithos.atlas
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/atlas": "npm:0.11.3"
+    '@pithos-kit/atlas': 'npm:0.11.3'
 ```
 
 The separate Pithos base image can preinstall Atlas so it remains available to diagnose a project configuration that would otherwise prevent project packages from loading.
@@ -166,13 +166,13 @@ Opening `/pithos config` with a retired Skills pin stages its removal for review
 
 ```yaml
 toolchains:
-  dotnet: "<exact-version>"
-  go: "<exact-version>"
-  rust: "<exact-version>"
+  dotnet: '<exact-version>'
+  go: '<exact-version>'
+  rust: '<exact-version>'
 pi:
-  version: "..."
+  version: '...'
   extensions:
-    "@pithos-kit/...": "npm:<exact-version>"
+    '@pithos-kit/...': 'npm:<exact-version>'
 ```
 
 Configure has three steps: select the Pi version, select Pithos toolchains and their exact numeric versions, then select pithos-kit packages. Atlas preserves unknown keys, comments and ordering where YAML document editing permits, and third-party `pi.extensions` entries. It never edits `.pithos.d/`, installs packages, changes the active Pi process, or rebuilds Pithos.

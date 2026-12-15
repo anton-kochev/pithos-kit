@@ -12,23 +12,23 @@ The user accepted the proposed readiness decisions and smoke limits with “Okay
 
 ## Approved campaign configuration
 
-| Item | Decision |
-|---|---|
-| Task bank | The six development tasks in `tasks/development.json` |
-| Bank digest | `9254fe78fdf7580faf991b4936beec533a1327e54b4efa7f6ed9cffd87820f85` (canonical JSON SHA-256 from the evaluator) |
-| Tasks | `fact-01`, `auth-01`, `dirty-auth-01`, `review-01`, `clean-review-01`, `blocker-01` |
-| Primary arms | Main-only and naturally Guild-available; no forced pipeline |
-| Repetitions | One per task/arm, at most 12 trials; no automatic retries |
-| Runtime | Node-launched, already-installed Pi 0.85.1 (explicitly confirmed); record the actual Node version and runtime/implementation digests before execution |
-| Model | `openai-codex/gpt-6-astra` for parent and children |
-| Thinking | `high` in both arms |
-| Context policy | Fresh private Pi configuration; no ambient settings/resources; production Guild entrypoint only in the Guild arm |
-| Per-trial timeout | Five minutes for setup/startup/work/final synthesis; separately bounded trusted grading |
-| Active campaign time | At most 60 minutes; includes in-flight work, not just gaps between admissions |
-| Spend guard | Stop admitting work at $10 of provider-priced estimated usage, or immediately when spend becomes unknown |
-| First checkpoint | Inspect the first paired task before admitting the remaining trials |
-| Grading | Deterministic checks plus arm-blinded human review; no automatic model judge initially |
-| Retention | Local raw traces in ignored `.pi/evaluation/`; only reviewed, sanitized reports enter version control |
+| Item                 | Decision                                                                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Task bank            | The six development tasks in `tasks/development.json`                                                                                                 |
+| Bank digest          | `9254fe78fdf7580faf991b4936beec533a1327e54b4efa7f6ed9cffd87820f85` (canonical JSON SHA-256 from the evaluator)                                        |
+| Tasks                | `fact-01`, `auth-01`, `dirty-auth-01`, `review-01`, `clean-review-01`, `blocker-01`                                                                   |
+| Primary arms         | Main-only and naturally Guild-available; no forced pipeline                                                                                           |
+| Repetitions          | One per task/arm, at most 12 trials; no automatic retries                                                                                             |
+| Runtime              | Node-launched, already-installed Pi 0.85.1 (explicitly confirmed); record the actual Node version and runtime/implementation digests before execution |
+| Model                | `openai-codex/gpt-6-astra` for parent and children                                                                                                    |
+| Thinking             | `high` in both arms                                                                                                                                   |
+| Context policy       | Fresh private Pi configuration; no ambient settings/resources; production Guild entrypoint only in the Guild arm                                      |
+| Per-trial timeout    | Five minutes for setup/startup/work/final synthesis; separately bounded trusted grading                                                               |
+| Active campaign time | At most 60 minutes; includes in-flight work, not just gaps between admissions                                                                         |
+| Spend guard          | Stop admitting work at $10 of provider-priced estimated usage, or immediately when spend becomes unknown                                              |
+| First checkpoint     | Inspect the first paired task before admitting the remaining trials                                                                                   |
+| Grading              | Deterministic checks plus arm-blinded human review; no automatic model judge initially                                                                |
+| Retention            | Local raw traces in ignored `.pi/evaluation/`; only reviewed, sanitized reports enter version control                                                 |
 
 The model identifier is a selected cohort, not proof that a hosted alias is immutable or currently available through the pinned runtime. Verify availability and record actual returned model identity. If the runtime/model/auth combination cannot work, report a blocker; do not silently switch models, reasoning level, runtime, or authentication source.
 

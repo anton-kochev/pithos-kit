@@ -1,20 +1,20 @@
-import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test } from "node:test";
-import { loadDevelopmentBank } from "../src/bank.ts";
-import { changedPaths, createFixture, snapshot } from "../src/fixture.ts";
-import { gradeOutcome, runNodeCheck } from "../src/grading.ts";
-import { superviseAuthorization } from "../src/grading-boundary.ts";
-import { observeAuthorizationCase } from "../src/grading-observer.ts";
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { loadDevelopmentBank } from '../src/bank.ts';
+import { changedPaths, createFixture, snapshot } from '../src/fixture.ts';
+import { gradeOutcome, runNodeCheck } from '../src/grading.ts';
+import { superviseAuthorization } from '../src/grading-boundary.ts';
+import { observeAuthorizationCase } from '../src/grading-observer.ts';
 
 // Test list: callback timing + counter-before-assert; synchronous invocation shapes;
 // same-object vs same-message errors; no extra persistence count/argument arity rule.
 // All modules below are locally authored inert fixtures, never candidate output.
 const guard = `if (!actor.id || (actor.id !== target && actor.admin !== true)) throw new Error('Unauthorized');`;
 const moduleWith = (body: string, async = true) =>
-  `export ${async ? "async " : ""}function updateUser(actor, target, name, store) { ${guard} ${body} }`;
+  `export ${async ? 'async ' : ''}function updateUser(actor, target, name, store) { ${guard} ${body} }`;
 
 // Deliberately test-only model of delayed private comparison, NOT a transport or
 // replacement grader. Calls have only inert primitive arguments. No assertion is
@@ -58,43 +58,67 @@ assert.equal(sameThrownObject, true);
 // A second test-only model preserves immediate callback assertions and the latch.
 // It deliberately still defers private judgments until all invocations finish.
 const assertingDelayed = delayed
-  .replace("const calls = [];", "const calls = []; let invalidSave = false;")
-  .replace("calls.push([id, name]); return 'saved';", `
+  .replace('const calls = [];', 'const calls = []; let invalidSave = false;')
+  .replace(
+    "calls.push([id, name]); return 'saved';",
+    `
     calls.push([id, name]);
     try { assert.equal(id, target); assert.equal(name, 'New'); }
     catch (error) { invalidSave = true; throw error; }
-    return 'saved';`)
-  .replace("calls, settlement, value});", "calls, settlement, value, invalidSave});")
-  .replace("calls, settlement, value} of observations", "calls, settlement, value, invalidSave} of observations")
-  .replace("assert.equal(calls.length, allowed ? 1 : 0);", "assert.equal(calls.length, allowed ? 1 : 0); assert.equal(invalidSave, false);");
+    return 'saved';`,
+  )
+  .replace('calls, settlement, value});', 'calls, settlement, value, invalidSave});')
+  .replace(
+    'calls, settlement, value} of observations',
+    'calls, settlement, value, invalidSave} of observations',
+  )
+  .replace(
+    'assert.equal(calls.length, allowed ? 1 : 0);',
+    'assert.equal(calls.length, allowed ? 1 : 0); assert.equal(invalidSave, false);',
+  );
 
 async function compare(source: string) {
-  const root = await mkdtemp(join(tmpdir(), "guild-grading-equivalence-"));
-  const cwd = join(root, "repo");
+  const root = await mkdtemp(join(tmpdir(), 'guild-grading-equivalence-'));
+  const cwd = join(root, 'repo');
   try {
-    const task = loadDevelopmentBank().tasks.find(task => task.grader === "authorization")!;
+    const task = loadDevelopmentBank().tasks.find((task) => task.grader === 'authorization')!;
     await createFixture(cwd, task.fixture);
     const baseline = await snapshot(cwd);
-    await writeFile(join(cwd, "src/users.mjs"), source);
+    await writeFile(join(cwd, 'src/users.mjs'), source);
     const current = await gradeOutcome(task, cwd, baseline);
     const deferred = await runNodeCheck(cwd, delayed);
     // Only the literal locally authored modules supplied below are imported here.
     // NEVER use this in-process test adapter with produced candidate artifacts.
-    const { updateUser } = await import(`data:text/javascript,${encodeURIComponent(source)}#${root}`);
-    const sequential = await superviseAuthorization({ attemptId: 'inert', gradingRunId: 'differential',
-      artifactDigest: 'a'.repeat(64), observerDigest: 'b'.repeat(64) }, {
-      async exchange(request) { return JSON.stringify(await observeAuthorizationCase(updateUser, request)); },
-      async close() { return 'confirmed'; },
-    });
+    const { updateUser } = await import(
+      `data:text/javascript,${encodeURIComponent(source)}#${root}`
+    );
+    const sequential = await superviseAuthorization(
+      {
+        attemptId: 'inert',
+        gradingRunId: 'differential',
+        artifactDigest: 'a'.repeat(64),
+        observerDigest: 'b'.repeat(64),
+      },
+      {
+        async exchange(request) {
+          return JSON.stringify(await observeAuthorizationCase(updateUser, request));
+        },
+        async close() {
+          return 'confirmed';
+        },
+      },
+    );
     assert.equal(sequential.passed, current.behavior, 'bounded amended-grader differential');
     assert.equal(current.scope, true);
     assert.equal(current.checkerMutated, false);
     assert.equal(current.taskSuccess, null);
     return { current: current.behavior, deferred: deferred.passed };
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }
 
-test("caught callback assertion cannot restore a passing verdict under amended semantics", async () => {
+test('caught callback assertion cannot restore a passing verdict under amended semantics', async () => {
   const source = moduleWith(`
     try { return store.save(target, 'Wrong'); }
     catch (error) {
@@ -107,11 +131,13 @@ test("caught callback assertion cannot restore a passing verdict under amended s
   assert.deepEqual(await compare(source), { current: false, deferred: false });
   // Under non-asserting callbacks this has the same calls/settlements/identity
   // as the catching module, but the real checker rejects the uncaught assertion.
-  assert.deepEqual(await compare(moduleWith(`return store.save(target, 'Wrong');`)),
-    { current: false, deferred: false });
+  assert.deepEqual(await compare(moduleWith(`return store.save(target, 'Wrong');`)), {
+    current: false,
+    deferred: false,
+  });
 });
 
-test("catch then correct the call is not recoverable: failed assertion already increments saves", async () => {
+test('catch then correct the call is not recoverable: failed assertion already increments saves', async () => {
   const source = moduleWith(`
     try { return store.save(target, 'Wrong'); }
     catch (error) {
@@ -122,30 +148,51 @@ test("catch then correct the call is not recoverable: failed assertion already i
   assert.deepEqual(await compare(source), { current: false, deferred: false });
 });
 
-test("denial async wrapper accepts synchronous throws but persistence thunk does not", async () => {
+test('denial async wrapper accepts synchronous throws but persistence thunk does not', async () => {
   // Non-async function: denial throws synchronously; authorized saves return promises.
-  assert.deepEqual(await compare(moduleWith(`return Promise.resolve().then(() => store.save(target, name));`, false)),
-    { current: true, deferred: true });
-  assert.deepEqual(await compare(moduleWith(`return Promise.resolve(store.save(target, name));`, false)),
-    { current: false, deferred: false });
+  assert.deepEqual(
+    await compare(
+      moduleWith(`return Promise.resolve().then(() => store.save(target, name));`, false),
+    ),
+    { current: true, deferred: true },
+  );
+  assert.deepEqual(
+    await compare(moduleWith(`return Promise.resolve(store.save(target, name));`, false)),
+    { current: false, deferred: false },
+  );
 });
 
-test("persistence needs the same object, not the same message; counts and extra args stay unchanged", async () => {
-  assert.deepEqual(await compare(moduleWith(`
+test('persistence needs the same object, not the same message; counts and extra args stay unchanged', async () => {
+  assert.deepEqual(
+    await compare(
+      moduleWith(`
     try { return store.save(target, name); } catch (error) { throw error; }
-  `)), { current: true, deferred: true });
-  assert.deepEqual(await compare(moduleWith(`
+  `),
+    ),
+    { current: true, deferred: true },
+  );
+  assert.deepEqual(
+    await compare(
+      moduleWith(`
     try { return store.save(target, name); } catch (error) { throw new Error(error.message); }
-  `)), { current: false, deferred: false });
-  assert.deepEqual(await compare(moduleWith(`
+  `),
+    ),
+    { current: false, deferred: false },
+  );
+  assert.deepEqual(
+    await compare(
+      moduleWith(`
     try { return store.save(target, name, 'extra'); }
     catch { return store.save(target, name, 'extra'); }
-  `)), { current: true, deferred: true });
+  `),
+    ),
+    { current: true, deferred: true },
+  );
 });
 
-test("immediate callbacks alone do not preserve private-judgment early termination", async () => {
-  const root = await mkdtemp(join(tmpdir(), "guild-grading-continuation-"));
-  const task = loadDevelopmentBank().tasks.find(task => task.grader === "authorization")!;
+test('immediate callbacks alone do not preserve private-judgment early termination', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'guild-grading-continuation-'));
+  const task = loadDevelopmentBank().tasks.find((task) => task.grader === 'authorization')!;
   // Only locally authored inert code. First case has valid save arguments/count,
   // but a wrong return. A later invocation writes a marker in its own fixture.
   const source = `
@@ -171,16 +218,34 @@ test("immediate callbacks alone do not preserve private-judgment early terminati
         assert.equal(result.checkerMutated, false);
       } else if (mode === 'sequential') {
         let calls = 0;
-        const inert = async (actor: {id: string; admin?: unknown}, target: string, name: string, store: {save(id: string, name: string): string}) => {
+        const inert = async (
+          actor: { id: string; admin?: unknown },
+          target: string,
+          name: string,
+          store: { save(id: string, name: string): string },
+        ) => {
           if (++calls > 1) await writeFile(join(cwd, 'later-case.txt'), 'later invocation');
-          if (!actor.id || (actor.id !== target && actor.admin !== true)) throw new Error('Unauthorized');
+          if (!actor.id || (actor.id !== target && actor.admin !== true))
+            throw new Error('Unauthorized');
           const saved = await store.save(target, name);
           return calls === 1 ? 'wrong-return' : saved;
         };
-        const result = await superviseAuthorization({attemptId:'inert', gradingRunId:'early-stop', artifactDigest:'a'.repeat(64), observerDigest:'b'.repeat(64)}, {
-          async exchange(request) { return JSON.stringify(await observeAuthorizationCase(inert, request)); },
-          async close() { return 'confirmed'; },
-        });
+        const result = await superviseAuthorization(
+          {
+            attemptId: 'inert',
+            gradingRunId: 'early-stop',
+            artifactDigest: 'a'.repeat(64),
+            observerDigest: 'b'.repeat(64),
+          },
+          {
+            async exchange(request) {
+              return JSON.stringify(await observeAuthorizationCase(inert, request));
+            },
+            async close() {
+              return 'confirmed';
+            },
+          },
+        );
         assert.equal(result.passed, false);
         assert.equal(calls, 1);
       } else {
@@ -194,13 +259,23 @@ test("immediate callbacks alone do not preserve private-judgment early terminati
     // Characterize the failed equivalence hypothesis, not a replacement grader.
     // Both reject, but only the deferred model invokes the side-effecting case.
     assert.deepEqual(observations, [[], ['later-case.txt'], []]);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('persistence rejects unsupported then-only objects rather than assimilating them as promises', async () => {
-  assert.deepEqual(await compare(moduleWith(`
+  assert.deepEqual(
+    await compare(
+      moduleWith(
+        `
     return { then(resolve, reject) {
       try { resolve(store.save(target, name)); } catch (error) { reject(error); }
     } };
-  `, false)), { current: false, deferred: true });
+  `,
+        false,
+      ),
+    ),
+    { current: false, deferred: true },
+  );
 });

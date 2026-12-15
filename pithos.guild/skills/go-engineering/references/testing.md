@@ -66,14 +66,14 @@ for compilation, downloads, benchmark/fuzz workers, and subprocesses as well as 
 a test binary's timeout is not a budget for the entire command. Do not run these as
 an automatic checklist.
 
-| Risk | Conditional example | Interpretation |
-| --- | --- | --- |
-| Focused regression | `go test ./path/to/package -run '^TestBehavior$' -count=1 -timeout=60s` | Executes the selected test scope without cached success; confirm it selected a test. |
-| Affected package suite | `go test ./path/to/package -timeout=2m` | May use cached results; note cache status when reporting. |
-| Shared-memory changes | `go test -race ./path/to/package -timeout=3m` | Requires a supported target/toolchain and cgo/compiler setup. |
-| Static diagnostics | `go vet ./path/to/package` | Bound execution externally; findings and silence both need interpretation. |
-| Parser/property exploration | `go test ./path/to/package -run '^$' -fuzz '^FuzzDecode$' -fuzztime=20s -timeout=60s` | Requires supported native fuzzing and a real target; cap workers/resources as needed. |
-| Measured hot path | `go test ./path/to/package -run '^$' -bench '^BenchmarkOperation$' -benchmem -benchtime=1s -count=3 -timeout=60s` | Compare representative inputs and equivalent environments, not a single favorable sample. |
+| Risk                        | Conditional example                                                                                               | Interpretation                                                                            |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Focused regression          | `go test ./path/to/package -run '^TestBehavior$' -count=1 -timeout=60s`                                           | Executes the selected test scope without cached success; confirm it selected a test.      |
+| Affected package suite      | `go test ./path/to/package -timeout=2m`                                                                           | May use cached results; note cache status when reporting.                                 |
+| Shared-memory changes       | `go test -race ./path/to/package -timeout=3m`                                                                     | Requires a supported target/toolchain and cgo/compiler setup.                             |
+| Static diagnostics          | `go vet ./path/to/package`                                                                                        | Bound execution externally; findings and silence both need interpretation.                |
+| Parser/property exploration | `go test ./path/to/package -run '^$' -fuzz '^FuzzDecode$' -fuzztime=20s -timeout=60s`                             | Requires supported native fuzzing and a real target; cap workers/resources as needed.     |
+| Measured hot path           | `go test ./path/to/package -run '^$' -bench '^BenchmarkOperation$' -benchmem -benchtime=1s -count=3 -timeout=60s` | Compare representative inputs and equivalent environments, not a single favorable sample. |
 
 These commands may compile, download dependencies/toolchains, write caches, and
 execute arbitrary repository tests. Inspect policy and fixtures before running.

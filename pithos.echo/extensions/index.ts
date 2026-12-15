@@ -6,4 +6,4 @@
 // trampoline) breaks under pi >= 0.77.0: the child jiti does not inherit those
 // aliases, so `src/echo.ts`'s runtime imports of `@earendil-works/pi-coding-agent`
 // and `@earendil-works/pi-tui` fail to resolve at load time.
-export { default } from "../src/echo";
+export { default } from '../src/echo';

@@ -1,1 +1,1 @@
-export { default } from "../src/translate.ts";
+export { default } from '../src/translate.ts';

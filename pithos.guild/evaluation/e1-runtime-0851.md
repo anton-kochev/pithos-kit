@@ -52,11 +52,11 @@ The existing synthetic native-adapter test now exercises both reviewed versions 
 
 Test-first command: `npm run eval:test` from `pithos.guild/`.
 
-| Change/check | Observed evidence |
-|---|---|
-| Add exact 0.85.1 support | RED: `Missing synthetic auth check: driver_error`; GREEN after adding only the reviewed version |
+| Change/check                                        | Observed evidence                                                                                                                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Add exact 0.85.1 support                            | RED: `Missing synthetic auth check: driver_error`; GREEN after adding only the reviewed version                                                                                      |
 | Pin rejection of unreviewed 0.85.2 alongside 0.84.0 | Initially GREEN; changing only the disposable test manifest version to allowed 0.85.1 made it RED: expected version rejection, got `Unable to read a scoped Codex access credential` |
-| Restore that fixture | GREEN; no runtime/credential control was disabled |
+| Restore that fixture                                | GREEN; no runtime/credential control was disabled                                                                                                                                    |
 
 The pre-credential rejection pin distinguishes runtime-policy failure from a later failure reading its deliberately nonexistent synthetic source. The controlled fixture mutation was restored.
 
@@ -70,19 +70,19 @@ Help exits before ordinary extension/agent startup. It does **not** certify Guil
 
 Final checks observed on Node.js 24.20.0:
 
-| Check | Result |
-|---|---|
-| Guild `npm test` | 135/135 passed |
-| Guild `npm run typecheck` | Passed |
-| `npm run eval:test` | 71/71 passed |
-| `npm run eval:typecheck` | Passed |
-| `npm run eval -- validate` | Six valid tasks; approved bank digest unchanged |
-| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution |
-| Repository root `npm test` | 2/2 passed |
-| Guild `npm pack --dry-run --json` | 39 files; evaluation/private artifacts excluded |
-| `git diff --check` | Passed |
-| Actual 0.85.1 SDK synthetic auth/model probe | Passed; zero HTTP requests; blocked refresh boundary verified |
-| Actual 0.85.1 Node CLI help | Passed; twelve parent flags present; registration not tested |
+| Check                                         | Result                                                        |
+| --------------------------------------------- | ------------------------------------------------------------- |
+| Guild `npm test`                              | 135/135 passed                                                |
+| Guild `npm run typecheck`                     | Passed                                                        |
+| `npm run eval:test`                           | 71/71 passed                                                  |
+| `npm run eval:typecheck`                      | Passed                                                        |
+| `npm run eval -- validate`                    | Six valid tasks; approved bank digest unchanged               |
+| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution                      |
+| Repository root `npm test`                    | 2/2 passed                                                    |
+| Guild `npm pack --dry-run --json`             | 39 files; evaluation/private artifacts excluded               |
+| `git diff --check`                            | Passed                                                        |
+| Actual 0.85.1 SDK synthetic auth/model probe  | Passed; zero HTTP requests; blocked refresh boundary verified |
+| Actual 0.85.1 Node CLI help                   | Passed; twelve parent flags present; registration not tested  |
 
 Runtime source changes in this increment are evaluation-only: the exact driver allowlist and an explanatory lease comment. No production Guild source/prompt/tool, dependency, lockfile, package version, or publish metadata changed. No files were staged or committed.
 

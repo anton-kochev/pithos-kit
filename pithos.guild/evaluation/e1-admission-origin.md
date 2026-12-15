@@ -35,12 +35,12 @@ Observed RED/GREEN cycles used `npm run eval:test`: missing origin API, missing 
 
 A disposable-copy run omitted four protections and produced four expected failures:
 
-| Copied mutation | RED diagnostic |
-| --- | --- |
-| Omit origin revocation | Missing expected exception for escaped origin |
-| Omit allowance check | Missing expected expiry exception (reported through the outer rejection assertion) |
-| Omit snapshot freeze | Frozen snapshot assertion failed |
-| Omit bank-digest comparison | Missing expected rejection for changed task prompt |
+| Copied mutation             | RED diagnostic                                                                     |
+| --------------------------- | ---------------------------------------------------------------------------------- |
+| Omit origin revocation      | Missing expected exception for escaped origin                                      |
+| Omit allowance check        | Missing expected expiry exception (reported through the outer rejection assertion) |
+| Omit snapshot freeze        | Frozen snapshot assertion failed                                                   |
+| Omit bank-digest comparison | Missing expected rejection for changed task prompt                                 |
 
 The sensitivity run reported 233 tests with four expected copied-control failures. All four copies were removed by an exit trap. Maintained controls and native gates were never weakened. Self-inspection is not independent review.
 

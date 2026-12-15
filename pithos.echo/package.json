@@ -38,9 +38,21 @@
     "summary": "Ask an isolated read-only side agent about the session and project.",
     "minimumPi": ">=1.0.0",
     "commands": [
-      { "name": "ask", "usage": "/ask [--model <provider/model>] [--] <question>", "summary": "Ask Echo a read-only side-channel question." },
-      { "name": "asked", "usage": "/asked [--help]", "summary": "Browse saved Echo answers." },
-      { "name": "ask-clear", "usage": "/ask-clear [--help]", "summary": "Hide a stale Echo answer widget." }
+      {
+        "name": "ask",
+        "usage": "/ask [--model <provider/model>] [--] <question>",
+        "summary": "Ask Echo a read-only side-channel question."
+      },
+      {
+        "name": "asked",
+        "usage": "/asked [--help]",
+        "summary": "Browse saved Echo answers."
+      },
+      {
+        "name": "ask-clear",
+        "usage": "/ask-clear [--help]",
+        "summary": "Hide a stale Echo answer widget."
+      }
     ],
     "tools": [],
     "prompts": [],

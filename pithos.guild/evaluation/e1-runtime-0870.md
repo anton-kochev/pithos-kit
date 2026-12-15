@@ -16,11 +16,11 @@ No installed bundle, SDK/provider code, procfs, host or Docker probe/import was 
 
 The frozen `CANDIDATE_NATIVE_POLICY_V2` already identifies Pi/pi-ai 0.85.1. It stays **unreviewed/unadmitted and unchanged**, as does immutable `NATIVE_POLICY_V1`. Silently editing either would reinterpret old campaign and receipt identities.
 
-| Policy | Runtime requirement version | Pi / pi-ai | Evidence schema |
-| --- | --- | --- | --- |
-| immutable native V1 | 1 | 0.85.1 | native-v1 |
-| historical candidate V2 | 1 | 0.85.1 | candidate-native-v2 |
-| current candidate V3 (contract reviewed; unadmitted) | 2 | 0.87.0 | candidate-native-v2 |
+| Policy                                               | Runtime requirement version | Pi / pi-ai | Evidence schema     |
+| ---------------------------------------------------- | --------------------------- | ---------- | ------------------- |
+| immutable native V1                                  | 1                           | 0.85.1     | native-v1           |
+| historical candidate V2                              | 1                           | 0.85.1     | candidate-native-v2 |
+| current candidate V3 (contract reviewed; unadmitted) | 2                           | 0.87.0     | candidate-native-v2 |
 
 `CANDIDATE_NATIVE_POLICY_V3` changes only policy revision and both package versions. Evidence envelope/audit version 2 is retained: its shape has not changed, and its policy digest identifies the exact runtime contract. Campaign spec stays version 2. Requirement version 2 has the same closed fields as version 1 but a distinct runtime tuple; the ordered 13-file selected roster is retained as an **unverified candidate expectation**, not claimed to exist or provide adequate coverage in 0.87.0. Unknown versions and mixed tuples fail closed.
 
@@ -32,14 +32,14 @@ New policy/runtime/requirement bytes imply new digests, as do changed implementa
 
 ## Static compatibility inventory and gaps
 
-| Repository contract inspected | Remaining 0.87.0 evidence gap |
-| --- | --- |
-| `native-input-contracts.ts`, `offline-runtime.ts`: exact entry, setup, dispatcher, model/session, resources, prompt, auth, nested pi-ai API/catalog paths | No selected 0.87.0 source bytes or hashes reviewed; no transitive runtime/loader/library/config closure established |
-| `native-preload.ts`, `native-session.ts`: AgentSession/ModelRuntime/buildSystemPrompt imports and session resource observations | Exports, lifecycle, context and tool semantics unverified |
-| `native-request.ts`, `native-evidence.ts`: strict candidate body vocabulary, callbacks, final HTTP/WebSocket representation and continuation | Actual SDK shape/normalization/callback/transport behavior unverified; unsupported fields still reject |
-| `response-observer.ts`, pricing/meter reconciliation | Returned model, required tier/cache fields, retries and provider metering remain unverified; requested model is not returned-model proof |
-| `codex-auth.ts`, `pi-driver.ts`, scoped identity and lease ownership | Historical five-minute refresh review is not 0.87.0 evidence; six-minute reserve unchanged but not newly certified; no credential/provider probe |
-| parent invocation and native configuration/requirement bindings | CLI flags, resource discovery, child inheritance and admitted launch not demonstrated on 0.87.0 |
+| Repository contract inspected                                                                                                                             | Remaining 0.87.0 evidence gap                                                                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `native-input-contracts.ts`, `offline-runtime.ts`: exact entry, setup, dispatcher, model/session, resources, prompt, auth, nested pi-ai API/catalog paths | No selected 0.87.0 source bytes or hashes reviewed; no transitive runtime/loader/library/config closure established                              |
+| `native-preload.ts`, `native-session.ts`: AgentSession/ModelRuntime/buildSystemPrompt imports and session resource observations                           | Exports, lifecycle, context and tool semantics unverified                                                                                        |
+| `native-request.ts`, `native-evidence.ts`: strict candidate body vocabulary, callbacks, final HTTP/WebSocket representation and continuation              | Actual SDK shape/normalization/callback/transport behavior unverified; unsupported fields still reject                                           |
+| `response-observer.ts`, pricing/meter reconciliation                                                                                                      | Returned model, required tier/cache fields, retries and provider metering remain unverified; requested model is not returned-model proof         |
+| `codex-auth.ts`, `pi-driver.ts`, scoped identity and lease ownership                                                                                      | Historical five-minute refresh review is not 0.87.0 evidence; six-minute reserve unchanged but not newly certified; no credential/provider probe |
+| parent invocation and native configuration/requirement bindings                                                                                           | CLI flags, resource discovery, child inheritance and admitted launch not demonstrated on 0.87.0                                                  |
 
 No compatibility range, transport relaxation, source import or widened auth permission was introduced to make tests pass. Scoped independent migration review is complete; broader policy acceptance and separately authorized source/integration evidence remain blockers. C1–C8 do not advance.
 

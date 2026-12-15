@@ -33,21 +33,21 @@ The ordinary child inherited neither preload nor observation fd. Its own missing
 
 Both arms selected `openai-codex/gpt-6-astra` and effective thinking `high`, temporary project trust, no saved session, and no loaded skills, prompt templates, or AGENTS context. The clean-directory runs used Pi's native parent prompt with no custom or appended system prompt.
 
-| Arm | Actual active tools | Guild registration |
-|---|---|---|
-| Main-only | `read,write,edit,bash,grep,find,ls` | Absent |
-| Guild-available | Same seven plus `guild_handover` | Production extension; canonical role/profile/task schema and source ownership verified |
+| Arm             | Actual active tools                 | Guild registration                                                                     |
+| --------------- | ----------------------------------- | -------------------------------------------------------------------------------------- |
+| Main-only       | `read,write,edit,bash,grep,find,ls` | Absent                                                                                 |
+| Guild-available | Same seven plus `guild_handover`    | Production extension; canonical role/profile/task schema and source ownership verified |
 
 The production extension registers `create_commit`, but the CLI `--tools` selection excludes it from the configured session tool registry as well as the active list. It is not merely an inactive tool that this session can enable by name. The Guild commands are registered; no command or commit workflow was invoked.
 
 Actual Jiti import-resolution events selected these installed entries, rather than Guild's local Pi 0.82.1 development peers:
 
-| Import | Resolved host entry | Installed package version |
-|---|---|---|
-| `@earendil-works/pi-ai` | Nested pi-ai `dist/compat.js` | 0.85.1 |
-| `@earendil-works/pi-coding-agent` | Selected Pi `dist/index.js` | 0.85.1 |
-| `@earendil-works/pi-tui` | Nested pi-tui `dist/index.js` | 0.85.1 |
-| `typebox` | Nested typebox `build/index.mjs` | 1.3.7 |
+| Import                            | Resolved host entry              | Installed package version |
+| --------------------------------- | -------------------------------- | ------------------------- |
+| `@earendil-works/pi-ai`           | Nested pi-ai `dist/compat.js`    | 0.85.1                    |
+| `@earendil-works/pi-coding-agent` | Selected Pi `dist/index.js`      | 0.85.1                    |
+| `@earendil-works/pi-tui`          | Nested pi-tui `dist/index.js`    | 0.85.1                    |
+| `typebox`                         | Nested typebox `build/index.mjs` | 1.3.7                     |
 
 This agrees with the inspected unbundled Node loader's explicit aliases. The probe retained the resolution events and entry-byte hashes; no observed module resolution selected Guild-local `node_modules`. These are **selected-entry observations, not a complete dependency-closure fingerprint**, and do not substitute for the still-required frozen runtime binding.
 
@@ -95,12 +95,12 @@ env -i PATH="$PATH" PI_OFFLINE=1 node .pi/evaluation/e1-native-startup-probe.mjs
 env -i PATH="$PATH" PI_OFFLINE=1 node .pi/evaluation/e1-native-startup-probe.mjs guild-available
 ```
 
-| Safe control | Native result |
-|---|---|
-| Omit the explicit Guild extension while expecting the Guild arm | Exit 1; registered-extension set assertion rejected; no child |
-| Add system-prompt canaries to the isolated input directories | Exit 1; native-prompt assertion rejected; no child |
-| Restore normal main-only launch | Exit 0; verified startup; no child |
-| Restore normal Guild launch | Exit 0; verified startup; two expected child authentication-preflight failures |
+| Safe control                                                    | Native result                                                                  |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Omit the explicit Guild extension while expecting the Guild arm | Exit 1; registered-extension set assertion rejected; no child                  |
+| Add system-prompt canaries to the isolated input directories    | Exit 1; native-prompt assertion rejected; no child                             |
+| Restore normal main-only launch                                 | Exit 0; verified startup; no child                                             |
+| Restore normal Guild launch                                     | Exit 0; verified startup; two expected child authentication-preflight failures |
 
 These are disposable compatibility/sensitivity probes, not maintained unit tests or paid campaign attempts. No production guard was weakened. There were fourteen startup-probe invocations in this increment: four exploratory failures, four expected negative-control failures, and six successful normal startup checks. Each of the three normal Guild checks launched two pre-authentication children; all evidence stays separate from the campaign's twelve-attempt allowance. No empirical evaluation result is inferred from those counts.
 
@@ -108,17 +108,17 @@ These are disposable compatibility/sensitivity probes, not maintained unit tests
 
 No production or evaluation runtime source was changed in this increment; only local probe artifacts and readiness documentation were added/updated. Final checks on Node.js 24.20.0:
 
-| Check | Result |
-|---|---|
-| Guild `npm test` | 135/135 passed |
-| Guild `npm run typecheck` | Passed |
-| `npm run eval:test` | 71/71 passed |
-| `npm run eval:typecheck` | Passed |
-| Repository root `npm test` | 2/2 passed |
+| Check                              | Result                                                                     |
+| ---------------------------------- | -------------------------------------------------------------------------- |
+| Guild `npm test`                   | 135/135 passed                                                             |
+| Guild `npm run typecheck`          | Passed                                                                     |
+| `npm run eval:test`                | 71/71 passed                                                               |
+| `npm run eval:typecheck`           | Passed                                                                     |
+| Repository root `npm test`         | 2/2 passed                                                                 |
 | Bank validation / offline schedule | Six tasks; approved digest unchanged; schedule generated without execution |
-| `npm pack --dry-run --json` | 39 files; evaluation/private assets excluded |
-| `git diff --check` | Passed |
-| Startup temporary directories | None remained |
+| `npm pack --dry-run --json`        | 39 files; evaluation/private assets excluded                               |
+| `git diff --check`                 | Passed                                                                     |
+| Startup temporary directories      | None remained                                                              |
 
 These suites are unchanged regression checks, not automated coverage of the disposable native probe. Native positive/negative evidence is recorded separately above. Nothing was staged or committed.
 

@@ -39,8 +39,14 @@
     "prompts": [],
     "skills": [],
     "themes": [
-      { "name": "auric-dark", "summary": "Near-black dark theme with antique gold and restrained semantic surfaces." },
-      { "name": "auric-light", "summary": "Solarized-inspired light theme with sand and gold surfaces." }
+      {
+        "name": "auric-dark",
+        "summary": "Near-black dark theme with antique gold and restrained semantic surfaces."
+      },
+      {
+        "name": "auric-light",
+        "summary": "Solarized-inspired light theme with sand and gold surfaces."
+      }
     ],
     "agents": [],
     "configuration": []

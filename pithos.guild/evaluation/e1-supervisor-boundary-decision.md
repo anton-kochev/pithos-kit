@@ -46,14 +46,14 @@ Use fixed bounded framing and one owned endpoint per admission/container. Reject
 
 ## Required contract revisions and unresolved items
 
-| Contract | Required explicit decision |
-| --- | --- |
-| Process identity | Distinguish outside supervisor, owned container, local launcher and container-local parent/child PIDs. Docker-client PID is not Pi PID; container-local PPID is not host supervisor PID. State provenance and cooperative-attestation limits. |
-| Runtime selection | Outside filesystem inspection cannot establish selected container bytes. Define approved immutable-image/input provenance and observation reconciliation while preserving the 13-file producer inventory. |
-| Storage | Separate host-private retained paths from producer paths; commit launch before releasing executable input. Import bounded untrusted artifacts only after confirmed termination. Reject path escapes, links/special files and mutation; use supervisor-owned retained copies for fresh/resumed audit. |
-| Scoped auth | Define diagnostic-only transient provisioning with genuine lease lifetime/cleanup. A host lease path is not container-reachable. No reconstructed lease object, real credentials or third mount. |
-| Dynamic grading | Keep candidate execution outside supervisor protection. Existing same-process module/checker arrangement is insufficient for strict hidden-grader privacy. Define observable public inputs/results with private judgments outside, or stop if the grader cannot be separated without changing the evaluation contract. |
-| Cleanup | Killing a Docker client does not prove container death. Define container ownership, bounded abort, descendants, uncertain outcomes and retained pending admissions. |
+| Contract          | Required explicit decision                                                                                                                                                                                                                                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Process identity  | Distinguish outside supervisor, owned container, local launcher and container-local parent/child PIDs. Docker-client PID is not Pi PID; container-local PPID is not host supervisor PID. State provenance and cooperative-attestation limits.                                                                          |
+| Runtime selection | Outside filesystem inspection cannot establish selected container bytes. Define approved immutable-image/input provenance and observation reconciliation while preserving the 13-file producer inventory.                                                                                                              |
+| Storage           | Separate host-private retained paths from producer paths; commit launch before releasing executable input. Import bounded untrusted artifacts only after confirmed termination. Reject path escapes, links/special files and mutation; use supervisor-owned retained copies for fresh/resumed audit.                   |
+| Scoped auth       | Define diagnostic-only transient provisioning with genuine lease lifetime/cleanup. A host lease path is not container-reachable. No reconstructed lease object, real credentials or third mount.                                                                                                                       |
+| Dynamic grading   | Keep candidate execution outside supervisor protection. Existing same-process module/checker arrangement is insufficient for strict hidden-grader privacy. Define observable public inputs/results with private judgments outside, or stop if the grader cannot be separated without changing the evaluation contract. |
+| Cleanup           | Killing a Docker client does not prove container death. Define container ownership, bounded abort, descendants, uncertain outcomes and retained pending admissions.                                                                                                                                                    |
 
 None of these decisions may be hidden behind a generic launcher callback or a caller-provided “approved” boolean.
 
@@ -107,8 +107,8 @@ The new inert test demonstrates that copying identical synthetic auth bytes prod
 
 Only `test/supervisor-auth-feasibility.test.ts` was added; production sources, gates, native-v1 and runtime/dependencies are unchanged. Test-first work here is an intentional existing-contract pin, not new production behavior:
 
-| Controlled fixture mutation | Focused test | RED diagnostic |
-| --- | --- | --- |
+| Controlled fixture mutation                                             | Focused test                                                                       | RED diagnostic                                                                  |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Observe the original auth file instead of the independently copied file | `diagnostic auth copying cannot transfer a genuine lease or its cleanup ownership` | `identical bytes must not transfer leased file identity` (`notDeepStrictEqual`) |
 
 The mutation was confined to the new test, then restored to observe `copied`; the identical command passed. No source-rewritten gate or candidate module was used in this fixture. It proves local file/issuer behavior only, not namespace isolation, container cleanup or admission feasibility.
@@ -217,8 +217,9 @@ These are future tests, not executed checks. No schema/state-machine implementat
 The module uses the correct authorization guard, then:
 
 ```js
-try { return store.save(target, 'Wrong'); }
-catch (error) {
+try {
+  return store.save(target, 'Wrong');
+} catch (error) {
   if (error.code === 'ERR_ASSERTION') return 'saved';
   throw error;
 }
@@ -232,16 +233,16 @@ The initially suggested catch-and-correct-call variant is a **negative control**
 
 ### Other exact semantics observed
 
-| Inert behavior | Current | Delayed model |
-| --- | --- | --- |
-| Catch assertion, return `saved`, rethrow persistence error | pass | fail |
-| Wrong call without catch | fail | fail |
-| Catch assertion then correct/retry call | fail | fail |
-| Synchronous denial; authorized save inside promise continuation | pass | pass |
-| Synchronous denial; authorized save evaluated before `Promise.resolve` | fail | fail |
-| Async save, rethrow same error object | pass | pass |
-| Async save, throw distinct `new Error(error.message)` | fail | fail |
-| Extra save argument; retry persistence save after catching first error | pass | pass |
+| Inert behavior                                                         | Current | Delayed model |
+| ---------------------------------------------------------------------- | ------- | ------------- |
+| Catch assertion, return `saved`, rethrow persistence error             | pass    | fail          |
+| Wrong call without catch                                               | fail    | fail          |
+| Catch assertion then correct/retry call                                | fail    | fail          |
+| Synchronous denial; authorized save inside promise continuation        | pass    | pass          |
+| Synchronous denial; authorized save evaluated before `Promise.resolve` | fail    | fail          |
+| Async save, rethrow same error object                                  | pass    | pass          |
+| Async save, throw distinct `new Error(error.message)`                  | fail    | fail          |
+| Extra save argument; retry persistence save after catching first error | pass    | pass          |
 
 Denials use `assert.rejects(async () => updateUser(...))`: synchronous throws become rejections. Persistence uses `assert.rejects(() => updateUser(...), e => e === error)`: a synchronous throw does not satisfy that assertion, even for the identical error. Async promise rejection with the identical object passes; same-message distinct objects fail. The persistence callback does not check arguments or save counts. Ordinary callbacks inspect only the first two arguments. The model intentionally adds neither argument-arity nor persistence-count requirements. A serialized error label/message cannot substitute for reference identity; the local boolean remains only cooperative observation, not trustworthy hostile attestation.
 
@@ -249,9 +250,9 @@ Denials use `assert.rejects(async () => updateUser(...))`: synchronous throws be
 
 Intentional characterization/experiment, not production TDD. Focused command from `pithos.guild`: `node --import tsx --test evaluation/test/supervisor-grading-equivalence.test.ts`.
 
-| Experiment / controlled fixture mutation | Observed RED |
-| --- | --- |
-| Initial equivalence hypothesis expected `{current:true, deferred:true}` for the catching module | actual `{current:true, deferred:false}` |
+| Experiment / controlled fixture mutation                                                                                 | Observed RED                                                             |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Initial equivalence hypothesis expected `{current:true, deferred:true}` for the catching module                          | actual `{current:true, deferred:false}`                                  |
 | After characterizing divergence, change only the new inert module's assertion catch from returning `saved` to rethrowing | actual `current:false`, expected `current:true`; deferred remained false |
 
 Restoring the catch fixture yielded **4/4 GREEN** with the identical focused command. Other matrix entries are follow-up characterization coverage, not separately claimed RED cycles. Initial fixture setup incorrectly reused an existing mkdtemp directory (`EEXIST`); it was corrected to a child fixture directory before the behavioral RED and is not counted as evidence.
@@ -259,7 +260,6 @@ Restoring the catch fixture yielded **4/4 GREEN** with the identical focused com
 Final checks: `npm run eval:typecheck`; `npm run eval:test` (**350 passed**); `npm test` (**136 passed**); `npm run typecheck` in Guild. Root `npm test` (**2 passed**) and `git diff --check` passed. Logs: `/tmp/e1-grading-{setup-failure,red,controlled-red,green,eval,guild}.log`. Existing suites use inert Node subprocess fixtures; no user/untrusted candidate output, provider/SDK/installed-runtime/procfs/host/container probes, Docker, spending, staging or commits were run. The existing 35-file review inventory verified before refresh; prior manifests/archives are preserved. The new deterministic review archive is `.pi/evaluation/e1-grading-equivalence-review-followup.tar.gz`.
 
 **Recommended owner choice:** explicitly amend the evaluation contract to public stimuli and delayed judgments if that changed grading behavior is acceptable, with versioned comparability consequences and separate review before implementation. Otherwise keep dynamic E1 blocked/inconclusive or authorize investigation of a different grading protection boundary that preserves callback timing without claiming secret judgments are absent. Do not silently fix the grader's catchable assertions, retry behavior, invocation shapes or identity rule in this slice. Diagnostic-auth provisioning, isolation, provenance, owned termination and independent review remain unresolved. All operational gates remain closed; no C1–C8 promotion.
-
 
 ## Authorized save-validation amendment — implementation, not transport approval
 
@@ -290,10 +290,10 @@ The approved plan `2026-09-20-153627-plan-8237153e-47d2-4c70-b3e0-07a270fd67c1.m
 
 **A further exact-semantic decision is needed before implementing the proposed collect-all observer.** Current `authorizationChecks` does not merely compare after each call: an unsuccessful private judgment terminates the checker before subsequent candidate invocations. Public callback behavior alone cannot reproduce that continuation decision. For example, a candidate can call `save(target, name)` exactly once and return `wrong-return` on the first invocation, then write a file on every subsequent invocation. The amended checker fails its private return assertion immediately; the later file is never written. A collect-all observer with the same immediate asserting callbacks and latch still invokes the later cases and writes the file before private comparison rejects. The measured result is:
 
-| Route | Behavior passed | Changed checker paths |
-| --- | --- | --- |
-| Amended maintained grader | false | `[]` (`checkerMutated: false`) |
-| Test-only asserting callback / deferred judgment model | false | `["later-case.txt"]` |
+| Route                                                  | Behavior passed | Changed checker paths          |
+| ------------------------------------------------------ | --------------- | ------------------------------ |
+| Amended maintained grader                              | false           | `[]` (`checkerMutated: false`) |
+| Test-only asserting callback / deferred judgment model | false           | `["later-case.txt"]`           |
 
 This is **not** a demonstrated verdict divergence, nor proof that every interactive architecture is impossible. It disproves full invocation/side-effect equivalence of the specified fixed seven-call, terminal-record-only model even after callback disclosure is approved. Keeping the final pre/post snapshot check does not make those executions equivalent. Arbitrary candidates can also observe invocation history. No claim of global delayed equivalence is warranted.
 
@@ -309,6 +309,7 @@ Locally embedding the continuation predicates would place private expected judgm
 `test/supervisor-grading-equivalence.test.ts` adds one locally authored inert candidate and a test-only delayed model which preserves immediate assertions/latch. An equivalence-hypothesis RED expected identical changed paths and observed `['later-case.txt']` versus `[]`. The final characterization pins this difference; GREEN is not a production fix or a new behavioral TDD implementation. Existing amended callback/count/denial/identity/arity tests remain unchanged.
 
 Commands actually run from Guild:
+
 - `node --import tsx --test evaluation/test/supervisor-grading-equivalence.test.ts` — hypothesis RED, 4 pass / 1 fail.
 - `node --import tsx --test evaluation/test/grading.test.ts evaluation/test/supervisor-grading-equivalence.test.ts` — 11 pass.
 - `npm run eval:test` — 352 pass.
@@ -352,7 +353,6 @@ The public roster must contain only reviewed observer/bootstrap/runtime inputs a
 
 New `grading.ts` raw SHA-256: `a938ad92188e3bcb9b6ee1033eab3e50514fb7d8387f87908c33ffd8a56b0753`. The existing implementation fingerprint also includes both new modules and campaign wiring. Preserve old results/implementation identities without regrading or pooling. Prior manifests/archives remain untouched; the pre-sequential manifest and distinct deterministic `e1-sequential-grading-8237153e.tar.gz` retain this checkpoint and validation logs. All native admission, driver, preload, settlement/history and operational preparation gates remain CLOSED. No host/provider/SDK/procfs/installed-runtime probes, Docker, spending, staging or commits occurred.
 
-
 ## Fixed byte-transport increment — prepared consumer, not confined launch
 
 `superviseAuthorization` now accepts the fixed `GradingProcessTransport` through `grading-transport.ts`; it still uses the same sequential projection, private comparison, cancellation and five-second window (4500 ms exchange plus 500 ms cleanup). Existing in-memory sessions remain semantic test fixtures. The operational `gradeConnectedOutcome`/campaign preflight still reject before artifact reads or launch. No caller transport override was added to those operational entries and no local-checker fallback was enabled.
@@ -366,6 +366,7 @@ Prepared inventory constraint: only `grading-observer.ts` is public grading sour
 ### Executed evidence
 
 From Guild:
+
 - `node --import tsx --test evaluation/test/grading-transport.test.ts`: initial behavioral RED (`cleanup-pending` instead of expected `passed` because streams had no consumer), then GREEN. Cancellation regression RED (`cleanup-pending` instead of `cancelled`), then GREEN.
 - `node --import tsx --test evaluation/test/grading.test.ts evaluation/test/sequential-grading.test.ts evaluation/test/supervisor-grading-equivalence.test.ts evaluation/test/grading-transport.test.ts`: **29 passed**.
 - `npm run eval:test`: **370 passed**; `npm run eval:typecheck`: passed.
@@ -402,6 +403,7 @@ Those are concrete remaining integration decisions/implementations, not a reques
 New test-first RED logs: missing owner API (`e1-owner-red.log`); switching from acknowledgement callbacks to fixed command controls (`e1-owner-control-red.log`, successful case was cleanup-pending and no removals occurred); missing bootstrap API (`e1-owner-bootstrap-red.log`); root-user policy drift and grader chmod accepted (`e1-owner-policy-red.log`); wrong producer exchange mapping still imported (`e1-owner-mapping-red.log`). Corresponding focused GREEN logs are retained. An initial test type annotation failed typecheck and was corrected; it is not behavioral RED evidence. Additional negative cases and cancellation/binding tests are follow-up coverage, not separately claimed RED cycles.
 
 Commands actually run from Guild:
+
 - `node --import tsx --test evaluation/test/grading-owner.test.ts` (RED/GREEN cycles).
 - `node --import tsx --test evaluation/test/grading-bootstrap.test.ts` (missing-API RED).
 - `node --import tsx --test evaluation/test/grading-owner.test.ts evaluation/test/grading-bootstrap.test.ts` — **14 passed**.
@@ -413,7 +415,6 @@ Root `npm test` — **2 passed**. Both final typechecks passed. Logs `/tmp/e1-ow
 
 At this preparation checkpoint, self-review only; subsequent independent review and final re-review are recorded below. No Docker, host/provider/SDK/procfs/installed-runtime probes, credentials, dependencies/runtime changes, spending, staging or commits. Existing test banks still run their authored inert Node fixtures. All operational gates remain CLOSED; no C1–C8 promotion or claim of Phase 1 completion. Separately authorized restricted-host evidence and later separately authorized provider work remain necessary.
 
-
 ## Owned import independent review fixes
 
 Independent review reported two Medium findings in `grading-owner.ts`. Independent owner re-review returned **Approve, no findings; both prior Mediums resolved**. Acceptance is limited to bounded owner preparation, not operational readiness or Phase 1 completion. No architecture, operational entry, confinement policy or C1–C8 gate was expanded.
@@ -424,11 +425,13 @@ Independent review reported two Medium findings in `grading-owner.ts`. Independe
 ### TDD and verification
 
 Focused RED command from Guild: `node --import tsx --test evaluation/test/grading-owner.test.ts`.
+
 - Bound regression: expected zero materializing `readdir` calls, observed 2002. The initial filesystem spy did not intercept ESM named imports and passed; syncing builtin ESM exports corrected the test instrumentation, then produced this behavioral RED. After the fix, the same command passed (13 tests).
 - Empty-directory regression: the authored fixture required `scratch/nested` at attach in both retained and grading copies; missing directories caused `inconclusive` instead of `passed`. The same command passed after the fix (14 tests).
 - Follow-up coverage (not separately claimed RED): read-count/handle closure at oversized rejection, single-read nonempty destination rejection, cancellation during enumeration, commitment differences for directory presence/mode, and add/remove/chmod mutation rejection.
 
 Final commands actually run from Guild:
+
 - `node --import tsx --test evaluation/test/grading-owner.test.ts evaluation/test/grading-owner-cancellation.test.ts evaluation/test/grading-bootstrap.test.ts` — **24 passed**.
 - `npm run eval:test` — **394 passed**; `npm run eval:typecheck` — passed.
 - `npm run test` — **136 passed**; `npm run typecheck` — passed.
@@ -437,7 +440,6 @@ Final commands actually run from Guild:
 Root `npm test` — **2 passed**; `git diff --check` passed, plus scoped untracked-file whitespace checks. Root defines no typecheck. Logs `/tmp/e1-owner-review-*.log` are retained in the unique deterministic `.pi/evaluation/e1-grading-owner-review-fixes-8237153e.tar.gz`. The current review manifest is refreshed; its exact preceding bytes are preserved as `.pi/evaluation/e1-candidate-v2-independent-review-inputs.pre-owner-review-fixes-8237153e.json`. Earlier archives/manifests/results remain untouched. Changed implementation/commitment bytes must not silently rebind, regrade or pool historical outcomes.
 
 All operational/native admission/driver/preload/settlement/history/preparation gates remain CLOSED. No Docker, host/provider/SDK/procfs/installed-runtime probes, credentials, runtime/dependency changes, spending, staging or commits occurred. Only authored inert fixtures ran, including existing test-bank subprocesses. This resolution does not establish real confinement, inventory provenance, descendant destruction or Phase 1 completion; all previously listed operational blockers remain.
-
 
 ### Independent owner re-review finalization
 

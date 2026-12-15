@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
-import { validateBank } from "./manifest.ts";
+import { readFileSync } from 'node:fs';
+import { validateBank } from './manifest.ts';
 
 export function loadDevelopmentBank() {
-  return validateBank(JSON.parse(readFileSync(new URL("../tasks/development.json", import.meta.url), "utf8")));
+  return validateBank(
+    JSON.parse(readFileSync(new URL('../tasks/development.json', import.meta.url), 'utf8')),
+  );
 }
 
 // Grader calibration only: never materialized inside agent-visible fixtures.

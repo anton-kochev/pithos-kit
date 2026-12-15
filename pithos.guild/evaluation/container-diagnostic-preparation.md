@@ -155,12 +155,12 @@ clock/timer seams (no permissions assumption under root/current UID).
 
 Behavioral RED evidence:
 
-| Regression | Expected observed failure before fix |
-| --- | --- |
-| Abort during lease/source cleanup | Missing expected rejection (2 cases) |
-| Elapsed deadline during provisioning/lease/source cleanup | Missing expected rejection (3 cases) |
-| Lease removal rejects | Source/receiver cleanup not attempted |
-| Pending filesystem await | Returned run did not settle at deadline + 500ms |
+| Regression                                                | Expected observed failure before fix            |
+| --------------------------------------------------------- | ----------------------------------------------- |
+| Abort during lease/source cleanup                         | Missing expected rejection (2 cases)            |
+| Elapsed deadline during provisioning/lease/source cleanup | Missing expected rejection (3 cases)            |
+| Lease removal rejects                                     | Source/receiver cleanup not attempted           |
+| Pending filesystem await                                  | Returned run did not settle at deadline + 500ms |
 
 Commands run from `pithos.guild` (each name-pattern command first RED, then the
 same cases GREEN in the focused suite):

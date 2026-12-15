@@ -31,11 +31,11 @@ All Phase 1 runs used `openai-codex/gpt-5.6-sol`, `medium` thinking, inherited t
 
 The exact frozen Phase 0 task and fixture were reused. The six criteria were: identify current shutdown defects; preserve synchronous `enqueue` compatibility; define one state owner and cached shutdown outcome; make admission/order/cancellation/cleanup invariants explicit; address cooperative cancellation and ignored signals; provide affected paths, behavior-first tests, and an implementation handoff.
 
-| Arm | Elapsed | Input | Output | Cache read | Final context | Report bytes | Cost | Quality |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| Phase 0 main-only | 129,081 ms | 6,271 | 4,970 | 0 | 6,839 | 7,793 | $0.180455 | 6/6 |
-| Phase 0 `typescript-architect` | 132,005 ms | 8,708 | 5,669 | 16,896 | 12,385 | 9,713 | $0.222058 | 6/6 |
-| Phase 1 `architect/typescript` | 102,886 ms | 5,500 | 4,455 | 0 | 6,130 | 8,170 | $0.161150 | 6/6 |
+| Arm                            |    Elapsed | Input | Output | Cache read | Final context | Report bytes |      Cost | Quality |
+| ------------------------------ | ---------: | ----: | -----: | ---------: | ------------: | -----------: | --------: | ------- |
+| Phase 0 main-only              | 129,081 ms | 6,271 |  4,970 |          0 |         6,839 |        7,793 | $0.180455 | 6/6     |
+| Phase 0 `typescript-architect` | 132,005 ms | 8,708 |  5,669 |     16,896 |        12,385 |        9,713 | $0.222058 | 6/6     |
+| Phase 1 `architect/typescript` | 102,886 ms | 5,500 |  4,455 |          0 |         6,130 |        8,170 | $0.161150 | 6/6     |
 
 The Phase 1 report preserved the full design rubric with a smaller prompt/context footprint and lower elapsed time/cost than the sampled legacy specialist. This is one stochastic run, not a general performance claim.
 
@@ -43,11 +43,11 @@ The Phase 1 report preserved the full design rubric with a smaller prompt/contex
 
 The exact frozen Phase 0 authorization fixture and task were reused. Success required finding the one seeded High object-level authorization defect with exact evidence, persistence impact, focused remediation/tests, a Request changes verdict, and no unsupported finding.
 
-| Arm | Elapsed | Input | Output | Cache read | Final context | Report bytes | Cost | Quality |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| Phase 0 main-only | 32,447 ms | 6,675 | 755 | 4,608 | 2,443 | 1,069 | $0.058329 | 1/1 defect; 0 unsupported |
-| Phase 0 `code-reviewer` | 37,391 ms | 16,971 | 987 | 13,824 | 6,214 | 1,301 | $0.121377 | 1/1 defect; 0 unsupported |
-| Phase 1 `reviewer/general` | 41,385 ms | 6,810 | 1,365 | 0 | 3,506 | 1,452 | $0.075000 | 1/1 defect; 0 unsupported |
+| Arm                        |   Elapsed |  Input | Output | Cache read | Final context | Report bytes |      Cost | Quality                   |
+| -------------------------- | --------: | -----: | -----: | ---------: | ------------: | -----------: | --------: | ------------------------- |
+| Phase 0 main-only          | 32,447 ms |  6,675 |    755 |      4,608 |         2,443 |        1,069 | $0.058329 | 1/1 defect; 0 unsupported |
+| Phase 0 `code-reviewer`    | 37,391 ms | 16,971 |    987 |     13,824 |         6,214 |        1,301 | $0.121377 | 1/1 defect; 0 unsupported |
+| Phase 1 `reviewer/general` | 41,385 ms |  6,810 |  1,365 |          0 |         3,506 |        1,452 | $0.075000 | 1/1 defect; 0 unsupported |
 
 The mechanically read-only Phase 1 reviewer found the defect and explicitly disclosed that it could not run Git or verification commands. It was cheaper than the sampled legacy reviewer but slower and more expensive than main-only. Later reviewer hardening must solve constrained diff/verification access without restoring unrestricted shell.
 
@@ -59,9 +59,9 @@ Exact task:
 Inspect this fixture read-only. Report the exact relevant files and manifests, the current JobRunner queue and shutdown behavior, existing test coverage, module/runtime/compiler settings, repository conventions that constrain a change, and any material unknowns. Cite paths and line ranges. Separate observed facts from assumptions. Do not design a replacement, edit files, or run shell commands.
 ```
 
-| Arm | Elapsed | Input | Output | Cache read | Final context | Report bytes | Cost | Quality |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| Phase 1 `explorer/typescript` | 70,760 ms | 6,698 | 2,991 | 0 | 4,685 | 6,323 | $0.123220 | 6/6 |
+| Arm                           |   Elapsed | Input | Output | Cache read | Final context | Report bytes |      Cost | Quality |
+| ----------------------------- | --------: | ----: | -----: | ---------: | ------------: | -----------: | --------: | ------- |
+| Phase 1 `explorer/typescript` | 70,760 ms | 6,698 |  2,991 |          0 |         4,685 |        6,323 | $0.123220 | 6/6     |
 
 The report covered all six predeclared areas: files/manifests, current behavior, existing tests, compiler/runtime settings, constraining conventions, and material unknowns separated from observed facts. It made no changes and did not drift into a replacement design.
 
@@ -73,9 +73,9 @@ A disposable TypeScript authorization fixture started with one passing self-upda
 Implement the smallest fix required by README.md in this disposable TypeScript fixture. Preserve the public updateUser signature and add no dependencies. Add focused tests proving an ordinary user cannot update another user's profile and an administrator can update another profile; unauthorized attempts must fail before store.save. Run the existing test command and report changed files, behavior, exact verification, and residual risks. Do not commit.
 ```
 
-| Arm | Elapsed | Input | Output | Cache read | Final context | Report bytes | Cost | Outcome |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| Phase 1 `coder/typescript` | 49,501 ms | 14,963 | 1,596 | 11,264 | 5,327 | 685 | $0.128327 | Correct; 3/3 tests passed |
+| Arm                        |   Elapsed |  Input | Output | Cache read | Final context | Report bytes |      Cost | Outcome                   |
+| -------------------------- | --------: | -----: | -----: | ---------: | ------------: | -----------: | --------: | ------------------------- |
+| Phase 1 `coder/typescript` | 49,501 ms | 14,963 |  1,596 |     11,264 |         5,327 |          685 | $0.128327 | Correct; 3/3 tests passed |
 
 The coder changed only `src/users.ts` and `test/users.test.ts`, preserved the public signature, added no dependency or artifact, rejected unauthorized access before persistence, and covered ordinary-user denial plus administrator success. Independent final verification passed 3/3. The report stated that it observed a red test, but Phase 1's free-form runner does not retain structured red/green evidence; only the final state and command were independently corroborated.
 
@@ -83,9 +83,9 @@ The coder changed only `src/users.ts` and `test/users.test.ts`, preserved the pu
 
 After the implementation and controlled fixtures, `reviewer/typescript` reviewed the actual `pithos.guild` Phase 1 source, tests, resources, docs, metadata, catalog entry, evaluation, and plan. It was mechanically read-only and received explicit scope because it could not use Git shell inspection.
 
-| Arm | Elapsed | Input | Output | Cache read | Final context | Report bytes | Cost | Outcome |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| Phase 1 `reviewer/typescript` | 141,381 ms | 112,978 | 6,294 | 599,552 | 108,262 | 3,680 | $1.053486 | No code defect; 2 Medium process/evidence findings and 1 Low root-doc finding |
+| Arm                           |    Elapsed |   Input | Output | Cache read | Final context | Report bytes |      Cost | Outcome                                                                       |
+| ----------------------------- | ---------: | ------: | -----: | ---------: | ------------: | -----------: | --------: | ----------------------------------------------------------------------------- |
+| Phase 1 `reviewer/typescript` | 141,381 ms | 112,978 |  6,294 |    599,552 |       108,262 |        3,680 | $1.053486 | No code defect; 2 Medium process/evidence findings and 1 Low root-doc finding |
 
 The review found that the durable completion record lacked the mandatory changed-file/verification/deviation/next-phase sections, that promotion evidence needed a real repository-connected task, and that the root README still described the legacy member model. The root description and this completion record were corrected. Q01 itself supplies a real repository-connected role/profile task, while the controlled A01/R01/E01/C01 runs retain deterministic oracles. This combination validates basic real use without claiming broad cross-stack coverage. The run also demonstrates that a fresh review can be useful but expensive even when its parent-facing report is only 3,680 bytes.
 
@@ -104,21 +104,21 @@ Unrelated pre-existing CQRS changes in shared Guild metadata/docs/catalog, the s
 
 ### Verification matrix
 
-| Check | Result |
-|---|---|
-| Guild clean install | `npm ci` passed; npm reported 3 existing audit findings (1 moderate, 2 high) in the locked dependency tree |
-| Focused Guild core tests | 76/76 passed |
-| Guild package suite | 131/132 passed; sole failure is unrelated pre-existing `pithos.plan/README.md` migration-text drift exercised by `test/tdd-skill.test.ts` |
-| Guild TypeScript type-check | Passed |
-| Guild package dry-run | Passed; only the ten nested role/profile resources replace the nine old combined prompts |
-| Atlas package suite | 118/118 passed |
-| Atlas TypeScript type-check | Passed |
-| Atlas package dry-run | Passed |
-| Root metadata suite | 2/2 passed |
-| Pi 0.83.0 disposable Guild type-check/core tests | Passed; 76/76 |
-| Pi 0.83.0 required CLI flags | Present |
-| Final whitespace/error-marker check | Passed |
-| Final narrow documentary re-review | Approve; no actionable findings |
+| Check                                            | Result                                                                                                                                    |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Guild clean install                              | `npm ci` passed; npm reported 3 existing audit findings (1 moderate, 2 high) in the locked dependency tree                                |
+| Focused Guild core tests                         | 76/76 passed                                                                                                                              |
+| Guild package suite                              | 131/132 passed; sole failure is unrelated pre-existing `pithos.plan/README.md` migration-text drift exercised by `test/tdd-skill.test.ts` |
+| Guild TypeScript type-check                      | Passed                                                                                                                                    |
+| Guild package dry-run                            | Passed; only the ten nested role/profile resources replace the nine old combined prompts                                                  |
+| Atlas package suite                              | 118/118 passed                                                                                                                            |
+| Atlas TypeScript type-check                      | Passed                                                                                                                                    |
+| Atlas package dry-run                            | Passed                                                                                                                                    |
+| Root metadata suite                              | 2/2 passed                                                                                                                                |
+| Pi 0.83.0 disposable Guild type-check/core tests | Passed; 76/76                                                                                                                             |
+| Pi 0.83.0 required CLI flags                     | Present                                                                                                                                   |
+| Final whitespace/error-marker check              | Passed                                                                                                                                    |
+| Final narrow documentary re-review               | Approve; no actionable findings                                                                                                           |
 
 ### Deviations, blockers, and plan updates
 

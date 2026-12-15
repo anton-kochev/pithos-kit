@@ -8,6 +8,7 @@ or independent-lifecycle requirement. More goroutines are not automatically fast
 ## Give every goroutine an owner
 
 Before starting work, answer:
+
 - Who creates it, and what limits the number of active instances?
 - Which data and resources does it own or borrow?
 - What stops it on success, error, cancellation, and parent shutdown?

@@ -36,7 +36,11 @@
     "summary": "Extract questions from the latest assistant response and answer them interactively.",
     "minimumPi": ">=1.0.0",
     "commands": [
-      { "name": "answer", "usage": "/answer [--help]", "summary": "Open the interactive answer form." }
+      {
+        "name": "answer",
+        "usage": "/answer [--help]",
+        "summary": "Open the interactive answer form."
+      }
     ],
     "tools": [],
     "prompts": [],

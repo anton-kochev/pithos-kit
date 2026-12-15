@@ -18,16 +18,16 @@ description: >-
 
 # Test-Driven Development
 
-TDD is not a testing technique; it is a *design* technique that happens to leave
+TDD is not a testing technique; it is a _design_ technique that happens to leave
 tests behind. The point, as Kent Beck framed it when he formalized the practice
-in *Test-Driven Development: By Example*, is "clean code that works" — and a way
+in _Test-Driven Development: By Example_, is "clean code that works" — and a way
 of managing fear while you get there. You write a test that says what the code
-should do *before* the code exists, watch it fail, make it pass with the least
+should do _before_ the code exists, watch it fail, make it pass with the least
 code possible, then clean up while the test holds the behavior steady. The tests
 are scaffolding for design and a safety net for change; good design is their
 by-product, not their goal.
 
-The discipline is deliberately tech- and language-agnostic. The *loop* is always
+The discipline is deliberately tech- and language-agnostic. The _loop_ is always
 the same. Only the tooling layer changes — the runner, the assertion library, the
 naming convention. Everything in this skill applies whether you're in pytest,
 JUnit, Jest, RSpec, `go test`, ExUnit, or a hand-rolled harness.
@@ -80,8 +80,8 @@ truthfully.
 
 **Rule 1 — Never write production code except to make a failing test pass.** A
 test must exist and must be failing (red) before you write the code that
-satisfies it. This is what makes the design *driven* by tests rather than merely
-*covered* by them. Writing the code first and adding a test afterward is a valid
+satisfies it. This is what makes the design _driven_ by tests rather than merely
+_covered_ by them. Writing the code first and adding a test afterward is a valid
 practice, but it is not TDD and it forfeits TDD's main benefit: the test gets to
 shape the interface before the implementation locks it in.
 
@@ -94,7 +94,7 @@ repair that problem and rerun until the failure demonstrates the missing behavio
 For a test driving new behavior, passing the moment you write it is also telling
 you nothing. An intentional existing-state pin is the exception: it may pass on
 arrival, but a safe controlled red must then prove that it detects drift. Seeing
-an *expected* failure proves the test can detect the absence or violation of the
+an _expected_ failure proves the test can detect the absence or violation of the
 behavior and is not a decoration that can never fail.
 
 ## Posture: small steps, fast feedback
@@ -115,7 +115,7 @@ scary, take a smaller one.
 Start by writing down, in plain language, the behaviors you want to cover: the
 happy path, the edge cases, the error cases, the boundaries. This is Kent Beck's
 first step in "Canon TDD," and it is the analogue of planning: it lets you think
-about *what* the code should do separately from *how* to make any single case
+about _what_ the code should do separately from _how_ to make any single case
 pass. Keep the list visible (a scratch file, a comment block, a TODO). You will
 add to it as you discover new cases mid-implementation, and cross items off as
 you go. You are done when the list is empty.
@@ -126,7 +126,7 @@ Do **not** turn the whole list into tests at once. Pick one.
 
 Turn exactly **one** item from the list into a concrete, runnable test. Write it
 as if the production code you wish existed already exists — call the function,
-construct the object, invoke the endpoint the way you'd *want* to. This is the
+construct the object, invoke the endpoint the way you'd _want_ to. This is the
 moment the test acts as the first consumer of your design, so let it push you
 toward an interface that's pleasant to use.
 
@@ -139,13 +139,14 @@ red; fix the test infrastructure without implementing the behavior, then run the
 test again and observe the expected failure.
 
 A good test at this phase:
+
 - exercises **one** behavior, with a name that states that behavior
 - asserts on the **observable result**, not on how the result is computed
 - uses the **minimum** setup and data needed to show the behavior — no more
 
 ### Phase 2 — Green: make it pass with the least code possible
 
-Write the simplest thing that turns the bar green. Correctness is the *only*
+Write the simplest thing that turns the bar green. Correctness is the _only_
 criterion here; elegance is explicitly not. You are allowed to commit sins —
 hardcode a value, ignore cases not yet tested — because the next tests and the
 refactor step will clean up after you. Getting to green fast keeps you in rhythm
@@ -159,7 +160,7 @@ When you're not sure what to type, escalate through these three gears (Beck's
 2. **Fake It** — return a hardcoded constant that satisfies the test, then
    generalize on later cycles by replacing constants with variables. Useful when
    the real implementation isn't yet clear.
-3. **Triangulate** — when you can't see the general rule, add a *second* test with
+3. **Triangulate** — when you can't see the general rule, add a _second_ test with
    different data. Two concrete examples force you to generalize: the
    implementation that satisfies both is usually the real one.
 
@@ -170,12 +171,13 @@ confidence returns.
 ### Phase 3 — Refactor: improve structure, change no behavior
 
 With every test green, now improve the code — remove the duplication you just
-created (especially duplication *between the test and the code*, which is where
+created (especially duplication _between the test and the code_, which is where
 design pressure lives), clarify names, extract methods, introduce the abstraction
 the cases are pointing at. The tests are your net: they let you reshape fearlessly
 because they'll tell you the instant behavior shifts.
 
 Two non-negotiables for this phase:
+
 - **Refactoring means changing structure without changing behavior.** If you're
   adding or altering behavior, you're not refactoring — go back to Phase 1 and
   write a test for it first.
@@ -209,7 +211,7 @@ GREEN:  return "Fizz" if n % 3 == 0 else str(n) # Triangulate forced a real rule
 REFACTOR: (nothing to clean yet) → next list item: Buzz, then FizzBuzz...
 ```
 
-Notice the tests asserted on *return values* (behavior), never on how the
+Notice the tests asserted on _return values_ (behavior), never on how the
 branching was structured (implementation). That's what lets the refactor step
 move freely.
 
@@ -218,7 +220,7 @@ move freely.
 ## Three Laws version (for tight discipline)
 
 Robert C. Martin compresses the loop into three rules that, followed literally,
-*force* the rhythm:
+_force_ the rhythm:
 
 1. Write production code only to make a failing test pass.
 2. Write no more of a test than is sufficient to fail (compile failures count).
@@ -233,8 +235,8 @@ forever.
 
 ## Test behavior, not implementation
 
-This is the rule that separates tests that *enable* change from tests that
-*obstruct* it. Implementation details change constantly; observable behavior is
+This is the rule that separates tests that _enable_ change from tests that
+_obstruct_ it. Implementation details change constantly; observable behavior is
 stable. Ask "what should this do?" — not "how does it do it?"
 
 - Assert on outputs, returned values, raised errors, and visible state changes —
@@ -246,7 +248,7 @@ stable. Ask "what should this do?" — not "how does it do it?"
 - **Mock at the boundaries, not inside them.** Replace genuinely external
   dependencies — network APIs, databases, the clock, the filesystem, third-party
   services — with test doubles so tests stay fast and deterministic. But exercise
-  your *own* internal logic for real; mocking your own collaborators couples the
+  your _own_ internal logic for real; mocking your own collaborators couples the
   test to the structure and turns it into a change-detector instead of a
   behavior-check. (There's a long-running classicist-vs-mockist debate here; the
   pragmatic default that works across most codebases is "fake the edges, run the
@@ -280,8 +282,8 @@ read the state; only the controlled red proves it can reject drift.
 
 Report pin evidence as a compact table, not an assurance:
 
-| Controlled mutation | Test that went red | Failure message |
-| --- | --- | --- |
+| Controlled mutation               | Test that went red          | Failure message                          |
+| --------------------------------- | --------------------------- | ---------------------------------------- |
 | the smallest representative drift | the focused command or case | the diagnostic that identified the drift |
 
 Perform mutation testing only when it is safe. Prefer a regeneratable artifact,
@@ -311,8 +313,8 @@ TDD is a strong default for non-trivial logic, but it is a tool, not a religion.
 Apply judgment:
 
 - **Spikes and exploration.** When you genuinely don't yet know the shape of the
-  API or whether an approach is viable, it's fine to spike first to learn, *throw
-  the spike away*, and then TDD the real thing with what you learned. Writing
+  API or whether an approach is viable, it's fine to spike first to learn, _throw
+  the spike away_, and then TDD the real thing with what you learned. Writing
   tests against an interface you're still discovering is wasted motion.
 - **Throwaway and prototype code** that won't be maintained doesn't need the
   ceremony.
@@ -326,8 +328,8 @@ Apply judgment:
   or generator and verify regeneration rather than hand-testing generated text.
   Do not invent runtime production code solely to manufacture a red phase.
 - **Legacy code with no tests.** Don't start with greenfield TDD — start with
-  *characterization (pinning) tests* that capture current behavior as-is, giving
-  you a net, *then* refactor and drive new behavior test-first.
+  _characterization (pinning) tests_ that capture current behavior as-is, giving
+  you a net, _then_ refactor and drive new behavior test-first.
 - **Coverage is a diagnostic, not a target.** Chase meaningful coverage of the
   parts that matter and change often; don't write hollow tests to hit a 100%
   number. High coverage with behavior-coupled tests is worse than honest gaps.
@@ -357,7 +359,7 @@ or environmental failures when the evidence supports that distinction.
 
 - **Skipping the refactor.** The most common failure. Green is not done; green is
   permission to clean up. The design payoff lives in Phase 3.
-- **Writing the code first, test after.** That's test-*after* development. It
+- **Writing the code first, test after.** That's test-_after_ development. It
   still gives you coverage but forfeits the design feedback that is TDD's whole
   point.
 - **Tests that can't fail.** If you never saw a test red for the right reason,

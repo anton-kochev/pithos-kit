@@ -2,7 +2,7 @@ name: Publish Pithos Aegis
 
 on:
   push:
-    tags: ["pithos-kit.aegis-v*"]
+    tags: ['pithos-kit.aegis-v*']
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 24
-          registry-url: "https://registry.npmjs.org"
+          registry-url: 'https://registry.npmjs.org'
 
       - name: Upgrade npm for trusted publishing
         run: npm install -g npm@latest

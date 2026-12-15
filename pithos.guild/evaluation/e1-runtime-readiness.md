@@ -8,11 +8,11 @@ The user subsequently confirmed the proposed Node/Pi 0.85.1 switch. See [the app
 
 A static, offline inventory on 2026-09-07 found an already-installed candidate for the approved model. **The approved runtime has not changed, and live execution remains blocked.**
 
-| Installation | Pi / pi-ai versions | Shipped Codex catalog contains `gpt-6-astra`? |
-|---|---|---|
-| Guild-local dependencies | 0.82.1 / 0.82.1 | No |
-| Atlas-local approved runtime | 0.83.0 / 0.83.0 | No |
-| Installed runtime under `/opt/pi-npm` | 0.85.1 / 0.85.1 | Yes |
+| Installation                          | Pi / pi-ai versions | Shipped Codex catalog contains `gpt-6-astra`? |
+| ------------------------------------- | ------------------- | --------------------------------------------- |
+| Guild-local dependencies              | 0.82.1 / 0.82.1     | No                                            |
+| Atlas-local approved runtime          | 0.83.0 / 0.83.0     | No                                            |
+| Installed runtime under `/opt/pi-npm` | 0.85.1 / 0.85.1     | Yes                                           |
 
 The candidate's catalog entry identifies `openai-codex/gpt-6-astra`, API `openai-codex-responses`, and an explicit `high` thinking mapping. It includes cost metadata and a context-dependent pricing tier, which still need verification before use by the campaign's accounting policy. Catalog inclusion does **not** prove credential entitlement, successful provider service, immutable model identity, current billing rates, or extension compatibility.
 

@@ -1,28 +1,28 @@
-import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { EditorComponent } from "@earendil-works/pi-tui";
+import type { Theme } from '@earendil-works/pi-coding-agent';
+import type { EditorComponent } from '@earendil-works/pi-tui';
 import {
   CONTEXT_CATEGORY_ORDER,
   type ContextCategory,
   type ContextCategoryCounts,
   type ContextSnapshot,
-} from "./context-model.ts";
-import { colorizeContextCategory } from "./category-colors.ts";
+} from './context-model.ts';
+import { colorizeContextCategory } from './category-colors.ts';
 
 export const CONTEXT_CATEGORY_LABELS = {
-  prompt: "Prompt",
-  project: "Project context",
-  skills: "Skills",
-  tools: "Tools",
-  conversation: "Conversation",
-  other: "Other",
-  free: "Free",
+  prompt: 'Prompt',
+  project: 'Project context',
+  skills: 'Skills',
+  tools: 'Tools',
+  conversation: 'Conversation',
+  other: 'Other',
+  free: 'Free',
 } as const satisfies Record<ContextCategory, string>;
 
-const BAR_GLYPH = "▀";
-const FREE_GLYPH = "─";
+const BAR_GLYPH = '▀';
+const FREE_GLYPH = '─';
 const ANSI_ESCAPE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 
-const FREE_CATEGORY_COLOR = "borderMuted" as const;
+const FREE_CATEGORY_COLOR = 'borderMuted' as const;
 
 export function allocateSegmentCells(
   categories: ContextCategoryCounts,
@@ -59,7 +59,7 @@ export function allocateSegmentCells(
 }
 
 function formatTokens(tokens: number): string {
-  return Math.round(tokens).toLocaleString("en-US");
+  return Math.round(tokens).toLocaleString('en-US');
 }
 
 export function formatContextStatus(
@@ -70,40 +70,41 @@ export function formatContextStatus(
 ): string {
   const model = snapshot.model
     ? `${snapshot.model.provider}/${snapshot.model.id}`
-    : "No model selected";
-  const basis = snapshot.basis === "provider-backed" ? "provider-backed total" : "local estimate";
+    : 'No model selected';
+  const basis = snapshot.basis === 'provider-backed' ? 'provider-backed total' : 'local estimate';
   const lines = [
-    `context-bar is ${enabled ? "on" : "off"}`,
+    `context-bar is ${enabled ? 'on' : 'off'}`,
     `${model} · ${formatTokens(snapshot.tokens)} / ${formatTokens(snapshot.contextWindow)} tokens · ${snapshot.percent}% · ${basis}`,
-    "",
-    "Approximate composition:",
+    '',
+    'Approximate composition:',
   ];
   for (const category of CONTEXT_CATEGORY_ORDER) {
-    const labelText = `${category === "free" ? FREE_GLYPH : BAR_GLYPH} ${CONTEXT_CATEGORY_LABELS[category]}`;
-    const label = category === "free"
-      ? (editorBorderStyle?.(labelText) ?? theme.fg(FREE_CATEGORY_COLOR, labelText))
-      : colorizeContextCategory(theme, category, labelText);
+    const labelText = `${category === 'free' ? FREE_GLYPH : BAR_GLYPH} ${CONTEXT_CATEGORY_LABELS[category]}`;
+    const label =
+      category === 'free'
+        ? (editorBorderStyle?.(labelText) ?? theme.fg(FREE_CATEGORY_COLOR, labelText))
+        : colorizeContextCategory(theme, category, labelText);
     lines.push(`${label} · ≈${formatTokens(snapshot.categories[category])} tokens`);
   }
-  return lines.join("\n");
+  return lines.join('\n');
 }
 
 function isEditorTopBorder(line: string): boolean {
-  const plain = line.replace(ANSI_ESCAPE, "");
-  return plain.includes("─") && /^[─↑\d\s]+$/u.test(plain);
+  const plain = line.replace(ANSI_ESCAPE, '');
+  return plain.includes('─') && /^[─↑\d\s]+$/u.test(plain);
 }
 
 export function withoutTopEditorBorder(editor: EditorComponent): EditorComponent {
   return new Proxy(editor, {
     get(target, property) {
-      if (property === "render") {
+      if (property === 'render') {
         return (width: number): readonly string[] => {
           const lines = target.render(width);
           return lines[0] !== undefined && isEditorTopBorder(lines[0]) ? lines.slice(1) : lines;
         };
       }
       const value = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      return typeof value === 'function' ? value.bind(target) : value;
     },
     set(target, property, value) {
       return Reflect.set(target, property, value, target);
@@ -124,7 +125,7 @@ export function createContextBarComponent(
   return {
     render(width: number): string[] {
       const available = Math.max(0, Math.floor(width));
-      if (available === 0) return [""];
+      if (available === 0) return [''];
 
       const snapshot = getSnapshot();
       const percentage = `${snapshot.percent}%`;
@@ -151,15 +152,16 @@ export function createContextBarComponent(
 
       const bar = CONTEXT_CATEGORY_ORDER.map((category) => {
         const contentWidth = contentCells[category];
-        if (contentWidth === 0) return "";
-        const glyph = category === "free" ? FREE_GLYPH : BAR_GLYPH;
+        if (contentWidth === 0) return '';
+        const glyph = category === 'free' ? FREE_GLYPH : BAR_GLYPH;
         const text = glyph.repeat(contentWidth);
-        const segment = category === "free"
-          ? (getEditorBorderStyle?.()?.(text) ?? theme.fg(FREE_CATEGORY_COLOR, text))
-          : colorizeContextCategory(theme, category, text);
-        return `${segment}${delimitedCategories.has(category) ? " " : ""}`;
-      }).join("");
-      return [`${bar}${theme.fg("dim", visiblePercentage)}`];
+        const segment =
+          category === 'free'
+            ? (getEditorBorderStyle?.()?.(text) ?? theme.fg(FREE_CATEGORY_COLOR, text))
+            : colorizeContextCategory(theme, category, text);
+        return `${segment}${delimitedCategories.has(category) ? ' ' : ''}`;
+      }).join('');
+      return [`${bar}${theme.fg('dim', visiblePercentage)}`];
     },
     invalidate: () => {},
   };

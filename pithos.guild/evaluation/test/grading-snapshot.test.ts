@@ -5,19 +5,30 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFixture, snapshot, git } from '../src/fixture.ts';
 import { readTree } from '../src/grading-owner.ts';
-import { approvedGitDigest, inertSnapshotExport, confinedSnapshotExport } from '../src/grading-snapshot.ts';
+import {
+  approvedGitDigest,
+  inertSnapshotExport,
+  confinedSnapshotExport,
+} from '../src/grading-snapshot.ts';
 
-test('reconstructed approved snapshot ignores callback config and retains modes, index, status and diff', async t => {
+test('reconstructed approved snapshot ignores callback config and retains modes, index, status and diff', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'snapshot-inert-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repo = join(root, 'repo');
-  await createFixture(repo, { files: { 'run.sh': 'old\n' }, staged: { 'run.sh': 'staged\n' }, untracked: { 'new.txt': 'new\n' } });
+  await createFixture(repo, {
+    files: { 'run.sh': 'old\n' },
+    staged: { 'run.sh': 'staged\n' },
+    untracked: { 'new.txt': 'new\n' },
+  });
   await chmod(join(repo, 'run.sh'), 0o755);
   await mkdir(join(repo, 'empty'));
   const expected = await snapshot(repo);
   const approved = approvedGitDigest(await readTree(repo));
   const sentinel = join(root, 'sentinel');
-  await writeFile(join(repo, '.git/config'), `[core]\n repositoryformatversion = 0\n fsmonitor = "printf touched > ${sentinel}"\n hooksPath = ${root}\n[diff]\n external = "printf touched > ${sentinel}"\n[include]\n path = /not-approved\n`);
+  await writeFile(
+    join(repo, '.git/config'),
+    `[core]\n repositoryformatversion = 0\n fsmonitor = "printf touched > ${sentinel}"\n hooksPath = ${root}\n[diff]\n external = "printf touched > ${sentinel}"\n[include]\n path = /not-approved\n`,
+  );
   const tree = await readTree(repo);
   const result = await inertSnapshotExport(tree, approved);
   assert.deepEqual(result, expected);
@@ -33,7 +44,8 @@ test('reconstructed approved snapshot ignores callback config and retains modes,
   const nested = new Map(tree);
   nested.set('nested/.git/config', { kind: 'file', bytes: Buffer.from('unsafe'), mode: 0o600 });
   await assert.rejects(inertSnapshotExport(nested, approved), /Unsupported nested/);
-  const controller = new AbortController(); controller.abort();
+  const controller = new AbortController();
+  controller.abort();
   await assert.rejects(inertSnapshotExport(tree, approved, controller.signal), /abort/i);
   await writeFile(join(repo, '.git/commondir'), '/elsewhere');
   await assert.rejects(inertSnapshotExport(await readTree(repo), approved), /Unsupported/);
@@ -42,12 +54,21 @@ test('reconstructed approved snapshot ignores callback config and retains modes,
 
 // Caller-owned Map, entry records and Buffer storage must stop being live inputs
 // synchronously at invocation, including both approved Git and working bytes.
-for (const mutation of ['map replacement', 'index buffer', 'working buffer', 'entry modes'] as const) {
-  test(`snapshot detaches caller ${mutation} before its first await`, async t => {
+for (const mutation of [
+  'map replacement',
+  'index buffer',
+  'working buffer',
+  'entry modes',
+] as const) {
+  test(`snapshot detaches caller ${mutation} before its first await`, async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'snapshot-detached-'));
     t.after(() => rm(root, { recursive: true, force: true }));
     const repo = join(root, 'repo');
-    await createFixture(repo, { files: { 'run.sh': 'original\n' }, staged: { 'run.sh': 'staged\n' }, untracked: {} });
+    await createFixture(repo, {
+      files: { 'run.sh': 'original\n' },
+      staged: { 'run.sh': 'staged\n' },
+      untracked: {},
+    });
     const expected = await snapshot(repo);
     const tree = await readTree(repo);
     const approved = approvedGitDigest(tree);

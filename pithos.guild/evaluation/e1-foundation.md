@@ -50,19 +50,19 @@ No production `pithos.guild/src/**`, role/profile prompt, skill, Atlas catalog, 
 
 Observed on Node.js 24.20.0:
 
-| Command/check | Result |
-|---|---|
-| Guild `npm ci` | Passed before implementation |
-| `npm run eval:test` | 19/19 passed |
-| `npm run eval:typecheck` | Passed |
-| `npm run eval -- validate` | Six development manifests/digests valid |
-| `npm run eval -- schedule e1-development-1 1` | 12 paired development slots; no execution |
-| Guild `npm test` | 132/132 passed |
-| Guild `npm run typecheck` | Passed |
-| Guild `npm pack --dry-run --json` | Passed; 39 published files, no evaluation/private artifacts |
-| Repository root `npm test` | 2/2 passed |
-| `git diff --check` | Passed |
-| Pi 0.83.0 offline `--help` | Confirmed CLI flags without loading a model |
+| Command/check                                 | Result                                                      |
+| --------------------------------------------- | ----------------------------------------------------------- |
+| Guild `npm ci`                                | Passed before implementation                                |
+| `npm run eval:test`                           | 19/19 passed                                                |
+| `npm run eval:typecheck`                      | Passed                                                      |
+| `npm run eval -- validate`                    | Six development manifests/digests valid                     |
+| `npm run eval -- schedule e1-development-1 1` | 12 paired development slots; no execution                   |
+| Guild `npm test`                              | 132/132 passed                                              |
+| Guild `npm run typecheck`                     | Passed                                                      |
+| Guild `npm pack --dry-run --json`             | Passed; 39 published files, no evaluation/private artifacts |
+| Repository root `npm test`                    | 2/2 passed                                                  |
+| `git diff --check`                            | Passed                                                      |
+| Pi 0.83.0 offline `--help`                    | Confirmed CLI flags without loading a model                 |
 
 The old Phase 1 TDD/Plan assertion failure is no longer present in the current pre-existing tree. E1 did not modify that test or Plan README to make it pass. Historical reports retain the outcomes observed at their original dates.
 
@@ -70,15 +70,15 @@ The old Phase 1 TDD/Plan assertion failure is no longer present in the current p
 
 The same `npm run eval:test` command was observed RED then GREEN for missing manifest, fixture, trace, grader, trial-runner, native-driver and CLI modules. Subsequent focused behavioral REDs included:
 
-| Missing behavior | Observed RED | Correction verified GREEN |
-|---|---|---|
-| Strict manifest/digest/path rejection | Missing expected exception | Validate fields, digests, bounds and collisions before launch |
-| Final state after thrown driver | Expected scope `true`, got `undefined` | Grade/capture state after driver settlement, including failure |
-| Duplicate parent terminal usage | Expected 10 input tokens, got 20 | Detect duplicate finalized message rather than double count |
-| Terminal completion discrimination | Expected incomplete, got complete | Require terminal `stop` independently of `agent_end` |
-| Grader answers hidden during execution | Rubric present in request record | Write full task manifest only after execution settles |
-| Candidate early `process.exit(0)` | Candidate falsely passed | Require random terminal checker marker after assertions |
-| Special-name file capture | `__proto__` missing from own file keys | Null-prototype snapshot map |
+| Missing behavior                       | Observed RED                           | Correction verified GREEN                                      |
+| -------------------------------------- | -------------------------------------- | -------------------------------------------------------------- |
+| Strict manifest/digest/path rejection  | Missing expected exception             | Validate fields, digests, bounds and collisions before launch  |
+| Final state after thrown driver        | Expected scope `true`, got `undefined` | Grade/capture state after driver settlement, including failure |
+| Duplicate parent terminal usage        | Expected 10 input tokens, got 20       | Detect duplicate finalized message rather than double count    |
+| Terminal completion discrimination     | Expected incomplete, got complete      | Require terminal `stop` independently of `agent_end`           |
+| Grader answers hidden during execution | Rubric present in request record       | Write full task manifest only after execution settles          |
+| Candidate early `process.exit(0)`      | Candidate falsely passed               | Require random terminal checker marker after assertions        |
+| Special-name file capture              | `__proto__` missing from own file keys | Null-prototype snapshot map                                    |
 
 Controlled pin evidence: temporarily omitted terminal POSIX group cleanup in E1-owned code (no live run); the offline descendant-writer test went RED with `Missing expected rejection` because its delayed marker appeared. Restoring cleanup returned the full suite to GREEN. No production safety hook was disabled.
 

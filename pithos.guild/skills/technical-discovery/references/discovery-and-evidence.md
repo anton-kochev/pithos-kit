@@ -9,6 +9,7 @@ For exploration, compare doing nothing or improving the existing solution before
 assuming a new feature, product, dependency, or architecture is needed.
 
 Ask only questions that materially change the result. Examples:
+
 - Which user journey is failing, and what happens today?
 - What must remain compatible? Who or what depends on the current behavior?
 - What would demonstrate success? Is that threshold confirmed or only proposed?
@@ -50,9 +51,9 @@ needed; do not imply access to unavailable internal systems.
 
 For consequential claims record, inline or in a compact evidence table:
 
-| Claim or question | Source and locator | Applicability / status | Impact or next check |
-| --- | --- | --- | --- |
-| The actual claim, not a placeholder fact | Local path and symbol/section, or URL | Observed, supplied, inferred, disputed, or unverified; version/date when relevant | What depends on it |
+| Claim or question                        | Source and locator                    | Applicability / status                                                            | Impact or next check |
+| ---------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------- | -------------------- |
+| The actual claim, not a placeholder fact | Local path and symbol/section, or URL | Observed, supplied, inferred, disputed, or unverified; version/date when relevant | What depends on it   |
 
 Record retrieval or publication dates only when known and useful. Cite only
 sources actually read or supplied; identify supplied excerpts as such. Do not

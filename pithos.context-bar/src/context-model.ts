@@ -1,19 +1,22 @@
-import { homedir } from "node:os";
-import { isAbsolute, normalize, resolve } from "node:path";
-import { formatSkillsForPrompt, type BuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
+import { homedir } from 'node:os';
+import { isAbsolute, normalize, resolve } from 'node:path';
+import {
+  formatSkillsForPrompt,
+  type BuildSystemPromptOptions,
+} from '@earendil-works/pi-coding-agent';
 
 export const CONTEXT_CATEGORY_ORDER = [
-  "prompt",
-  "project",
-  "skills",
-  "tools",
-  "conversation",
-  "other",
-  "free",
+  'prompt',
+  'project',
+  'skills',
+  'tools',
+  'conversation',
+  'other',
+  'free',
 ] as const;
 
 export type ContextCategory = (typeof CONTEXT_CATEGORY_ORDER)[number];
-export type EstimationBasis = "provider-backed" | "local-estimate";
+export type EstimationBasis = 'provider-backed' | 'local-estimate';
 export type ContextCategoryCounts = Record<ContextCategory, number>;
 
 export interface ContextSnapshot {
@@ -68,27 +71,27 @@ function estimateChars(chars: number): number {
 }
 
 function contentChars(content: string | ContentBlockLike[] | undefined): number {
-  if (typeof content === "string") return content.length;
+  if (typeof content === 'string') return content.length;
   if (!content) return 0;
 
   return content.reduce((total, block) => {
-    if (block.type === "text") return total + (block.text?.length ?? 0);
-    if (block.type === "thinking") return total + (block.thinking?.length ?? 0);
-    if (block.type === "image") return total + IMAGE_ESTIMATED_CHARS;
+    if (block.type === 'text') return total + (block.text?.length ?? 0);
+    if (block.type === 'thinking') return total + (block.thinking?.length ?? 0);
+    if (block.type === 'image') return total + IMAGE_ESTIMATED_CHARS;
     return total;
   }, 0);
 }
 
 function projectContextBlock(options: BuildSystemPromptOptions | undefined): string {
   const files = options?.contextFiles ?? [];
-  if (files.length === 0) return "";
+  if (files.length === 0) return '';
 
-  let block = "\n\n<project_context>\n\n";
-  block += "Project-specific instructions and guidelines:\n\n";
+  let block = '\n\n<project_context>\n\n';
+  block += 'Project-specific instructions and guidelines:\n\n';
   for (const file of files) {
     block += `<project_instructions path="${file.path}">\n${file.content}\n</project_instructions>\n\n`;
   }
-  block += "</project_context>\n";
+  block += '</project_context>\n';
   return block;
 }
 
@@ -98,29 +101,30 @@ function findProjectContext(
 ): string {
   const structured = projectContextBlock(options);
   if (structured && systemPrompt.includes(structured)) return structured;
-  return systemPrompt.match(/\n\n<project_context>\n\n[\s\S]*?<\/project_context>\n/)?.[0] ?? "";
+  return systemPrompt.match(/\n\n<project_context>\n\n[\s\S]*?<\/project_context>\n/)?.[0] ?? '';
 }
 
 function findSkillCatalogue(
   systemPrompt: string,
   options: BuildSystemPromptOptions | undefined,
 ): string {
-  const canReadSkills = !options?.selectedTools || options.selectedTools.includes("read");
-  const structured = canReadSkills ? formatSkillsForPrompt(options?.skills ?? []) : "";
+  const canReadSkills = !options?.selectedTools || options.selectedTools.includes('read');
+  const structured = canReadSkills ? formatSkillsForPrompt(options?.skills ?? []) : '';
   if (structured && systemPrompt.includes(structured)) return structured;
 
-  const startMarker = "\n\nThe following skills provide specialized instructions for specific tasks.";
-  const endMarker = "</available_skills>";
+  const startMarker =
+    '\n\nThe following skills provide specialized instructions for specific tasks.';
+  const endMarker = '</available_skills>';
   const start = systemPrompt.indexOf(startMarker);
-  if (start < 0) return "";
+  if (start < 0) return '';
   const end = systemPrompt.indexOf(endMarker, start);
-  return end < 0 ? "" : systemPrompt.slice(start, end + endMarker.length);
+  return end < 0 ? '' : systemPrompt.slice(start, end + endMarker.length);
 }
 
 function normalizeContextPath(path: string, cwd: string | undefined): string {
-  let expanded = path.startsWith("@") ? path.slice(1) : path;
-  if (expanded === "~") expanded = homedir();
-  else if (expanded.startsWith("~/")) expanded = resolve(homedir(), expanded.slice(2));
+  let expanded = path.startsWith('@') ? path.slice(1) : path;
+  if (expanded === '~') expanded = homedir();
+  else if (expanded.startsWith('~/')) expanded = resolve(homedir(), expanded.slice(2));
   if (isAbsolute(expanded)) return normalize(expanded);
   return cwd ? resolve(cwd, expanded) : normalize(expanded);
 }
@@ -137,9 +141,9 @@ function skillPathsFromCatalogue(
     const path = match[1]!
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&amp;/g, "&");
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
     paths.add(normalizeContextPath(path, cwd));
   }
   return paths;
@@ -183,10 +187,8 @@ function toolGuidanceChars(input: ContextModelInput): number {
 
 function toolDefinitionChars(tools: ContextToolLike[]): number {
   return tools.reduce(
-    (chars, tool) => chars
-      + tool.name.length
-      + (tool.description?.length ?? 0)
-      + safeJsonLength(tool.parameters),
+    (chars, tool) =>
+      chars + tool.name.length + (tool.description?.length ?? 0) + safeJsonLength(tool.parameters),
     0,
   );
 }
@@ -197,8 +199,12 @@ interface MessageCategoryCounts {
   conversation: number;
 }
 
-function splitExplicitSkill(text: string): { skillChars: number; conversationChars: number } | undefined {
-  const match = text.match(/^(<skill name="[^"]+" location="[^"]+">\n[\s\S]*?\n<\/skill>)(?:\n\n([\s\S]+))?$/);
+function splitExplicitSkill(
+  text: string,
+): { skillChars: number; conversationChars: number } | undefined {
+  const match = text.match(
+    /^(<skill name="[^"]+" location="[^"]+">\n[\s\S]*?\n<\/skill>)(?:\n\n([\s\S]+))?$/,
+  );
   if (!match) return undefined;
   return {
     skillChars: match[1]!.length,
@@ -222,12 +228,12 @@ function estimateUserContent(content: string | ContentBlockLike[] | undefined): 
     }
   };
 
-  if (typeof content === "string") {
+  if (typeof content === 'string') {
     accountText(content);
   } else {
     for (const block of content ?? []) {
-      if (block.type === "text") accountText(block.text ?? "");
-      else if (block.type === "image") conversationChars += IMAGE_ESTIMATED_CHARS;
+      if (block.type === 'text') accountText(block.text ?? '');
+      else if (block.type === 'image') conversationChars += IMAGE_ESTIMATED_CHARS;
     }
   }
 
@@ -239,21 +245,24 @@ function estimateUserContent(content: string | ContentBlockLike[] | undefined): 
 
 function hasCorrelatedProviderUsage(input: ContextModelInput): boolean {
   if (input.aggregateMatchesRequest === false) return false;
-  if (!input.model || input.aggregateTokens == null || !Number.isFinite(input.aggregateTokens)) return false;
+  if (!input.model || input.aggregateTokens == null || !Number.isFinite(input.aggregateTokens))
+    return false;
 
   for (let index = input.messages.length - 1; index >= 0; index--) {
     const message = input.messages[index]!;
-    if (message.role !== "assistant") continue;
-    const usage = message.usage && typeof message.usage === "object"
-      ? message.usage as Record<string, unknown>
-      : undefined;
-    const nativeTotal = typeof usage?.totalTokens === "number" ? usage.totalTokens : 0;
-    const componentTotal = ["input", "output", "cacheRead", "cacheWrite"].reduce(
-      (total, field) => total + (typeof usage?.[field] === "number" ? usage[field] as number : 0),
+    if (message.role !== 'assistant') continue;
+    const usage =
+      message.usage && typeof message.usage === 'object'
+        ? (message.usage as Record<string, unknown>)
+        : undefined;
+    const nativeTotal = typeof usage?.totalTokens === 'number' ? usage.totalTokens : 0;
+    const componentTotal = ['input', 'output', 'cacheRead', 'cacheWrite'].reduce(
+      (total, field) => total + (typeof usage?.[field] === 'number' ? (usage[field] as number) : 0),
       0,
     );
     const usageTokens = nativeTotal > 0 ? nativeTotal : componentTotal;
-    if (message.stopReason === "aborted" || message.stopReason === "error" || usageTokens <= 0) continue;
+    if (message.stopReason === 'aborted' || message.stopReason === 'error' || usageTokens <= 0)
+      continue;
     return message.provider === input.model.provider && message.model === input.model.id;
   }
 
@@ -271,29 +280,30 @@ function estimateMessages(
   const skillReadCallIds = new Set<string>();
 
   for (const message of messages) {
-    if (message.role === "user") {
+    if (message.role === 'user') {
       const user = estimateUserContent(message.content);
       skillTokens += user.skills;
       conversationTokens += user.conversation;
       continue;
     }
 
-    if (message.role === "assistant" && Array.isArray(message.content)) {
+    if (message.role === 'assistant' && Array.isArray(message.content)) {
       let assistantConversationChars = 0;
       let assistantToolChars = 0;
       for (const block of message.content) {
-        if (block.type === "text") assistantConversationChars += block.text?.length ?? 0;
-        if (block.type === "thinking") assistantConversationChars += block.thinking?.length ?? 0;
-        if (block.type === "toolCall") {
+        if (block.type === 'text') assistantConversationChars += block.text?.length ?? 0;
+        if (block.type === 'thinking') assistantConversationChars += block.thinking?.length ?? 0;
+        if (block.type === 'toolCall') {
           assistantToolChars += (block.name?.length ?? 0) + safeJsonLength(block.arguments);
-          const path = block.arguments && typeof block.arguments === "object"
-            ? (block.arguments as { path?: unknown }).path
-            : undefined;
+          const path =
+            block.arguments && typeof block.arguments === 'object'
+              ? (block.arguments as { path?: unknown }).path
+              : undefined;
           if (
-            block.name === "read"
-            && block.id
-            && typeof path === "string"
-            && skillPaths.has(normalizeContextPath(path, cwd))
+            block.name === 'read' &&
+            block.id &&
+            typeof path === 'string' &&
+            skillPaths.has(normalizeContextPath(path, cwd))
           ) {
             skillReadCallIds.add(block.id);
           }
@@ -304,28 +314,28 @@ function estimateMessages(
       continue;
     }
 
-    if (message.role === "toolResult") {
+    if (message.role === 'toolResult') {
       const resultTokens = estimateChars(contentChars(message.content));
-      const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : undefined;
+      const toolCallId = typeof message.toolCallId === 'string' ? message.toolCallId : undefined;
       if (toolCallId && skillReadCallIds.has(toolCallId)) skillTokens += resultTokens;
       else toolTokens += resultTokens;
       continue;
     }
 
-    if (message.role === "bashExecution" && message.excludeFromContext !== true) {
-      const command = typeof message.command === "string" ? message.command : "";
-      const output = typeof message.output === "string" ? message.output : "";
+    if (message.role === 'bashExecution' && message.excludeFromContext !== true) {
+      const command = typeof message.command === 'string' ? message.command : '';
+      const output = typeof message.output === 'string' ? message.output : '';
       toolTokens += estimateChars(command.length + output.length);
       continue;
     }
 
-    if (message.role === "custom") {
+    if (message.role === 'custom') {
       conversationTokens += estimateChars(contentChars(message.content));
       continue;
     }
 
-    if (message.role === "branchSummary" || message.role === "compactionSummary") {
-      const summary = typeof message.summary === "string" ? message.summary : "";
+    if (message.role === 'branchSummary' || message.role === 'compactionSummary') {
+      const summary = typeof message.summary === 'string' ? message.summary : '';
       conversationTokens += estimateChars(summary.length);
     }
   }
@@ -347,7 +357,9 @@ export function buildContextSnapshot(input: ContextModelInput): ContextSnapshot 
   const skills = estimateChars(skillChars) + messages.skills;
   const guidanceChars = toolGuidanceChars(input);
   const tools = estimateChars(toolDefinitionChars(input.tools) + guidanceChars) + messages.tools;
-  const prompt = estimateChars(input.systemPrompt.length - projectChars - skillChars - guidanceChars);
+  const prompt = estimateChars(
+    input.systemPrompt.length - projectChars - skillChars - guidanceChars,
+  );
   const conversation = messages.conversation;
   const known = { prompt, project, skills, tools, conversation };
   const localTokens = Object.values(known).reduce((sum, value) => sum + value, 0);
@@ -374,7 +386,7 @@ export function buildContextSnapshot(input: ContextModelInput): ContextSnapshot 
     tokens,
     contextWindow,
     percent: contextWindow > 0 ? Math.round((tokens / contextWindow) * 100) : 0,
-    basis: providerBacked ? "provider-backed" : "local-estimate",
+    basis: providerBacked ? 'provider-backed' : 'local-estimate',
     model: input.model,
   };
 }

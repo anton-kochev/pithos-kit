@@ -5,4 +5,9 @@ export const files: string[];
 export const protectedFiles: string[];
 export function digests(installed: string): Record<string, string>;
 export function qualifySource(source: string, proposal: string): void;
-export function transpileOverlay(source: string, runtime: string, sandbox: string, compiler: typeof ts): Record<string, string>;
+export function transpileOverlay(
+  source: string,
+  runtime: string,
+  sandbox: string,
+  compiler: typeof ts,
+): Record<string, string>;

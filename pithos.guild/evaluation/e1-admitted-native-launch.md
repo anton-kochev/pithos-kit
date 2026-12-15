@@ -39,11 +39,11 @@ Positive configuration-writer fixtures contain synthetic digest metadata only; t
 
 Disposable-copy sensitivity produced three expected failures:
 
-| Copied mutation | RED diagnostic |
-| --- | --- |
-| Recapture instead of checking expected auth | Missing rejection after byte drift |
-| Same mutation | Missing rejection after equal-content inode replacement |
-| Omit closed binding validation | Missing rejection for malformed binding metadata |
+| Copied mutation                             | RED diagnostic                                          |
+| ------------------------------------------- | ------------------------------------------------------- |
+| Recapture instead of checking expected auth | Missing rejection after byte drift                      |
+| Same mutation                               | Missing rejection after equal-content inode replacement |
+| Omit closed binding validation              | Missing rejection for malformed binding metadata        |
 
 The run had 246 tests with three expected copied-control failures. Both copies were removed by an exit trap; maintained controls were never weakened. Self-inspection is not independent review.
 

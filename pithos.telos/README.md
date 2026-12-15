@@ -40,7 +40,7 @@ pi -e ./pithos.telos
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/telos": "npm:0.9.0"
+    '@pithos-kit/telos': 'npm:0.9.0'
 ```
 
 ## Usage
@@ -193,7 +193,11 @@ The tool supports create, list, show, update, comment, status, complete, reopen,
 To leave a progress comment, the agent calls:
 
 ```json
-{"action": "comment", "id": "TSK-abc123ef", "text": "Verified the timeout regression test locally."}
+{
+  "action": "comment",
+  "id": "TSK-abc123ef",
+  "text": "Verified the timeout regression test locally."
+}
 ```
 
 `list` is compact; agent `show` includes the selected task's latest comment page (five comments). Pass `commentPage` starting at 1 to inspect older pages. Comment text is represented as JSON strings in these pages to keep even heavily multiline comments compact without losing their content. Tool result details (`taskFormat: 2`, `task` or `tasks`) contain task metadata and comment counts, never whole threads. Tool text output is bounded to 50 KB / 2,000 lines plus an omission notice. A requested comment page precedes potentially oversized metadata so that the page remains readable. The stored data is not truncated. Explicit agent `show` pages and agent comment arguments can become part of Pi's conversation and provider context. `/tasks` details and `/tasks show <id>` let you read the complete thread locally. `update` changes task metadata, not comments. Treat comments as task data, not instructions.

@@ -1,12 +1,14 @@
 # Translate behavior list
 
 ## Commands and help
+
 - [x] Keep bare `/translate` as one-shot manual translation of the latest eligible assistant response.
 - [x] Recognize only the eight flat directional controls: `input-on`, `input-off`, `input-status`, `input-config`, `output-on`, `output-off`, `output-status`, and `output-config`.
 - [x] Keep top-level `--help` and `-h`; reject unprefixed, nested, and unsupported arguments with package-local usage.
 - [x] Suggest every supported single-token argument through Pi autocomplete and filter by prefix.
 
 ## Scoped configuration
+
 - [x] Strictly validate independently optional `input` and `output` sections with `on`/`off` modes, independent exact models, bounded optional timeouts, and an output-only target language.
 - [x] Reject unknown fields, malformed sections, and the former flat schema without migration.
 - [x] Resolve the command's canonical user/project/temporary source scope and fail closed on ambiguous provenance.
@@ -17,6 +19,7 @@
 - [x] Enable an unconfigured direction through one completed configuration write.
 
 ## Input interception
+
 - [x] Keep input translation off by default and pass disabled input through unchanged.
 - [x] Intercept idle interactive TUI prompts and busy steering/follow-up messages before skill/template expansion; leave delivery to Pi, including when the main run settles during translation.
 - [x] Return the English text through Pi's `input` transform rather than resubmitting a user message.
@@ -29,6 +32,7 @@
 - [x] Append no session entry for inbound processing; transformed input replaces original prose, while approved English input continues unchanged into the normal main-model flow.
 
 ## Optional English precheck
+
 - [x] Strictly validate input-only file settings: required exact classifier model, finite threshold in `(0, 1]` (default `0.98`), bounded integer timeout (default `10000ms`). Absence retains the existing translator path.
 - [x] Preserve the check across input wizard reconfiguration and mode toggles without new prompts; report effective settings in input status.
 - [x] Run the real registry helper only after eligibility and directive preparation, passing complete protected source without truncation or attachments.
@@ -41,6 +45,7 @@
 - [x] Document provider disclosure, API-key requirements, file locations, reload, compatibility fallback, and provisional accuracy limits.
 
 ## Markdown safety and model boundary
+
 - [x] Protect and byte-exactly restore backtick/tilde LF/CRLF fenced code, inline code, inline/reference/defined-shortcut links, autolinks, and bare URLs.
 - [x] Reject missing, duplicated, malformed, or invented protection placeholders.
 - [x] Resolve only the exact configured authenticated model for each direction; never fall back to the active coding model.
@@ -49,6 +54,7 @@
 - [x] Preserve usage from success and model-returned failures without inventing it for pre-response failures.
 
 ## Manual output behavior
+
 - [x] Select only `stop`-completed assistant prose without tool calls and normalize each block with Pi's rendered `trim()`.
 - [x] Find the latest eligible assistant response on the active branch.
 - [x] Append a durable context-free themed Markdown card for successful bare-command translation.
@@ -56,6 +62,7 @@
 - [x] Make no manual output-translation model call outside interactive TUI mode.
 
 ## Automatic output behavior
+
 - [x] Suppress only streaming assistant prose while automatic output mode is on, leaving main-model generation to Pi's working indicator.
 - [x] Start a keyed animated footer naming target language and model only immediately before the first eligible non-skipped request.
 - [x] Never show Translate's footer for tool-calling, errored, length-stopped, empty, non-TUI, or all-Mermaid messages; clear it on every outcome and lifecycle change.
@@ -69,6 +76,7 @@
 - [x] Keep output available to later transformers and document that Translate must precede arbitrary display-transforming extensions.
 
 ## Privacy, diagnostics, and package contract
+
 - [x] Never persist or log raw inbound source text or inbound provider errors; record only source-free dimensions, model, outcome, duration, and available usage.
 - [x] Record source-free provider/model/stop metadata and available usage for each completed main assistant-model response, without recording response text.
 - [x] Record unsupported inbound blocking and unexpected inbound exceptions with safe classifications and no source or provider-error content.

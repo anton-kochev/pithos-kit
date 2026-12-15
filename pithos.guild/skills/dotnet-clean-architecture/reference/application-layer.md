@@ -81,17 +81,17 @@ call.
 
 Place a concern where its semantics are trustworthy:
 
-| Concern | Typical owner |
-| --- | --- |
-| request shape and protocol validation | presentation/transport boundary |
-| command shape independent of transport | application boundary |
-| business invariants | domain owner |
-| authentication | host/transport infrastructure |
-| authorization and ownership | endpoint, application policy, or both according to threat model |
-| transaction | application use case or adapter unit of work |
-| logging and tracing | boundary/decorator with sensitive-data controls |
-| retry | adapter or message infrastructure that understands idempotency |
-| caching | query boundary with invalidation and tenant semantics |
+| Concern                                | Typical owner                                                   |
+| -------------------------------------- | --------------------------------------------------------------- |
+| request shape and protocol validation  | presentation/transport boundary                                 |
+| command shape independent of transport | application boundary                                            |
+| business invariants                    | domain owner                                                    |
+| authentication                         | host/transport infrastructure                                   |
+| authorization and ownership            | endpoint, application policy, or both according to threat model |
+| transaction                            | application use case or adapter unit of work                    |
+| logging and tracing                    | boundary/decorator with sensitive-data controls                 |
+| retry                                  | adapter or message infrastructure that understands idempotency  |
+| caching                                | query boundary with invalidation and tenant semantics           |
 
 Decorators, filters, middleware, pipeline behaviors, and explicit calls are all
 possible mechanisms. Use the one supported by the repository and make ordering

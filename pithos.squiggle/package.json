@@ -33,8 +33,16 @@
     "summary": "Quietly polish grammar and spelling in user prompts.",
     "minimumPi": ">=1.0.0",
     "commands": [
-      { "name": "squiggle", "usage": "/squiggle [toggle|config|--help]", "summary": "Toggle prompt correction or configure its model." },
-      { "name": "squiggle-status", "usage": "/squiggle-status [--help]", "summary": "Show correction status and configuration." }
+      {
+        "name": "squiggle",
+        "usage": "/squiggle [toggle|config|--help]",
+        "summary": "Toggle prompt correction or configure its model."
+      },
+      {
+        "name": "squiggle-status",
+        "usage": "/squiggle-status [--help]",
+        "summary": "Show correction status and configuration."
+      }
     ],
     "tools": [],
     "prompts": [],
@@ -42,11 +50,31 @@
     "themes": [],
     "agents": [],
     "configuration": [
-      { "kind": "file", "key": ".pi/squiggle.json", "summary": "Project correction mode, model, input limit, and timeout." },
-      { "kind": "environment", "key": "SQUIGGLE_MODE", "summary": "Override correction mode." },
-      { "kind": "environment", "key": "SQUIGGLE_MODEL", "summary": "Override the correction model." },
-      { "kind": "environment", "key": "SQUIGGLE_MAX_CHARS", "summary": "Override the maximum corrected input length." },
-      { "kind": "environment", "key": "SQUIGGLE_TIMEOUT_MS", "summary": "Override the bounded correction timeout." }
+      {
+        "kind": "file",
+        "key": ".pi/squiggle.json",
+        "summary": "Project correction mode, model, input limit, and timeout."
+      },
+      {
+        "kind": "environment",
+        "key": "SQUIGGLE_MODE",
+        "summary": "Override correction mode."
+      },
+      {
+        "kind": "environment",
+        "key": "SQUIGGLE_MODEL",
+        "summary": "Override the correction model."
+      },
+      {
+        "kind": "environment",
+        "key": "SQUIGGLE_MAX_CHARS",
+        "summary": "Override the maximum corrected input length."
+      },
+      {
+        "kind": "environment",
+        "key": "SQUIGGLE_TIMEOUT_MS",
+        "summary": "Override the bounded correction timeout."
+      }
     ]
   },
   "pi": {

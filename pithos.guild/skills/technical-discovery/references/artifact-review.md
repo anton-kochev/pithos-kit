@@ -49,6 +49,7 @@ or additional documents just to make review look thorough.
 ## Separate kinds of verification
 
 State exactly what happened:
+
 - **Inspected:** source, document, or supplied log examined, with scope.
 - **Executed:** command, environment, result, and relevant output actually observed.
 - **Proposed:** a check to run later, not a completed verification.

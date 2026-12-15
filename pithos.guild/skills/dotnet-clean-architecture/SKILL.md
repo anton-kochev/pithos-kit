@@ -72,13 +72,13 @@ Choose from evidence: domain complexity and invariants, rate and shape of change
 team size and ownership, expected lifetime, integration count, operational and
 deployment boundaries, and compatibility obligations.
 
-| Situation | Usually start with |
-| --- | --- |
-| Straightforward CRUD or a small service with little business policy | a simple layered design or cohesive vertical slice |
-| Features change independently and locality matters most | vertical slices grouped by use case |
-| Complex, long-lived policy needs isolation from frameworks and I/O | Clean Architecture boundaries around that policy |
-| Mostly simple behavior with a few complex invariants | a hybrid: direct simple paths plus a protected domain core where needed |
-| Independently deployed components | boundaries aligned to ownership, consistency, and deployment—not folders alone |
+| Situation                                                           | Usually start with                                                             |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Straightforward CRUD or a small service with little business policy | a simple layered design or cohesive vertical slice                             |
+| Features change independently and locality matters most             | vertical slices grouped by use case                                            |
+| Complex, long-lived policy needs isolation from frameworks and I/O  | Clean Architecture boundaries around that policy                               |
+| Mostly simple behavior with a few complex invariants                | a hybrid: direct simple paths plus a protected domain core where needed        |
+| Independently deployed components                                   | boundaries aligned to ownership, consistency, and deployment—not folders alone |
 
 A four-project layout is an example or option, not a requirement or default
 mandate. Existing solutions may merge layers, split adapters, use modules, or put
@@ -98,13 +98,13 @@ In a Clean Architecture boundary, source dependencies point inward toward
 business policy. Runtime calls can flow outward through interfaces; source
 ownership still points toward the consumer.
 
-| Responsibility | Owns | Must avoid |
-| --- | --- | --- |
-| Domain or policy core | entities, aggregates, value objects, invariants, domain errors and meaningful facts | transport, database provider, UI, or adapter mechanics |
-| Application or use cases | orchestration, authorization policy coordination, transaction intent, ports, use-case contracts | persistence-provider details and transport-specific behavior unless the established architecture deliberately accepts that coupling |
-| Infrastructure adapters | persistence mappings, external SDKs, files, queues, clocks, email, payment and other port implementations | presentation ownership or new business policy |
-| Presentation or transport | request parsing, authentication context, boundary validation, result translation and response contracts | direct mutation of domain state or hidden persistence logic |
-| Composition root | concrete registrations, lifetimes, configuration and host wiring | business behavior |
+| Responsibility            | Owns                                                                                                      | Must avoid                                                                                                                          |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Domain or policy core     | entities, aggregates, value objects, invariants, domain errors and meaningful facts                       | transport, database provider, UI, or adapter mechanics                                                                              |
+| Application or use cases  | orchestration, authorization policy coordination, transaction intent, ports, use-case contracts           | persistence-provider details and transport-specific behavior unless the established architecture deliberately accepts that coupling |
+| Infrastructure adapters   | persistence mappings, external SDKs, files, queues, clocks, email, payment and other port implementations | presentation ownership or new business policy                                                                                       |
+| Presentation or transport | request parsing, authentication context, boundary validation, result translation and response contracts   | direct mutation of domain state or hidden persistence logic                                                                         |
+| Composition root          | concrete registrations, lifetimes, configuration and host wiring                                          | business behavior                                                                                                                   |
 
 A port or abstraction is owned by the consumer that needs isolation. Shape it
 around that consumer's use case, not the adapter's entire API. Introduce an

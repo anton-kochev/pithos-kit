@@ -22,7 +22,10 @@ test('new commits after the cursor become the capture range', async () => {
   if (plan.kind !== 'capture') return;
   assert.equal(plan.from, start);
   assert.equal(plan.to, second);
-  assert.deepEqual(plan.commits.map(c => c.sha), [first, second]);
+  assert.deepEqual(
+    plan.commits.map((c) => c.sha),
+    [first, second],
+  );
   assert.equal(plan.truncated, false);
 });
 
@@ -51,12 +54,18 @@ test('rewritten history resets the cursor instead of capturing a bogus range', a
 test('the range is capped to the newest commits', async () => {
   const { git, write, commit } = await makeRepo();
   await git.writeCursor('main', (await git.head())!);
-  for (let i = 0; i < 4; i++) { await write(`f${i}.md`, `${i}\n`); await commit(`c${i}`); }
+  for (let i = 0; i < 4; i++) {
+    await write(`f${i}.md`, `${i}\n`);
+    await commit(`c${i}`);
+  }
   const plan = await planCapture(git, 2);
   assert.equal(plan.kind, 'capture');
   if (plan.kind !== 'capture') return;
   assert.equal(plan.truncated, true);
-  assert.deepEqual(plan.commits.map(c => c.subject), ['c2', 'c3']);
+  assert.deepEqual(
+    plan.commits.map((c) => c.subject),
+    ['c2', 'c3'],
+  );
 });
 
 test('a detached HEAD is left alone', async () => {

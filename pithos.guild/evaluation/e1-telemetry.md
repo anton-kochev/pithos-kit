@@ -25,27 +25,27 @@ No tools, roles, prompts, free-form task/result contracts, queue rules, or ambie
 
 Commands were run from `pithos.guild/`.
 
-| Behavior | Observed RED | Same command returned GREEN after the change |
-|---|---|---|
-| Opt-in raw runner observation | `undefined` instead of `start` | `npm test` |
-| Tool/direct-command correlation | Missing parent tool-call and command IDs | `npm test` |
-| Private native recording | Expected `children.jsonl` did not exist | `npm run eval:test` |
-| Raw finalized child accounting | Valid raw child trace remained incomplete | `npm run eval:test` |
-| Lifecycle/correlation rejection | Missing child run falsely accepted | `npm run eval:test` |
-| Failed/corrupt child rejection | Failed child falsely accepted | `npm run eval:test` |
-| Trial integration | Captured child absent from parsed trial | `npm run eval:test` |
-| Capture cap | Child artifact exceeded 16 MiB | `npm run eval:test` |
-| Bounded post-run reader | Oversized artifact treated as ordinary incomplete trace instead of observation error | `npm run eval:test` |
-| Child provider classification | `incomplete_trace` instead of `provider_error` | `npm run eval:test` |
-| Unfinished assistant attempt | Earlier final turn incorrectly certified a later partial attempt | `npm run eval:test` |
-| Missing child numeric evidence | `0` instead of `null` | `npm run eval:test` |
+| Behavior                        | Observed RED                                                                         | Same command returned GREEN after the change |
+| ------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------- |
+| Opt-in raw runner observation   | `undefined` instead of `start`                                                       | `npm test`                                   |
+| Tool/direct-command correlation | Missing parent tool-call and command IDs                                             | `npm test`                                   |
+| Private native recording        | Expected `children.jsonl` did not exist                                              | `npm run eval:test`                          |
+| Raw finalized child accounting  | Valid raw child trace remained incomplete                                            | `npm run eval:test`                          |
+| Lifecycle/correlation rejection | Missing child run falsely accepted                                                   | `npm run eval:test`                          |
+| Failed/corrupt child rejection  | Failed child falsely accepted                                                        | `npm run eval:test`                          |
+| Trial integration               | Captured child absent from parsed trial                                              | `npm run eval:test`                          |
+| Capture cap                     | Child artifact exceeded 16 MiB                                                       | `npm run eval:test`                          |
+| Bounded post-run reader         | Oversized artifact treated as ordinary incomplete trace instead of observation error | `npm run eval:test`                          |
+| Child provider classification   | `incomplete_trace` instead of `provider_error`                                       | `npm run eval:test`                          |
+| Unfinished assistant attempt    | Earlier final turn incorrectly certified a later partial attempt                     | `npm run eval:test`                          |
+| Missing child numeric evidence  | `0` instead of `null`                                                                | `npm run eval:test`                          |
 
 Some error-path tests intentionally pin behavior introduced by the earlier slices. Controlled offline mutations demonstrated sensitivity, then were restored:
 
-| Controlled mutation | Test/check that went RED | Diagnostic |
-|---|---|---|
-| Omit runner terminal observation | Production raw/setup-failure tests; real-runner evaluation integration | `stdout` instead of `end`; missing `end`; `unfinished_child_run` |
-| Discard child evidence after driver throw | Evaluation thrown-driver retention test | Observed child input `0` instead of `1` |
+| Controlled mutation                       | Test/check that went RED                                               | Diagnostic                                                       |
+| ----------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Omit runner terminal observation          | Production raw/setup-failure tests; real-runner evaluation integration | `stdout` instead of `end`; missing `end`; `unfinished_child_run` |
+| Discard child evidence after driver throw | Evaluation thrown-driver retention test                                | Observed child input `0` instead of `1`                          |
 
 Only this increment's uncommitted observational code was temporarily changed. No active safety boundary was disabled, no live run occurred, and both mutations were restored before final verification.
 
@@ -55,17 +55,17 @@ The scripted integration launches the actual production `runGuildRole()` and its
 
 Observed on Node.js 24.20.0:
 
-| Command/check | Result |
-|---|---|
-| Guild `npm test` | 135/135 passed |
-| Guild `npm run typecheck` | Passed |
-| `npm run eval:test` | 29/29 passed |
-| `npm run eval:typecheck` | Passed |
-| `npm run eval -- validate` | Six tasks valid; approved bank digest unchanged |
-| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution |
-| Repository root `npm test` | 2/2 passed |
-| Guild `npm pack --dry-run --json` | 39 files; evaluation/private artifacts excluded |
-| `git diff --check` | Passed |
+| Command/check                                 | Result                                          |
+| --------------------------------------------- | ----------------------------------------------- |
+| Guild `npm test`                              | 135/135 passed                                  |
+| Guild `npm run typecheck`                     | Passed                                          |
+| `npm run eval:test`                           | 29/29 passed                                    |
+| `npm run eval:typecheck`                      | Passed                                          |
+| `npm run eval -- validate`                    | Six tasks valid; approved bank digest unchanged |
+| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution        |
+| Repository root `npm test`                    | 2/2 passed                                      |
+| Guild `npm pack --dry-run --json`             | 39 files; evaluation/private artifacts excluded |
+| `git diff --check`                            | Passed                                          |
 
 Independent review remains separate from these tests and local inspection.
 

@@ -6,6 +6,6 @@ Options:
   --help, -h  Show this help`;
 
 export function getAnswerCommandHelp(args: string): string | undefined {
-	const normalized = args.trim();
-	return normalized === "--help" || normalized === "-h" ? ANSWER_HELP : undefined;
+  const normalized = args.trim();
+  return normalized === '--help' || normalized === '-h' ? ANSWER_HELP : undefined;
 }

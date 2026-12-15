@@ -33,7 +33,11 @@
     "summary": "Protect agent shell commands and file mutations with project rules.",
     "minimumPi": ">=1.0.0",
     "commands": [
-      { "name": "aegis", "usage": "/aegis [status|list|reload|toggle|--help]", "summary": "Inspect and control Aegis for the current session." }
+      {
+        "name": "aegis",
+        "usage": "/aegis [status|list|reload|toggle|--help]",
+        "summary": "Inspect and control Aegis for the current session."
+      }
     ],
     "tools": [],
     "prompts": [],
@@ -41,7 +45,11 @@
     "themes": [],
     "agents": [],
     "configuration": [
-      { "kind": "file", "key": ".pi/aegis.json", "summary": "Project command and path protection rules." }
+      {
+        "kind": "file",
+        "key": ".pi/aegis.json",
+        "summary": "Project command and path protection rules."
+      }
     ]
   },
   "pi": {

@@ -32,9 +32,9 @@ Setup and the dispatcher were already selected. Only these two observed gaps
 are appended, under `/opt/pi-npm/lib/node_modules/@earendil-works/pi-coding-agent/`:
 
 | Local file | Supplemental source suffix | Inventory classification |
-| --- | --- | --- |
-| `files/14` | `dist/main.js` | `supplemental-static` |
-| `files/15` | `dist/config.js` | `supplemental-static` |
+| ---------- | -------------------------- | ------------------------ |
+| `files/14` | `dist/main.js`             | `supplemental-static`    |
+| `files/15` | `dist/config.js`           | `supplemental-static`    |
 
 Both must copy and pass the same strict extraction and aggregate bounds; a
 missing/inaccessible or unsafe supplemental leaf makes inspection fail closed

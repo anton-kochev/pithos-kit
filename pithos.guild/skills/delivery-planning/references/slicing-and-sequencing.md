@@ -71,6 +71,7 @@ Label independently releasable slices separately from merge-only increments.
 Group coupled slices when users cannot safely use them alone; name the reason and
 the conditions for releasing the group. Prefer smaller groups when safety permits.
 For each release boundary, consider only relevant risks:
+
 - Compatibility during mixed-version operation and partial rollout.
 - Migration/backfill integrity and recovery or forward-repair strategy.
 - Required authorization, privacy, validation, and failure behavior.
@@ -94,6 +95,7 @@ authorized artifacts and disclose unresolved drift instead of silently resolving
 ## Optional reading
 
 These are background, not required tooling or an authority to override accepted scope:
+
 - [Humanizing Work: splitting user stories](https://www.humanizingwork.com/the-humanizing-work-guide-to-splitting-user-stories/)
 - [Jeff Patton: story mapping and release strategies](https://jpattonassociates.com/services/story-mapping-and-release-strategies-hands-on-intensive/)
 - [Intercom: job stories](https://www.intercom.com/blog/accidentally-invented-job-stories)

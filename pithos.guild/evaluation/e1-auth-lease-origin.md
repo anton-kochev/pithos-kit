@@ -26,12 +26,12 @@ A mocked filesystem removal boundary inspects the lease before any deletion and 
 
 A disposable auth-module copy added a structural fallback, skipped issuer freshness and omitted revocation. Its six expected failures were:
 
-| Copied control omission | Diagnostic |
-| --- | --- |
-| Exact issued-object requirement | Copied lease accepted |
-| No getter inspection | Getter read count increased |
-| Original freshness | Byte drift and original-window expiry accepted |
-| Disposal revocation | Both checks still accepted at cleanup entry, for success and failure |
+| Copied control omission         | Diagnostic                                                           |
+| ------------------------------- | -------------------------------------------------------------------- |
+| Exact issued-object requirement | Copied lease accepted                                                |
+| No getter inspection            | Getter read count increased                                          |
+| Original freshness              | Byte drift and original-window expiry accepted                       |
+| Disposal revocation             | Both checks still accepted at cleanup entry, for success and failure |
 
 That run had 276 tests and six expected copied failures; both copies were removed by an exit trap. A subsequent scope test separately went RED when a different timeout/exclusion declaration was accepted, then GREEN after scope binding. Maintained controls were never weakened. Self-inspection is not independent review.
 

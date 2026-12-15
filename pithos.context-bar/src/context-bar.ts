@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createHash } from 'node:crypto';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   CustomEditor,
   sessionEntryToContextMessages,
@@ -8,17 +8,13 @@ import {
   type ExtensionAPI,
   type ExtensionCommandContext,
   type ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+} from '@earendil-works/pi-coding-agent';
 import {
   buildContextSnapshot,
   type ContextMessageLike,
   type ContextSnapshot,
-} from "./context-model.ts";
-import {
-  createContextBarComponent,
-  formatContextStatus,
-  withoutTopEditorBorder,
-} from "./ui.ts";
+} from './context-model.ts';
+import { createContextBarComponent, formatContextStatus, withoutTopEditorBorder } from './ui.ts';
 import {
   CodexUsageAuthError,
   CodexUsageError,
@@ -27,17 +23,17 @@ import {
   formatCodexUsageFooter,
   resolveCodexUsageAuth,
   type CodexUsage,
-} from "./codex-usage.ts";
-import { createPithosLogger, errorMetadata } from "./logging.ts";
-import { ContextBarPreferences } from "./preferences.ts";
+} from './codex-usage.ts';
+import { createPithosLogger, errorMetadata } from './logging.ts';
+import { ContextBarPreferences } from './preferences.ts';
 
-type EditorFactory = NonNullable<ReturnType<ExtensionContext["ui"]["getEditorComponent"]>>;
+type EditorFactory = NonNullable<ReturnType<ExtensionContext['ui']['getEditorComponent']>>;
 
 const CONTEXT_BAR_PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const WIDGET_KEY = "context-bar";
-const CODEX_USAGE_STATUS_KEY = "context-bar-codex-usage";
-const STATE_ENTRY_TYPE = "context-bar-enabled";
-const LEGACY_CODEX_METER_ENTRY = "context-bar-openai-codex-meter";
+const WIDGET_KEY = 'context-bar';
+const CODEX_USAGE_STATUS_KEY = 'context-bar-codex-usage';
+const STATE_ENTRY_TYPE = 'context-bar-enabled';
+const LEGACY_CODEX_METER_ENTRY = 'context-bar-openai-codex-meter';
 const CODEX_USAGE_REFRESH_INTERVAL_MS = 60_000;
 const CODEX_USAGE_TIMEOUT_MS = 5_000;
 const CODEX_USAGE_AUTH_POLL_MS = 15_000;
@@ -50,7 +46,7 @@ export interface ContextBarDependencies {
   codexUsageTimeoutMs?: number;
   codexUsageAuthPollMs?: number;
 }
-const COMMAND_USAGE = "Usage: /context-bar [on|off|status|refresh|codex-on|codex-off]";
+const COMMAND_USAGE = 'Usage: /context-bar [on|off|status|refresh|codex-on|codex-off]';
 const CONTEXT_BAR_HELP = `${COMMAND_USAGE}
 
 Toggle the context-window composition bar, set it explicitly on or off, show its current token breakdown and Codex usage, or refresh Codex usage immediately.
@@ -65,13 +61,21 @@ Options:
   --help, -h   Show this help`;
 
 const CONTEXT_BAR_ARGUMENTS = [
-  { value: "on", label: "on", description: "Enable Context Bar" },
-  { value: "off", label: "off", description: "Disable Context Bar" },
-  { value: "status", label: "status", description: "Show context and Codex usage details" },
-  { value: "refresh", label: "refresh", description: "Refresh Codex usage immediately" },
-  { value: "codex-on", label: "codex-on", description: "Show the Codex account meter on OpenAI subscription models" },
-  { value: "codex-off", label: "codex-off", description: "Hide the Codex account meter on OpenAI subscription models" },
-  { value: "--help", label: "--help", description: "Show command help" },
+  { value: 'on', label: 'on', description: 'Enable Context Bar' },
+  { value: 'off', label: 'off', description: 'Disable Context Bar' },
+  { value: 'status', label: 'status', description: 'Show context and Codex usage details' },
+  { value: 'refresh', label: 'refresh', description: 'Refresh Codex usage immediately' },
+  {
+    value: 'codex-on',
+    label: 'codex-on',
+    description: 'Show the Codex account meter on OpenAI subscription models',
+  },
+  {
+    value: 'codex-off',
+    label: 'codex-off',
+    description: 'Hide the Codex account meter on OpenAI subscription models',
+  },
+  { value: '--help', label: '--help', description: 'Show command help' },
 ];
 
 function contextBarArgumentCompletions(prefix: string) {
@@ -80,53 +84,59 @@ function contextBarArgumentCompletions(prefix: string) {
 }
 
 function emitHelp(ctx: ExtensionCommandContext): void {
-  if (ctx.hasUI) ctx.ui.notify(CONTEXT_BAR_HELP, "info");
+  if (ctx.hasUI) ctx.ui.notify(CONTEXT_BAR_HELP, 'info');
   else console.log(CONTEXT_BAR_HELP);
 }
 
 function stableJson(value: unknown): string {
   try {
-    return JSON.stringify(value) ?? "";
+    return JSON.stringify(value) ?? '';
   } catch {
-    return "";
+    return '';
   }
 }
 
 function requestFingerprint(
   systemPrompt: string,
-  tools: ReturnType<ExtensionAPI["getAllTools"]>,
+  tools: ReturnType<ExtensionAPI['getAllTools']>,
 ): string {
-  const hash = createHash("sha256");
+  const hash = createHash('sha256');
   hash.update(systemPrompt);
   for (const tool of [...tools].sort((left, right) => left.name.localeCompare(right.name))) {
-    hash.update("\0");
+    hash.update('\0');
     hash.update(tool.name);
-    hash.update("\0");
-    hash.update(tool.description ?? "");
-    hash.update("\0");
+    hash.update('\0');
+    hash.update(tool.description ?? '');
+    hash.update('\0');
     hash.update(stableJson(tool.parameters));
-    hash.update("\0");
+    hash.update('\0');
     hash.update(stableJson(tool.promptGuidelines));
   }
-  return hash.digest("hex");
+  return hash.digest('hex');
 }
 
 function assistantHasProviderUsage(message: ContextMessageLike): boolean {
-  if (message.role !== "assistant" || message.stopReason === "aborted" || message.stopReason === "error") {
+  if (
+    message.role !== 'assistant' ||
+    message.stopReason === 'aborted' ||
+    message.stopReason === 'error'
+  ) {
     return false;
   }
-  if (!message.usage || typeof message.usage !== "object") return false;
+  if (!message.usage || typeof message.usage !== 'object') return false;
   const usage = message.usage as Record<string, unknown>;
-  const fields = ["totalTokens", "input", "output", "cacheRead", "cacheWrite"];
-  return fields.reduce(
-    (total, field) => total + (typeof usage[field] === "number" ? usage[field] as number : 0),
-    0,
-  ) > 0;
+  const fields = ['totalTokens', 'input', 'output', 'cacheRead', 'cacheWrite'];
+  return (
+    fields.reduce(
+      (total, field) => total + (typeof usage[field] === 'number' ? (usage[field] as number) : 0),
+      0,
+    ) > 0
+  );
 }
 
 function emptySnapshot(): ContextSnapshot {
   return buildContextSnapshot({
-    systemPrompt: "",
+    systemPrompt: '',
     messages: [],
     tools: [],
     contextWindow: 0,
@@ -135,26 +145,31 @@ function emptySnapshot(): ContextSnapshot {
 
 function restoreToggle(ctx: ExtensionContext, entryType: string, fallback: boolean): boolean {
   for (const entry of [...ctx.sessionManager.getBranch()].reverse()) {
-    if (entry.type !== "custom" || entry.customType !== entryType) continue;
+    if (entry.type !== 'custom' || entry.customType !== entryType) continue;
     const data = entry.data as { enabled?: unknown } | undefined;
-    if (typeof data?.enabled === "boolean") return data.enabled;
+    if (typeof data?.enabled === 'boolean') return data.enabled;
   }
   return fallback;
 }
 
-export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDependencies = {}): void {
+export default function contextBar(
+  pi: ExtensionAPI,
+  dependencies: ContextBarDependencies = {},
+): void {
   const preferences = new ContextBarPreferences(dependencies.agentDir);
   const now = dependencies.now ?? Date.now;
-  const isOffline = dependencies.isOffline ?? (() => ["1", "true", "yes"].includes(process.env.PI_OFFLINE?.toLowerCase() ?? ""));
+  const isOffline =
+    dependencies.isOffline ??
+    (() => ['1', 'true', 'yes'].includes(process.env.PI_OFFLINE?.toLowerCase() ?? ''));
   const codexUsageTimeoutMs = dependencies.codexUsageTimeoutMs ?? CODEX_USAGE_TIMEOUT_MS;
   const codexUsageAuthPollMs = dependencies.codexUsageAuthPollMs ?? CODEX_USAGE_AUTH_POLL_MS;
   const log = createPithosLogger();
-  log.info("extension.register");
+  log.info('extension.register');
   let enabled = true;
   let openAICodexMeter = false;
   let snapshot = emptySnapshot();
   let messages: ContextMessageLike[] = [];
-  let systemPrompt = "";
+  let systemPrompt = '';
   let systemPromptOptions: BuildSystemPromptOptions | undefined;
   let providerRequestFingerprint: string | undefined;
   let widgetInstalled = false;
@@ -178,26 +193,23 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
     try {
       return preferences.loadCodexMeter() ?? restoreToggle(ctx, LEGACY_CODEX_METER_ENTRY, false);
     } catch {
-      const message = "Could not read Context Bar preferences. Codex meter for OpenAI subscription models is off; run /context-bar codex-on to save it again.";
-      if (ctx.hasUI) ctx.ui.notify(message, "warning");
+      const message =
+        'Could not read Context Bar preferences. Codex meter for OpenAI subscription models is off; run /context-bar codex-on to save it again.';
+      if (ctx.hasUI) ctx.ui.notify(message, 'warning');
       else console.error(message);
       return false;
     }
   }
 
   function safeCodexUsageError(error: unknown): string {
-    return error instanceof CodexUsageError ? error.message : "Codex usage refresh failed";
+    return error instanceof CodexUsageError ? error.message : 'Codex usage refresh failed';
   }
 
   function clearCodexUsageStatus(ctx: ExtensionContext): void {
     if (ctx.hasUI) ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, undefined);
   }
 
-  function resetCodexUsage(
-    ctx: ExtensionContext,
-    accountId?: string,
-    resetAttempt = true,
-  ): void {
+  function resetCodexUsage(ctx: ExtensionContext, accountId?: string, resetAttempt = true): void {
     codexUsage = undefined;
     codexUsageAccountId = accountId;
     codexUsageStale = false;
@@ -208,12 +220,14 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
 
   function supportsCodexMeter(ctx: ExtensionContext): boolean {
     const model = ctx.model;
-    return (model?.provider === "openai-codex" || (openAICodexMeter && model?.provider === "openai"))
-      && ctx.modelRegistry.isUsingOAuth(model);
+    return (
+      (model?.provider === 'openai-codex' || (openAICodexMeter && model?.provider === 'openai')) &&
+      ctx.modelRegistry.isUsingOAuth(model)
+    );
   }
 
   function isCodexUsageEligible(ctx: ExtensionContext): boolean {
-    return ctx.mode === "tui" && enabled && !isOffline() && supportsCodexMeter(ctx);
+    return ctx.mode === 'tui' && enabled && !isOffline() && supportsCodexMeter(ctx);
   }
 
   function stopCodexUsageAuthPoll(): void {
@@ -223,7 +237,7 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
 
   function startCodexUsageAuthPoll(ctx: ExtensionContext): void {
     stopCodexUsageAuthPoll();
-    if (ctx.mode !== "tui") return;
+    if (ctx.mode !== 'tui') return;
     codexUsageAuthPoll = setInterval(() => {
       void refreshCodexUsage(ctx).catch(() => {});
     }, codexUsageAuthPollMs);
@@ -264,13 +278,16 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
     codexUsageNetworkStarted = false;
     let failureAccountRevalidated = false;
     const timeout = setTimeout(
-      () => controller.abort(new CodexUsageError(`Codex usage request timed out after ${codexUsageTimeoutMs}ms`)),
+      () =>
+        controller.abort(
+          new CodexUsageError(`Codex usage request timed out after ${codexUsageTimeoutMs}ms`),
+        ),
       codexUsageTimeoutMs,
     );
     timeout.unref?.();
     const refresh = (async () => {
       try {
-        const getProviderAuth = () => ctx.modelRegistry.getProviderAuth("openai-codex");
+        const getProviderAuth = () => ctx.modelRegistry.getProviderAuth('openai-codex');
         let resolvedAuth = await resolveCodexUsageAuth({
           getProviderAuth,
           signal: controller.signal,
@@ -290,7 +307,11 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
         const effectiveForce = force || codexUsageForceRequested;
         codexUsageForceRequested = false;
         if (!effectiveForce && now() - lastCodexUsageAttemptAt < CODEX_USAGE_REFRESH_INTERVAL_MS) {
-          if (codexUsage) ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, formatCodexUsageFooter(codexUsage, codexUsageStale, now()));
+          if (codexUsage)
+            ctx.ui.setStatus(
+              CODEX_USAGE_STATUS_KEY,
+              formatCodexUsageFooter(codexUsage, codexUsageStale, now()),
+            );
           return;
         }
         while (true) {
@@ -352,18 +373,38 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
             continue;
           }
           codexUsage = nextUsage;
-          log.info("codex_usage.refresh.complete", { sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.(), durationMs: now() - started, force: effectiveForce, plan: nextUsage.plan, primary: nextUsage.primary, secondary: nextUsage.secondary });
+          log.info('codex_usage.refresh.complete', {
+            sessionId: (
+              ctx.sessionManager as { getSessionId?: () => string } | undefined
+            )?.getSessionId?.(),
+            durationMs: now() - started,
+            force: effectiveForce,
+            plan: nextUsage.plan,
+            primary: nextUsage.primary,
+            secondary: nextUsage.secondary,
+          });
           codexUsageStale = false;
           codexUsageError = undefined;
-          ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, formatCodexUsageFooter(codexUsage, false, now()));
+          ctx.ui.setStatus(
+            CODEX_USAGE_STATUS_KEY,
+            formatCodexUsageFooter(codexUsage, false, now()),
+          );
           return;
         }
       } catch (error) {
-        if (controller.signal.aborted && !(controller.signal.reason instanceof CodexUsageError)) return;
+        if (controller.signal.aborted && !(controller.signal.reason instanceof CodexUsageError))
+          return;
         const timedOut = controller.signal.reason instanceof CodexUsageError;
         const reportableError = timedOut ? controller.signal.reason : error;
         const message = safeCodexUsageError(reportableError);
-        log.warn("codex_usage.refresh.error", { sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.(), durationMs: now() - started, force, error: errorMetadata(reportableError) });
+        log.warn('codex_usage.refresh.error', {
+          sessionId: (
+            ctx.sessionManager as { getSessionId?: () => string } | undefined
+          )?.getSessionId?.(),
+          durationMs: now() - started,
+          force,
+          error: errorMetadata(reportableError),
+        });
         codexUsageForceRequested = false;
         if (reportableError instanceof CodexUsageAuthError) {
           resetCodexUsage(ctx);
@@ -373,7 +414,7 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
         if (timedOut || !failureAccountRevalidated) {
           resetCodexUsage(ctx, codexUsageAccountId, false);
           codexUsageError = message;
-          ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, "Codex · usage unavailable");
+          ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, 'Codex · usage unavailable');
           return;
         }
         codexUsageError = message;
@@ -381,7 +422,7 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
         if (codexUsage) {
           ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, formatCodexUsageFooter(codexUsage, true, now()));
         } else {
-          ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, "Codex · usage unavailable");
+          ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, 'Codex · usage unavailable');
         }
       }
     })().finally(() => {
@@ -402,7 +443,8 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
   }
 
   function loadSessionMessages(ctx: ExtensionContext): ContextMessageLike[] {
-    return ctx.sessionManager.buildContextEntries()
+    return ctx.sessionManager
+      .buildContextEntries()
       .flatMap(sessionEntryToContextMessages) as ContextMessageLike[];
   }
 
@@ -417,37 +459,51 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
       contextWindow: ctx.model?.contextWindow ?? usage?.contextWindow ?? 0,
       cwd: ctx.cwd,
       aggregateTokens: usage?.tokens,
-      aggregateMatchesRequest: providerRequestFingerprint === requestFingerprint(systemPrompt, tools),
+      aggregateMatchesRequest:
+        providerRequestFingerprint === requestFingerprint(systemPrompt, tools),
       model: ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined,
     });
-    log.info("context.snapshot", { sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.(), totalTokens: snapshot.tokens, contextWindow: snapshot.contextWindow, percent: snapshot.percent, basis: snapshot.basis, messageCount: messages.length, toolCount: tools.length });
+    log.info('context.snapshot', {
+      sessionId: (
+        ctx.sessionManager as { getSessionId?: () => string } | undefined
+      )?.getSessionId?.(),
+      totalTokens: snapshot.tokens,
+      contextWindow: snapshot.contextWindow,
+      percent: snapshot.percent,
+      basis: snapshot.basis,
+      messageCount: messages.length,
+      toolCount: tools.length,
+    });
   }
 
   function installArgumentAutocomplete(ctx: ExtensionContext): void {
-    if (ctx.mode !== "tui" || argumentAutocompleteInstalled) return;
-    const invocationPrefixes = pi.getCommands()
+    if (ctx.mode !== 'tui' || argumentAutocompleteInstalled) return;
+    const invocationPrefixes = pi
+      .getCommands()
       .filter(({ name, sourceInfo }) => {
         if (!/^context-bar(?::\d+)?$/u.test(name)) return false;
         const sourcePath = resolve(ctx.cwd, sourceInfo.path);
         const packageRelativePath = relative(CONTEXT_BAR_PACKAGE_ROOT, sourcePath);
-        return packageRelativePath !== ".."
-          && !packageRelativePath.startsWith(`..${sep}`)
-          && !isAbsolute(packageRelativePath);
+        return (
+          packageRelativePath !== '..' &&
+          !packageRelativePath.startsWith(`..${sep}`) &&
+          !isAbsolute(packageRelativePath)
+        );
       })
       .map(({ name }) => `/${name}`);
     if (invocationPrefixes.length === 0) return;
     argumentAutocompleteInstalled = true;
 
     function argumentTextBeforeCursor(beforeCursor: string): string | undefined {
-      const invocation = invocationPrefixes.find((prefix) =>
-        beforeCursor.startsWith(`${prefix} `) || beforeCursor.startsWith(`${prefix}\t`)
+      const invocation = invocationPrefixes.find(
+        (prefix) => beforeCursor.startsWith(`${prefix} `) || beforeCursor.startsWith(`${prefix}\t`),
       );
       return invocation ? beforeCursor.slice(invocation.length + 1) : undefined;
     }
 
     ctx.ui.addAutocompleteProvider((current) => ({
       async getSuggestions(lines, cursorLine, cursorCol, options) {
-        const line = lines[cursorLine] ?? "";
+        const line = lines[cursorLine] ?? '';
         const beforeCursor = line.slice(0, cursorCol);
         const argumentText = argumentTextBeforeCursor(beforeCursor);
         if (argumentText === undefined) {
@@ -461,7 +517,7 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
         return current.applyCompletion(lines, cursorLine, cursorCol, item, prefix);
       },
       shouldTriggerFileCompletion(lines, cursorLine, cursorCol) {
-        const line = lines[cursorLine] ?? "";
+        const line = lines[cursorLine] ?? '';
         const beforeCursor = line.slice(0, cursorCol);
         if (argumentTextBeforeCursor(beforeCursor) !== undefined) return true;
         return current.shouldTriggerFileCompletion?.(lines, cursorLine, cursorCol) ?? true;
@@ -470,7 +526,7 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
   }
 
   function installEditorIntegration(ctx: ExtensionContext): void {
-    if (ctx.mode !== "tui" || editorFactory) return;
+    if (ctx.mode !== 'tui' || editorFactory) return;
     previousEditorFactory = ctx.ui.getEditorComponent();
     const previous = previousEditorFactory;
     editorFactory = (tui, theme, keybindings) => {
@@ -483,7 +539,7 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
   }
 
   function restoreEditor(ctx: ExtensionContext): void {
-    if (ctx.mode !== "tui" || !editorFactory) return;
+    if (ctx.mode !== 'tui' || !editorFactory) return;
     if (ctx.ui.getEditorComponent() === editorFactory) {
       ctx.ui.setEditorComponent(previousEditorFactory);
     }
@@ -493,17 +549,17 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
   }
 
   function clearWidget(ctx: ExtensionContext): void {
-    if (ctx.mode !== "tui") return;
+    if (ctx.mode !== 'tui') return;
     if (widgetInstalled) {
       widgetInstalled = false;
       requestWidgetRender = undefined;
-      ctx.ui.setWidget(WIDGET_KEY, undefined, { placement: "aboveEditor" });
+      ctx.ui.setWidget(WIDGET_KEY, undefined, { placement: 'aboveEditor' });
     }
     restoreEditor(ctx);
   }
 
   function refresh(ctx: ExtensionContext): void {
-    if (ctx.mode !== "tui") return;
+    if (ctx.mode !== 'tui') return;
     if (!enabled) {
       clearWidget(ctx);
       return;
@@ -536,12 +592,17 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
           },
         };
       },
-      { placement: "aboveEditor" },
+      { placement: 'aboveEditor' },
     );
   }
 
-  pi.on("session_start", (event, ctx) => {
-    log.info("session.start", { reason: event.reason, sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.() });
+  pi.on('session_start', (event, ctx) => {
+    log.info('session.start', {
+      reason: event.reason,
+      sessionId: (
+        ctx.sessionManager as { getSessionId?: () => string } | undefined
+      )?.getSessionId?.(),
+    });
     enabled = restoreToggle(ctx, STATE_ENTRY_TYPE, true);
     openAICodexMeter = restoreCodexMeter(ctx);
     providerRequestFingerprint = undefined;
@@ -550,7 +611,7 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
       systemPromptOptions = undefined;
       messages = loadSessionMessages(ctx);
     } else {
-      systemPrompt = "";
+      systemPrompt = '';
       systemPromptOptions = undefined;
       messages = [];
     }
@@ -560,26 +621,26 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
     void refreshCodexUsage(ctx);
   });
 
-  pi.on("before_agent_start", (event, ctx) => {
+  pi.on('before_agent_start', (event, ctx) => {
     if (!enabled) return;
     systemPrompt = event.systemPrompt;
     systemPromptOptions = event.systemPromptOptions;
     refresh(ctx);
   });
 
-  pi.on("agent_start", (_event, ctx) => {
+  pi.on('agent_start', (_event, ctx) => {
     if (!enabled) return;
     systemPrompt = ctx.getSystemPrompt();
     refresh(ctx);
   });
 
-  pi.on("context", (event, ctx) => {
+  pi.on('context', (event, ctx) => {
     if (!enabled) return;
     messages = event.messages as ContextMessageLike[];
     refresh(ctx);
   });
 
-  pi.on("message_end", (event, ctx) => {
+  pi.on('message_end', (event, ctx) => {
     if (!enabled) return;
     const message = event.message as ContextMessageLike;
     messages = [...messages, message];
@@ -589,38 +650,43 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
     refresh(ctx);
   });
 
-  pi.on("agent_settled", (_event, ctx) => {
+  pi.on('agent_settled', (_event, ctx) => {
     refresh(ctx);
     void refreshCodexUsage(ctx);
   });
-  pi.on("model_select", (_event, ctx) => {
+  pi.on('model_select', (_event, ctx) => {
     refresh(ctx);
     void refreshCodexUsage(ctx);
   });
 
-  pi.on("session_compact", (_event, ctx) => {
+  pi.on('session_compact', (_event, ctx) => {
     providerRequestFingerprint = undefined;
     if (!enabled) return;
     messages = loadSessionMessages(ctx);
     refresh(ctx);
   });
 
-  pi.on("session_tree", (_event, ctx) => {
+  pi.on('session_tree', (_event, ctx) => {
     const nextMeter = restoreCodexMeter(ctx);
     if (openAICodexMeter !== nextMeter) {
       openAICodexMeter = nextMeter;
-      if (ctx.model?.provider === "openai") void refreshCodexUsage(ctx);
+      if (ctx.model?.provider === 'openai') void refreshCodexUsage(ctx);
     }
     if (!enabled) return;
     messages = loadSessionMessages(ctx);
     refresh(ctx);
   });
 
-  pi.on("session_shutdown", (event, ctx) => {
-    log.info("session.shutdown", { reason: event.reason, sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.() });
+  pi.on('session_shutdown', (event, ctx) => {
+    log.info('session.shutdown', {
+      reason: event.reason,
+      sessionId: (
+        ctx.sessionManager as { getSessionId?: () => string } | undefined
+      )?.getSessionId?.(),
+    });
     stopCodexUsageAuthPoll();
     messages = [];
-    systemPrompt = "";
+    systemPrompt = '';
     systemPromptOptions = undefined;
     providerRequestFingerprint = undefined;
     snapshot = emptySnapshot();
@@ -635,7 +701,7 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
 
   function clearAccountingInputs(): void {
     messages = [];
-    systemPrompt = "";
+    systemPrompt = '';
     systemPromptOptions = undefined;
   }
 
@@ -647,7 +713,7 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
 
   function setEnabled(nextEnabled: boolean, ctx: ExtensionContext): void {
     if (enabled === nextEnabled) {
-      if (ctx.hasUI) ctx.ui.notify(`context-bar is already ${enabled ? "on" : "off"}`, "info");
+      if (ctx.hasUI) ctx.ui.notify(`context-bar is already ${enabled ? 'on' : 'off'}`, 'info');
       return;
     }
     enabled = nextEnabled;
@@ -662,97 +728,112 @@ export default function contextBar(pi: ExtensionAPI, dependencies: ContextBarDep
       resetCodexUsage(ctx);
       clearAccountingInputs();
     }
-    if (ctx.hasUI) ctx.ui.notify(`context-bar ${enabled ? "enabled" : "disabled"}`, "info");
+    if (ctx.hasUI) ctx.ui.notify(`context-bar ${enabled ? 'enabled' : 'disabled'}`, 'info');
   }
 
-  pi.registerCommand("context-bar", {
-    description: "Toggle or inspect context-window composition and Codex usage",
+  pi.registerCommand('context-bar', {
+    description: 'Toggle or inspect context-window composition and Codex usage',
     getArgumentCompletions: (prefix) => {
       if (/\s/u.test(prefix)) return null;
       return contextBarArgumentCompletions(prefix);
     },
     handler: async (args, ctx) => {
       const action = args.trim().toLowerCase();
-      log.info("command.context-bar", { sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.(), action: action || "toggle" });
-      if (action === "--help" || action === "-h") {
+      log.info('command.context-bar', {
+        sessionId: (
+          ctx.sessionManager as { getSessionId?: () => string } | undefined
+        )?.getSessionId?.(),
+        action: action || 'toggle',
+      });
+      if (action === '--help' || action === '-h') {
         emitHelp(ctx);
       } else if (!action) {
         const nextEnabled = !enabled;
         if (nextEnabled) loadCommandInputs(ctx);
         setEnabled(nextEnabled, ctx);
         if (nextEnabled) await refreshCodexUsage(ctx, true);
-      } else if (action === "on") {
+      } else if (action === 'on') {
         const wasEnabled = enabled;
         if (!enabled) loadCommandInputs(ctx);
         setEnabled(true, ctx);
         if (!wasEnabled) await refreshCodexUsage(ctx, true);
-      } else if (action === "off") setEnabled(false, ctx);
-      else if (action === "codex-on" || action === "codex-off") {
-        const next = action === "codex-on";
+      } else if (action === 'off') setEnabled(false, ctx);
+      else if (action === 'codex-on' || action === 'codex-off') {
+        const next = action === 'codex-on';
         try {
           preferences.saveCodexMeter(next);
         } catch {
-          const message = "Could not save Context Bar preferences. Codex meter is unchanged; check access to the Pi agent directory and try again.";
-          if (ctx.hasUI) ctx.ui.notify(message, "error");
+          const message =
+            'Could not save Context Bar preferences. Codex meter is unchanged; check access to the Pi agent directory and try again.';
+          if (ctx.hasUI) ctx.ui.notify(message, 'error');
           else console.error(message);
           return;
         }
         if (openAICodexMeter !== next) {
           openAICodexMeter = next;
-          if (ctx.model?.provider === "openai") await refreshCodexUsage(ctx);
+          if (ctx.model?.provider === 'openai') await refreshCodexUsage(ctx);
         }
         if (ctx.hasUI) {
-          const state = `Codex account meter for OpenAI subscription models: ${next ? "on" : "off"}. Saved for future sessions.`;
-          const error = next && ctx.model?.provider === "openai" ? codexUsageError : undefined;
-          ctx.ui.notify(error ? `${state} ${error}` : state, error ? "warning" : "info");
+          const state = `Codex account meter for OpenAI subscription models: ${next ? 'on' : 'off'}. Saved for future sessions.`;
+          const error = next && ctx.model?.provider === 'openai' ? codexUsageError : undefined;
+          ctx.ui.notify(error ? `${state} ${error}` : state, error ? 'warning' : 'info');
         }
-      } else if (action === "refresh") {
+      } else if (action === 'refresh') {
         if (!enabled) {
           invalidateCodexUsage(ctx);
-          if (ctx.hasUI) ctx.ui.notify("Enable Context Bar before refreshing Codex usage", "warning");
+          if (ctx.hasUI)
+            ctx.ui.notify('Enable Context Bar before refreshing Codex usage', 'warning');
           return;
         }
         if (isOffline()) {
           invalidateCodexUsage(ctx);
-          if (ctx.hasUI) ctx.ui.notify("Codex usage refresh is unavailable while PI_OFFLINE is enabled", "warning");
+          if (ctx.hasUI)
+            ctx.ui.notify(
+              'Codex usage refresh is unavailable while PI_OFFLINE is enabled',
+              'warning',
+            );
           return;
         }
         if (!supportsCodexMeter(ctx)) {
           invalidateCodexUsage(ctx);
           if (ctx.hasUI) {
-            const message = ctx.model?.provider === "openai" && ctx.modelRegistry.isUsingOAuth(ctx.model)
-              ? "Use /context-bar codex-on to show usage from your separate openai-codex login."
-              : "Codex usage refresh requires an active OAuth-authenticated Codex model";
-            ctx.ui.notify(message, "warning");
+            const message =
+              ctx.model?.provider === 'openai' && ctx.modelRegistry.isUsingOAuth(ctx.model)
+                ? 'Use /context-bar codex-on to show usage from your separate openai-codex login.'
+                : 'Codex usage refresh requires an active OAuth-authenticated Codex model';
+            ctx.ui.notify(message, 'warning');
           }
           return;
         }
         await refreshCodexUsage(ctx, true);
         if (ctx.hasUI) {
           ctx.ui.notify(
-            codexUsageError ?? (codexUsage ? "Codex usage refreshed" : "Codex usage is unavailable"),
-            codexUsageError ? "warning" : "info",
+            codexUsageError ??
+              (codexUsage ? 'Codex usage refreshed' : 'Codex usage is unavailable'),
+            codexUsageError ? 'warning' : 'info',
           );
         }
-      } else if (action === "status") {
+      } else if (action === 'status') {
         loadCommandInputs(ctx);
         computeSnapshot(ctx);
         if (!isCodexUsageEligible(ctx)) invalidateCodexUsage(ctx);
         if (ctx.hasUI) {
-          const contextStatus = formatContextStatus(snapshot, enabled, ctx.ui.theme, activeEditor?.borderColor);
+          const contextStatus = formatContextStatus(
+            snapshot,
+            enabled,
+            ctx.ui.theme,
+            activeEditor?.borderColor,
+          );
           const codexStatus = codexUsage
-            ? `${formatCodexUsageDetails(codexUsage, now(), codexUsageStale)}${codexUsageError ? `\nLast refresh failed: ${codexUsageError}` : ""}`
+            ? `${formatCodexUsageDetails(codexUsage, now(), codexUsageStale)}${codexUsageError ? `\nLast refresh failed: ${codexUsageError}` : ''}`
             : codexUsageError
               ? `Codex usage unavailable · ${codexUsageError}`
               : undefined;
-          ctx.ui.notify(
-            codexStatus ? `${contextStatus}\n\n${codexStatus}` : contextStatus,
-            "info",
-          );
+          ctx.ui.notify(codexStatus ? `${contextStatus}\n\n${codexStatus}` : contextStatus, 'info');
         }
         if (!enabled) clearAccountingInputs();
       } else if (ctx.hasUI) {
-        ctx.ui.notify(COMMAND_USAGE, "warning");
+        ctx.ui.notify(COMMAND_USAGE, 'warning');
       }
     },
   });

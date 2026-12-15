@@ -2,7 +2,6 @@
 
 Status: **draft; not executable and not execution authorization**.
 
-
 ## Current connected V3 preparation handoff
 
 `runTrial -> finalizeOwnedTrial -> superviseAuthorization -> inertGradingOwner ->
@@ -40,6 +39,7 @@ Current owned-preparation increment: `grading-owner.ts` constructs the fixed Doc
 **Host command sheet — NOT RUNNABLE.** The command template fixes network-none, UID/GID > 0, read-only root, cap-drop ALL, no-new-privileges, private IPC, init, 64 PIDs, 512 MiB, one CPU, restricted 64 MiB tmpfs, pull-never, RO `/harness/guild` and RW `/evidence`, and a fixed `/usr/bin/env -i … /usr/bin/node /harness/guild/grading-bootstrap.ts` entry. No real image, host UID/GID, mount roots, producer owner or approved source/runtime hashes have been selected. Test SHA-256 strings are explicitly synthetic and cannot be used as an image selection.
 
 Before operational connection, review and implement:
+
 - Complete immutable image configuration/runtime/loader/library roster. Current inert image-file validation permits only `/usr/bin/env` and `/usr/bin/node` executable commitments, **not a complete runnable image inventory**. It rejects arbitrary/private roster entries but cannot inspect image contents.
 - Exact producer code roster and maintained attempt-to-owner registration; a Docker label is a correlation field, not self-authenticating authority. Only a trusted supervisor may select the producer ID, owner name, image and exchange mapping.
 - A concrete trusted host command adapter with independent Docker daemon responses, bounded launch/cleanup and operator abort procedure. The test boundary cannot certify daemon provenance or descendant death. Existing five-second grading window includes preparation (4500 ms observation/preparation, 500 ms cleanup); no timeout extension is granted. The distinct synthetic/readiness/verifier contracts below are unchanged.
@@ -74,14 +74,14 @@ The only permitted future mount layout remains RO `/harness/guild` (exact code r
 
 Request permission for a concrete, narrow implementation delta before modifying operational gates. Load-bearing locations, identified by symbol/behavior rather than mutable line numbers:
 
-| File under `evaluation/src/` | Required review |
-| --- | --- |
-| `campaign.ts` | Native availability/admission stop; candidate receipt settlement rejection; nonempty v2 history rejection |
-| `campaign-execution.ts` | Single assembly/runner and shared fresh/resume `receiptFor()` contract |
-| `pi-driver.ts` | Early stop before credentials and admitted preparation |
-| `native-preload.ts` | Bound candidate stop before runtime observation and SDK imports |
-| `admitted-native-launch.ts` | Genuine admission/lease preparation and launch transaction |
-| `trial-receipt.ts` | Mandatory native audit and trusted expectations for fresh and historical receipts |
+| File under `evaluation/src/` | Required review                                                                                           |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `campaign.ts`                | Native availability/admission stop; candidate receipt settlement rejection; nonempty v2 history rejection |
+| `campaign-execution.ts`      | Single assembly/runner and shared fresh/resume `receiptFor()` contract                                    |
+| `pi-driver.ts`               | Early stop before credentials and admitted preparation                                                    |
+| `native-preload.ts`          | Bound candidate stop before runtime observation and SDK imports                                           |
+| `admitted-native-launch.ts`  | Genuine admission/lease preparation and launch transaction                                                |
+| `trial-receipt.ts`           | Mandatory native audit and trusted expectations for fresh and historical receipts                         |
 
 Do not simply delete stops or add arbitrary model-controlled bypass options. Pending native journal traversal must be supported coherently before actual preparation; accepted settlements/history require the reviewed receipt contract. No copied source, fabricated origins, stubbed configuration callbacks or legacy probe route may certify integration.
 
@@ -119,16 +119,16 @@ Preserve existing fixed timeout contracts: 2-second socket checks, 10-second ver
 6. Run negative cases on separately identified diagnostic evidence/campaign copies; preserve original successes and failures. Never mutate historical evidence in place or call corrupted copies original observations.
 7. Verify owned process/container termination and lease cleanup; retain final state and sanitized operator outcome.
 
-| Positive case | Required rejection case |
-| --- | --- |
-| Main-only admission | Changed config, invocation or committed launch prefix |
-| Guild available, abstaining | Unexpected child or wrong tool ceiling |
-| Labeled diagnostic serialized read-only/writer children | Overlap, recursion, UUID/PID/role/task mismatch, incorrect forwarded result |
-| Launch commitment before spawn | Failed append, cancellation, duplicate preparation, supervisor-file collision |
-| Supported request/response flow | Unknown schema fields, credential disclosure, changed continuation, unsupported framing, missing model/tier/cache/usage |
-| Fresh receipt and resumed re-audit | Missing, altered, extra, unsafe, duplicated or reordered evidence; auditor/implementation drift |
-| Durable first-pair pause and limits | Next admission without inspection; exhausted limits; unknown spend/time |
-| Owned cleanup | Timeout, interruption or uncertain cleanup never yields fabricated success |
+| Positive case                                           | Required rejection case                                                                                                 |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Main-only admission                                     | Changed config, invocation or committed launch prefix                                                                   |
+| Guild available, abstaining                             | Unexpected child or wrong tool ceiling                                                                                  |
+| Labeled diagnostic serialized read-only/writer children | Overlap, recursion, UUID/PID/role/task mismatch, incorrect forwarded result                                             |
+| Launch commitment before spawn                          | Failed append, cancellation, duplicate preparation, supervisor-file collision                                           |
+| Supported request/response flow                         | Unknown schema fields, credential disclosure, changed continuation, unsupported framing, missing model/tier/cache/usage |
+| Fresh receipt and resumed re-audit                      | Missing, altered, extra, unsafe, duplicated or reordered evidence; auditor/implementation drift                         |
+| Durable first-pair pause and limits                     | Next admission without inspection; exhausted limits; unknown spend/time                                                 |
+| Owned cleanup                                           | Timeout, interruption or uncertain cleanup never yields fabricated success                                              |
 
 Forced delegation is diagnostic only, never imposed on comparison trials. Offline fixtures establish maintained-path behavior, not real provider metadata or billing.
 

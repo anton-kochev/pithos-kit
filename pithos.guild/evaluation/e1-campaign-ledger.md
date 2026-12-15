@@ -74,43 +74,43 @@ These are cooperative local-filesystem controls, not hostile-code containment or
 
 The focused command for every cycle was `npm run eval:test` from `pithos.guild/`.
 
-| Slice | Observed RED |
-|---|---|
-| New private campaign API | Missing `campaign.ts` module |
-| Strict specification and frozen-input validation | Missing expected rejection |
-| Durable admission and settlement | Missing `admit` method |
-| Spend/trial limits and settlement validation | Missing expected rejection |
-| First-pair inspection | Missing `inspectFirstPair` method |
-| Monotonic active time and interrupted-handle protection | Missing `remainingMs` method |
-| Separate campaign/grading allowance | Missing `remainingActiveMs` method |
-| Exclusive lock and damaged journal rejection | Missing expected rejection |
-| Semantic replay despite valid checksums | Missing expected rejection for an invalid slot |
-| Decimal spend threshold | Expected `spend_limit` was absent for 0.3 + 0.6 at a 0.9 limit |
-| Returned admission isolation | Caller mutation caused a frozen-spec mismatch |
+| Slice                                                   | Observed RED                                                   |
+| ------------------------------------------------------- | -------------------------------------------------------------- |
+| New private campaign API                                | Missing `campaign.ts` module                                   |
+| Strict specification and frozen-input validation        | Missing expected rejection                                     |
+| Durable admission and settlement                        | Missing `admit` method                                         |
+| Spend/trial limits and settlement validation            | Missing expected rejection                                     |
+| First-pair inspection                                   | Missing `inspectFirstPair` method                              |
+| Monotonic active time and interrupted-handle protection | Missing `remainingMs` method                                   |
+| Separate campaign/grading allowance                     | Missing `remainingActiveMs` method                             |
+| Exclusive lock and damaged journal rejection            | Missing expected rejection                                     |
+| Semantic replay despite valid checksums                 | Missing expected rejection for an invalid slot                 |
+| Decimal spend threshold                                 | Expected `spend_limit` was absent for 0.3 + 0.6 at a 0.9 limit |
+| Returned admission isolation                            | Caller mutation caused a frozen-spec mismatch                  |
 
 Each returned GREEN with the same command after implementation.
 
 The complete twelve-slot/fresh-process test is an intentional integration pin. Its sensitivity was verified without disabling real controls:
 
-| Controlled mutation | Observed RED |
-|---|---|
+| Controlled mutation                                                               | Observed RED                                                                                                                                          |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Remove only the disposable test fixture's `head.json` before fresh-process reopen | Resume process failed with `Invalid campaign: unreadable, unsafe, or malformed journal record`, rather than returning twelve retained starts/finishes |
 
 The mutation was removed, the test returned GREEN, and no real campaign or user data was altered.
 
 Final verification observed on Node.js 24.20.0:
 
-| Command/check | Result |
-|---|---|
-| Guild `npm test` | 135/135 passed |
-| Guild `npm run typecheck` | Passed |
-| `npm run eval:test` | 49/49 passed |
-| `npm run eval:typecheck` | Passed |
-| `npm run eval -- validate` | Six tasks valid; approved bank digest unchanged |
-| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution |
-| Repository root `npm test` | 2/2 passed |
-| Guild `npm pack --dry-run --json` | 39 files; evaluation/private artifacts excluded |
-| `git diff --check` | Passed |
+| Command/check                                 | Result                                          |
+| --------------------------------------------- | ----------------------------------------------- |
+| Guild `npm test`                              | 135/135 passed                                  |
+| Guild `npm run typecheck`                     | Passed                                          |
+| `npm run eval:test`                           | 49/49 passed                                    |
+| `npm run eval:typecheck`                      | Passed                                          |
+| `npm run eval -- validate`                    | Six tasks valid; approved bank digest unchanged |
+| `npm run eval -- schedule e1-development-1 1` | Offline schedule generated; no execution        |
+| Repository root `npm test`                    | 2/2 passed                                      |
+| Guild `npm pack --dry-run --json`             | 39 files; evaluation/private artifacts excluded |
+| `git diff --check`                            | Passed                                          |
 
 No dependency, version, lockfile, prompt, production Guild source, or publish-metadata changes were made in this increment. Nothing was staged or committed. Independent review remains pending.
 

@@ -21,25 +21,25 @@ pi install -l ./pithos.translate
 ```yaml
 pi:
   extensions:
-    "@pithos-kit/translate": "npm:3.3.1"
+    '@pithos-kit/translate': 'npm:3.3.1'
 ```
 
 ## Commands
 
 Translate registers exactly one command. Its management arguments are flat, single-token, and directional.
 
-| Command | Action |
-|---|---|
-| `/translate` | Translate the latest completed assistant prose into a context-free card |
-| `/translate input-on` | Configure input translation if needed, then enable it |
-| `/translate input-off` | Disable input translation without requiring setup |
-| `/translate input-status` | Show the input scope, fixed English target, exact model, mode, timeout, and optional English check |
-| `/translate input-config` | Choose the authenticated exact input-translation model |
-| `/translate output-on` | Configure output translation if needed, then enable automatic display translation |
-| `/translate output-off` | Disable automatic output translation; bare manual translation remains available |
-| `/translate output-status` | Show the output scope, target language, exact model, mode, and timeout |
-| `/translate output-config` | Choose the output target language and authenticated exact model |
-| `/translate --help` | Show package-local help (`-h` also works) |
+| Command                    | Action                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------- |
+| `/translate`               | Translate the latest completed assistant prose into a context-free card                            |
+| `/translate input-on`      | Configure input translation if needed, then enable it                                              |
+| `/translate input-off`     | Disable input translation without requiring setup                                                  |
+| `/translate input-status`  | Show the input scope, fixed English target, exact model, mode, timeout, and optional English check |
+| `/translate input-config`  | Choose the authenticated exact input-translation model                                             |
+| `/translate output-on`     | Configure output translation if needed, then enable automatic display translation                  |
+| `/translate output-off`    | Disable automatic output translation; bare manual translation remains available                    |
+| `/translate output-status` | Show the output scope, target language, exact model, mode, and timeout                             |
+| `/translate output-config` | Choose the output target language and authenticated exact model                                    |
+| `/translate --help`        | Show package-local help (`-h` also works)                                                          |
 
 Unprefixed management arguments and nested two-token variants are not supported. Cancelling either configuration wizard makes no partial change. Turning an unconfigured direction off launches no setup and writes nothing.
 
@@ -47,10 +47,10 @@ Unprefixed management arguments and nested two-token variants are not supported.
 
 Translate uses only the scope from which Pi loaded the extension. User, project, and temporary scopes are isolated and do not inherit from or overwrite one another. Temporary state is additionally isolated by canonical extension source and working directory.
 
-| Loading scope | Storage |
-|---|---|
-| **user** | `~/.pi/agent/translate.json` (or the configured Pi agent directory) |
-| **project** | `<cwd>/.pi/translate.json` (using Pi's configured project directory name) |
+| Loading scope               | Storage                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------- |
+| **user**                    | `~/.pi/agent/translate.json` (or the configured Pi agent directory)               |
+| **project**                 | `<cwd>/.pi/translate.json` (using Pi's configured project directory name)         |
 | **temporary** (`pi -e ...`) | Process memory only, retained across extension/session recreation in that process |
 
 User and project files are replaced atomically. The strict direction-oriented shape is:
@@ -183,7 +183,7 @@ Automatic output translation is display-only and prioritizes complete visual rep
 5. Successful blocks render with a safe display-only marker:
 
    ```markdown
-   *Translated · French*
+   _Translated · French_
 
    Voici la réponse traduite…
    ```

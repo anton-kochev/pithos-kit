@@ -11,18 +11,18 @@
 
 `src/native-policy.ts` defines the closed, immutable `NATIVE_POLICY_V1` requirement set:
 
-| Field | Required value |
-| --- | --- |
-| `version` | `1` |
-| `node` | `v24.20.0` |
-| `pi`, `piAi` | `0.85.1` |
-| `model` | `openai-codex/gpt-6-astra` |
-| `api` | `openai-codex-responses` |
-| `thinking` | `high` |
-| `serviceTier` | `base` |
-| `transport` | `auto` |
+| Field            | Required value             |
+| ---------------- | -------------------------- |
+| `version`        | `1`                        |
+| `node`           | `v24.20.0`                 |
+| `pi`, `piAi`     | `0.85.1`                   |
+| `model`          | `openai-codex/gpt-6-astra` |
+| `api`            | `openai-codex-responses`   |
+| `thinking`       | `high`                     |
+| `serviceTier`    | `base`                     |
+| `transport`      | `auto`                     |
 | `authentication` | `scoped-codex-access-only` |
-| `evidence` | `native-v1` |
+| `evidence`       | `native-v1`                |
 
 These values identify requirements, not observed facts or tunable user configuration. Future reviewed changes need a new policy revision, not silent edits to v1. Auto transport can produce observed SSE or WebSocket requests; it is not a networking guarantee. The evidence identifier does not certify that the current producer records supply every required launch/auth/continuation binding.
 
@@ -47,8 +47,8 @@ Package command: `npm run eval:test`.
 - Compatibility: existing v1 tests continue to pass; old native records remain unchanged and inspectable without being upgraded.
 - An approval pin compares the policy against an explicit independently written requirement table. A temporary copied policy/test verified its sensitivity; the maintained policy and active guards were never changed.
 
-| Controlled mutation | Test that went red | Diagnostic |
-| --- | --- | --- |
+| Controlled mutation                      | Test that went red                       | Diagnostic                             |
+| ---------------------------------------- | ---------------------------------------- | -------------------------------------- |
 | Copied policy changes Node to `v24.19.0` | `npm run eval:test`: reviewed-policy pin | Actual `v24.19.0`, expected `v24.20.0` |
 
 The exit trap removed both sensitivity copies; the maintained suite is rerun after cleanup. No SDK/provider probes, runtime patches, dependency changes, paid review, staging or commits are part of this increment.
