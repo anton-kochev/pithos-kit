@@ -163,8 +163,9 @@ async function extractQuestions(ctx: ExtensionCommandContext, assistantText: str
 			const started = Date.now();
 			log.info("model.extract_questions.start", { sessionId: (ctx.sessionManager as { getSessionId?: () => string } | undefined)?.getSessionId?.(), ...modelMetadata(ctx.model) });
 			const auth = await ctx.modelRegistry.getApiKeyAndHeaders(ctx.model!);
-			if (!auth.ok || !auth.apiKey) {
-				throw new Error(auth.ok ? `No API key for ${ctx.model!.provider}` : auth.error);
+			// OAuth logins (e.g. google-ai-ultra) authenticate by header with no API key.
+			if (!auth.ok) {
+				throw new Error(auth.error);
 			}
 
 			const userMessage: UserMessage = {
@@ -179,6 +180,7 @@ async function extractQuestions(ctx: ExtensionCommandContext, assistantText: str
 				{
 					apiKey: auth.apiKey,
 					headers: auth.headers,
+					env: auth.env,
 					signal: loader.signal,
 					...getToolChoiceOption(ctx.model!),
 				},
