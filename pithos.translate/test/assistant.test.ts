@@ -73,6 +73,15 @@ describe("translation response contract", () => {
     }
   });
 
+  it("decodes a Gemini-shaped response: thought summary plus text carrying a base64 thought signature", async () => {
+    const markdown = "This is a translation test.";
+    const result = await translateResponse([
+      { type: "thinking", thinking: "**Translating the sentence**", thinkingSignature: "CiQBjz1rX3Ag==" },
+      { ...translationText(markdown), textSignature: "EpQCCpECAdHtim9Tq0Jx+Lf2Vb3/w==" },
+    ]);
+    assert.deepEqual(result, { ok: true, markdown, usage });
+  });
+
   it("rejects commentary-only responses even if the commentary contains a valid translation object", async () => {
     const result = await translateResponse([phasedText(JSON.stringify({ translation: "Unfinished draft" }), "commentary")]);
     assert.equal(result.ok, false);

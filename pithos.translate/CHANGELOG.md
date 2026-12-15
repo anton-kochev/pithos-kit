@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Document how to use Gemini (`google-ai-ultra/...`, `google/...` and `google-vertex/...`) models.
+
 ## 3.3.0
 
 ### Added
