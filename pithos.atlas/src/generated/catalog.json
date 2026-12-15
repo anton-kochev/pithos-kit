@@ -189,8 +189,8 @@
     },
     {
       "name": "@pithos-kit/context-bar",
-      "version": "0.4.1",
-      "description": "A context-window composition bar with ChatGPT Codex subscription usage for Pi.",
+      "version": "0.5.0",
+      "description": "A context-window composition bar with ChatGPT Codex and Google AI Ultra subscription usage for Pi.",
       "pi": {
         "extensions": [
           "./extensions"
@@ -198,12 +198,12 @@
       },
       "pithosKit": {
         "displayName": "Context Bar",
-        "summary": "Show context-window composition above the editor and ChatGPT Codex usage in the footer.",
+        "summary": "Show context-window composition above the editor and Codex or Google AI Ultra usage in the footer.",
         "minimumPi": ">=1.0.0",
         "commands": [
           {
             "name": "context-bar",
-            "summary": "Toggle or inspect context composition and Codex subscription usage.",
+            "summary": "Toggle or inspect context composition and subscription usage.",
             "usage": "/context-bar [on|off|status|refresh|codex-on|codex-off|--help]"
           }
         ],
@@ -216,7 +216,7 @@
           {
             "kind": "environment",
             "key": "PI_OFFLINE",
-            "summary": "Disable ChatGPT Codex usage requests when true, yes, or 1."
+            "summary": "Disable Codex and Google AI Ultra usage requests when true, yes, or 1."
           }
         ]
       }

@@ -14,7 +14,7 @@ const packages = [
   { directory: 'pithos.aegis', shortName: 'aegis', version: '0.3.0' },
   { directory: 'pithos.compass', shortName: 'compass', version: '0.1.0' },
   { directory: 'pithos.guild', shortName: 'guild', version: '0.19.0' },
-  { directory: 'pithos.context-bar', shortName: 'context-bar', version: '0.4.1' },
+  { directory: 'pithos.context-bar', shortName: 'context-bar', version: '0.5.0' },
   { directory: 'pithos.plan', shortName: 'plan', version: '0.8.0' },
   { directory: 'pithos.themes', shortName: 'themes', version: '0.2.0' },
   { directory: 'pithos.translate', shortName: 'translate', version: '3.3.1' },
