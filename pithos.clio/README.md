@@ -113,6 +113,8 @@ Optional project-local `.pi/clio.json`. Every field is optional; unknown or malf
   - Scores run from 0 to 3.
   - `collectThreshold` is the minimum for a session excerpt to reach the worker.
   - `gateThreshold` is the minimum for an edit to be committed without review.
+  - Any classifier registered in Pi works as `provider/model-id` (nested IDs such as `openrouter/typesafe/jev-1.14` are supported).
+  - Non-OpenAI options built into Pi include hosted providers (`openrouter`, `vercel-ai-gateway`, `cloudflare-workers-ai`, `baseten`, `typesafe`, `opencode`, `opencode-go`, `github-copilot`, `radius` — serving models such as TypeSafe Jev, Cloudflare Clef, Google `gemini-decision-1` via aggregators, Perplexity Decider, and Microsoft Decision), local `llama.cpp` routers (native decision GGUF models or loaded chat models via next-token probabilities), and custom provider extensions. Pi's direct `google` and `anthropic` providers do not expose a classifier API.
   - For `openai/...` classifiers, Pi needs API-key authentication, not a ChatGPT login. See Translate's README, section "OpenAI Decisions setup".
 - `maxContextTokens`: the worker's context budget. It defaults to the smaller of 64k and half the model's context window. Reasoning is not counted.
 - `maxCommits`: the most commits one run covers; larger ranges keep the newest.
