@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import {
   GUILD_MEMBER_ALIASES,
   GUILD_PROFILE_DEFINITIONS,
+  GUILD_PROFILE_LIST,
   GUILD_PROFILES,
   GUILD_ROLE_DEFINITIONS,
   GUILD_ROLES,
@@ -19,9 +20,11 @@ import {
 } from "../src/agents";
 
 describe("canonical Guild role/profile registry", () => {
-  it("defines five roles, seven profiles, and only the 29 supported pairs", () => {
+  it("defines five roles, nine profiles, and only the 37 supported pairs", () => {
     assert.deepEqual(GUILD_ROLES, ["explorer", "architect", "coder", "reviewer", "writer"]);
-    assert.deepEqual(GUILD_PROFILES, ["general", "frontend", "angular", "typescript", "dotnet", "rust", "go"]);
+    assert.deepEqual(GUILD_PROFILES, ["general", "frontend", "angular", "vue", "svelte", "typescript", "dotnet", "rust", "go"]);
+
+    assert.equal(GUILD_PROFILE_LIST, "general, frontend, angular, vue, svelte, typescript, dotnet, rust, or go");
 
     for (const role of GUILD_ROLES) assert.equal(isGuildRole(role), true);
     for (const profile of GUILD_PROFILES) assert.equal(isGuildProfile(profile), true);
@@ -31,7 +34,7 @@ describe("canonical Guild role/profile registry", () => {
     const targets = GUILD_ROLES.flatMap((role) =>
       GUILD_ROLE_PROFILES[role].map((profile) => createGuildTarget(role, profile)),
     );
-    assert.equal(new Set(targets).size, 29);
+    assert.equal(new Set(targets).size, 37);
     assert.deepEqual(GUILD_TARGETS, targets);
     assert.equal(Object.isFrozen(GUILD_TARGETS), true);
     assert.equal(Object.isFrozen(GUILD_ROLE_PROFILES), true);
@@ -153,12 +156,16 @@ describe("canonical Guild role/profile registry", () => {
       assert.match(prompt, /repository evidence[\s\S]*(?:supported|actual)[\s\S]*versions?/i);
       assert.match(prompt, /only when[\s\S]*relevant/i);
       assert.doesNotMatch(prompt, /\b(?:skills?|practices?|protocols?|routing)\b/i);
-      assert.doesNotMatch(prompt, /(?:Angular|TypeScript|Node(?:\.js)?|\.NET|C#|Rust)\s+v?\d/i);
+      assert.doesNotMatch(prompt, /(?:Angular|Vue|Svelte(?:Kit)?|TypeScript|Node(?:\.js)?|\.NET|C#|Rust)\s+v?\d/i);
     }
 
     assert.match(prompts.general, /cross-cutting[\s\S]*boundaries[\s\S]*failure[\s\S]*testing/i);
     assert.match(prompts.frontend, /components[\s\S]*state[\s\S]*rendering[\s\S]*accessibility[\s\S]*performance/i);
     assert.match(prompts.angular, /components[\s\S]*templates[\s\S]*dependency injection[\s\S]*reactivity[\s\S]*forms[\s\S]*testing/i);
+    assert.match(prompts.vue, /components[\s\S]*templates[\s\S]*reactivity[\s\S]*composables[\s\S]*testing/i);
+    assert.match(prompts.vue, /Composition API or Options API/);
+    assert.match(prompts.svelte, /components[\s\S]*reactivity[\s\S]*runes[\s\S]*stores[\s\S]*SvelteKit[\s\S]*testing/i);
+    assert.match(prompts.svelte, /do not migrate between legacy and runes syntax/i);
     assert.match(prompts.typescript, /type modeling[\s\S]*runtime[\s\S]*modules[\s\S]*asynchronous/i);
     assert.match(prompts.dotnet, /project boundaries[\s\S]*runtime[\s\S]*dependency injection[\s\S]*persistence[\s\S]*asynchronous[\s\S]*testing/i);
     assert.match(prompts.rust, /ownership[\s\S]*errors[\s\S]*concurrency[\s\S]*Cargo[\s\S]*unsafe[\s\S]*testing/i);

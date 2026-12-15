@@ -444,7 +444,7 @@ test("native audit requires tool completion before the next assistant attempt", 
 });
 
 test("native audit supports all canonical roles/profiles and multi-turn child tool workflows", () => {
-  for (const role of ["explorer", "architect", "coder", "reviewer"]) for (const profile of ["general", "frontend", "angular", "typescript", "dotnet", "rust", "go"]) {
+  for (const role of ["explorer", "architect", "coder", "reviewer"]) for (const profile of ["general", "frontend", "angular", "vue", "svelte", "typescript", "dotnet", "rust", "go"]) {
     const result = auditNativeEvidence(delegated(role, profile));
     assert.equal(result.processes, 2); assert.equal(result.requests, 4); assert.deepEqual(result.targets, [`${role}/${profile}`]);
   }

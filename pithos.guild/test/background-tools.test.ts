@@ -189,7 +189,7 @@ test("background admission supports every canonical target and keeps TDD coder-o
   {role: "writer", profile: "go", task: "Work"},
   {...required, profile: "golang"},
  ]) await assert.rejects(execute(f, "guild_start", input), /unavailable/);
- assert.equal(admitted.length, 30);
+ assert.equal(admitted.length, 38);
 });
 const usage = {input: 7, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 9, cost: {input: 1, output: 1, cacheRead: 0, cacheWrite: 0, total: 2}};
 const report = {protocol: "guild/2", version: 2, runId: "run", taskId: "task", role: "coder", profile: "typescript", taskOutcome: "succeeded", summary: "child claims", compliance: [], blockers: [], limitations: [], payload: {changes: [], verification: []}};

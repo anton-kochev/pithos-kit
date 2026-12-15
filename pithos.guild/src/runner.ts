@@ -348,6 +348,8 @@ const GUILD_PROFILE_PROMPT_URLS = {
 	general: new URL("../agents/profiles/general.md", import.meta.url),
 	frontend: new URL("../agents/profiles/frontend.md", import.meta.url),
 	angular: new URL("../agents/profiles/angular.md", import.meta.url),
+	vue: new URL("../agents/profiles/vue.md", import.meta.url),
+	svelte: new URL("../agents/profiles/svelte.md", import.meta.url),
 	typescript: new URL("../agents/profiles/typescript.md", import.meta.url),
 	dotnet: new URL("../agents/profiles/dotnet.md", import.meta.url),
 	rust: new URL("../agents/profiles/rust.md", import.meta.url),

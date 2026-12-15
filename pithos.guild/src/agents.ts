@@ -12,6 +12,8 @@ export const GUILD_PROFILES = Object.freeze([
 	"general",
 	"frontend",
 	"angular",
+	"vue",
+	"svelte",
 	"typescript",
 	"dotnet",
 	"rust",
@@ -19,6 +21,10 @@ export const GUILD_PROFILES = Object.freeze([
 ] as const);
 
 export type GuildProfile = (typeof GUILD_PROFILES)[number];
+
+/** Every canonical profile as prose, e.g. "general, frontend, …, or go", for tool guidance. */
+export const GUILD_PROFILE_LIST = `${GUILD_PROFILES.slice(0, -1).join(", ")}, or ${GUILD_PROFILES.at(-1)}`;
+
 export type GuildTarget = `${Exclude<GuildRole, "writer">}/${GuildProfile}` | "writer/general";
 
 // One supported-pair policy serves validation, completion, and interactive selection.
@@ -105,6 +111,14 @@ export const GUILD_PROFILE_DEFINITIONS = Object.freeze({
 	angular: Object.freeze({
 		description: "Angular application engineering guidance.",
 		expertise: "Angular components, templates, dependency injection, reactivity, forms, and testing.",
+	}),
+	vue: Object.freeze({
+		description: "Vue application engineering guidance.",
+		expertise: "Vue single-file components, templates, reactivity, composables, routing, stores, and testing.",
+	}),
+	svelte: Object.freeze({
+		description: "Svelte and SvelteKit application engineering guidance.",
+		expertise: "Svelte components, reactivity, stores, SvelteKit routing and data loading, rendering, and testing.",
 	}),
 	typescript: Object.freeze({
 		description: "TypeScript and JavaScript engineering guidance.",

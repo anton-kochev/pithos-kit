@@ -10,6 +10,7 @@ import { Check } from "typebox/value";
 import {
 	GUILD_MEMBER_ALIASES,
 	GUILD_PROFILES,
+	GUILD_PROFILE_LIST,
 	GUILD_PROFILE_DEFINITIONS,
 	GUILD_ROLES,
 	GUILD_ROLE_DEFINITIONS,
@@ -1404,7 +1405,7 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 		description: [
 			"Blocking handover: hand one task to an isolated canonical Guild role/profile target and wait for completion. Prefer guild_start for background delegation when available.",
 			"Roles own permissions: explorer, architect, and reviewer are read-only; coder is write-enabled; writer can edit writing artifacts without shell or web access.",
-			"Profiles select expertise: general, frontend, angular, typescript, dotnet, rust, or go. Writer supports only general.",
+			`Profiles select expertise: ${GUILD_PROFILE_LIST}. Writer supports only general.`,
 		].join(" "),
 		promptSnippet: "Blocking delegation to a Guild role/profile; prefer guild_start for background work when available",
 		promptGuidelines: [
@@ -1416,7 +1417,7 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 			"For reviewer, supply the original requirement preferably verbatim, user constraints and decisions quoted verbatim, separately from implementer assumptions and anything else agent-proposed, exact scope and comparison, optional plan/rationale, and actual verification evidence and limitations. A plan is optional. Use explicit local file paths for longer context and instruct the child to read those files; preserve material requirements, omit unrelated context and secrets. Reviewers independently challenge plan and implementation, not just plan conformance.",
 			"Blocking guild_handover children do not inherit the parent conversation and cannot ask questions. Close review context gaps and request another review; ask the user only when information is unavailable. Never present a limited review as complete. Run at most two review rounds per increment; after the second, report the remaining findings to the user and let them decide instead of reviewing again. Do not edit files while a review of them is running.",
 			...TDD_PARENT_GUIDELINES,
-			"Choose the profile from repository evidence: general, frontend, angular, typescript, dotnet, rust, or go.",
+			`Choose the profile from the stack of the files the task will change: ${GUILD_PROFILE_LIST}; use general when no single stack fits. Split work that changes several stacks into one handover per stack.`,
 		],
 		parameters: GUILD_HANDOVER_PARAMETERS,
 		prepareArguments: prepareLegacyArguments,

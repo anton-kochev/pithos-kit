@@ -8,6 +8,7 @@
 
 ### Added
 
+- Guild adds `vue` and `svelte` profiles for every engineering role (37 role/profile pairs). Tool guidance builds its profile list from the registry, so new profiles appear without hand edits.
 - The Guild panel marks each run by phase: running runs spin with pi's loader frames, queued runs show `○`, waiting `◐` and stopping `◌`. The spinner repaints only while a run is running. Under each task, a `Now:` row shows the run's current or latest tool action, such as `→ Reading src/a.ts.` or `✓ Searched file contents in src.`; queued runs and the run whose session is expanded get no `Now:` row.
 - The Guild session Activity view says why, not just what. Each step opens with the child's own short reason, then folds its finished tools into one indented line such as `✓ Read 6 files · searched 4 times · ran 1 command`. Children are asked to write one sentence before each tool batch, leading with the reason rather than listing files. When a child writes none, the bold title of its reasoning summary is used instead. Failures, requests, unfinished tools and parent questions keep their own line, and Tab details shows full reasoning summaries under **Reasoning**. Reasoning signatures and redacted or encrypted reasoning are still never stored or shown.
 - New package `@pithos-kit/compass`. It stops a turn that passes a cost, model-call, delegation, changed-line or new-file limit and asks whether to go on, and it keeps the user's own messages verbatim at the top of every compaction summary.
