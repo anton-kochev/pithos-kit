@@ -57,6 +57,23 @@ function codexUsageResponse(primary = 68, secondary = 74): Response {
   );
 }
 
+function geminiUsageResponse(
+  remainingPercentage = 84.3,
+  resetTime = '2027-01-01T08:00:00Z',
+): Response {
+  return new Response(
+    JSON.stringify({
+      remainingPercentage,
+      resetTime,
+      modelUsages: [
+        { modelId: 'gemini-4-hydrogen', usedPercentage: 6.3 },
+        { modelId: 'gemini-4-neon', usedPercentage: 93.7 },
+      ],
+    }),
+    { status: 200 },
+  );
+}
+
 function createHarness(branch: any[] = [], options: HarnessOptions = {}) {
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<
@@ -256,7 +273,7 @@ describe('context-bar extension', () => {
     assert.deepEqual(providers, []);
     await run('codex-on');
     assert.deepEqual(harness.entries, []);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 12% · week 34%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 12% · wk 34%');
     assert.deepEqual([...new Set(providers)], ['openai-codex']);
     assert.deepEqual(requests, ['https://chatgpt.com/backend-api/wham/usage']);
     assert.equal(harness.runtime.model.provider, 'openai');
@@ -285,7 +302,7 @@ describe('context-bar extension', () => {
     const next = createHarness([], options);
     await emit(next, 'session_start', { reason: 'new' });
     await flushBackground();
-    assert.equal(next.statuses.at(-1)?.text, 'Codex · 5h 12% · week 34%');
+    assert.equal(next.statuses.at(-1)?.text, 'Codex · 5h 12% · wk 34%');
     await emit(next, 'session_shutdown');
   });
 
@@ -307,15 +324,15 @@ describe('context-bar extension', () => {
       const next = createHarness(branch, options);
       await emit(next, 'session_start', { reason });
       await flushBackground();
-      assert.equal(next.statuses.at(-1)?.text, 'Codex · 5h 12% · week 34%', reason);
+      assert.equal(next.statuses.at(-1)?.text, 'Codex · 5h 12% · wk 34%', reason);
       await emit(next, 'session_tree');
       await flushBackground();
-      assert.equal(next.statuses.at(-1)?.text, 'Codex · 5h 12% · week 34%', `${reason}: tree`);
+      assert.equal(next.statuses.at(-1)?.text, 'Codex · 5h 12% · wk 34%', `${reason}: tree`);
       branch.pop();
       await emit(next, 'session_tree');
       assert.equal(
         next.statuses.at(-1)?.text,
-        'Codex · 5h 12% · week 34%',
+        'Codex · 5h 12% · wk 34%',
         `${reason}: empty branch`,
       );
       await emit(next, 'session_shutdown');
@@ -379,7 +396,7 @@ describe('context-bar extension', () => {
 
     rmSync(path, { recursive: true });
     await harness.commands.get('context-bar')!.handler('codex-on', harness.context);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 12% · week 34%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 12% · wk 34%');
     assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { openAICodexMeter: true });
     await emit(harness, 'session_shutdown');
   });
@@ -457,11 +474,11 @@ describe('context-bar extension', () => {
       },
     });
     await harness.commands.get('context-bar')!.handler('codex-on', harness.context);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · week 6% (resets in 1d)');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · wk 6% (↻ 1d)');
     now += 15_000;
     await emit(harness, 'agent_settled');
     await flushBackground();
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · week 6% (resets in 23h)');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · wk 6% (↻ 23h)');
     assert.equal(requests, 1);
   });
 
@@ -556,7 +573,7 @@ describe('context-bar extension', () => {
     await harness.commands.get('context-bar')!.handler('on', harness.context);
 
     assert.equal(fetches, 1);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · week 74%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · wk 74%');
   });
 
   it('supports idempotent explicit on and off arguments', async () => {
@@ -628,7 +645,7 @@ describe('context-bar extension', () => {
     assert.equal(fetches, 1);
     assert.deepEqual(harness.statuses.at(-1), {
       key: 'context-bar-codex-usage',
-      text: 'Codex · 5h 68% · week 74%',
+      text: 'Codex · 5h 68% · wk 74%',
     });
   });
 
@@ -651,7 +668,7 @@ describe('context-bar extension', () => {
 
     await harness.commands.get('context-bar')!.handler('refresh', harness.context);
     assert.equal(fetches, 2);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 20% · week 30%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 20% · wk 30%');
 
     currentTime += 60_000;
     await emit(harness, 'agent_settled');
@@ -675,14 +692,14 @@ describe('context-bar extension', () => {
 
     await emit(harness, 'session_start', { reason: 'startup' });
     await flushBackground();
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 12% · week 34%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 12% · wk 34%');
 
     currentAuth = { auth: { apiKey: codexToken('account-b') }, source: 'OAuth' };
     await emit(harness, 'agent_settled');
     await flushBackground();
 
     assert.equal(fetches, 2);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 56% · week 78%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 56% · wk 78%');
   });
 
   it('discards an in-flight response when the OAuth account changes', async () => {
@@ -706,9 +723,9 @@ describe('context-bar extension', () => {
     await flushBackground();
 
     assert.equal(fetches, 2);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 56% · week 78%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 56% · wk 78%');
     assert.equal(
-      harness.statuses.some(({ text }) => text === 'Codex · 5h 12% · week 34%'),
+      harness.statuses.some(({ text }) => text === 'Codex · 5h 12% · wk 34%'),
       false,
     );
   });
@@ -742,11 +759,11 @@ describe('context-bar extension', () => {
     await refresh;
 
     assert.equal(fetches, 3);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 56% · week 78%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 56% · wk 78%');
     assert.equal(
       harness.statuses
         .slice(statusCount)
-        .some(({ text }) => text === 'Codex · 5h 12% · week 34% · stale'),
+        .some(({ text }) => text === 'Codex · 5h 12% · wk 34% · stale'),
       false,
     );
   });
@@ -802,7 +819,7 @@ describe('context-bar extension', () => {
     currentTime += 31_000;
     await emit(harness, 'agent_settled');
     await waitFor(() => fetches === 2);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · week 74%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · wk 74%');
     await emit(harness, 'session_shutdown');
   });
 
@@ -817,7 +834,7 @@ describe('context-bar extension', () => {
 
     await emit(harness, 'session_start', { reason: 'startup' });
     await flushBackground();
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · week 74%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · wk 74%');
 
     currentAuth = undefined;
     await emit(harness, 'agent_settled');
@@ -845,7 +862,7 @@ describe('context-bar extension', () => {
     await flushBackground();
 
     assert.equal(harness.statuses.at(-1)?.text, 'Codex · usage unavailable');
-    assert.notEqual(harness.statuses.at(-1)?.text, 'Codex · 5h 12% · week 34% · stale');
+    assert.notEqual(harness.statuses.at(-1)?.text, 'Codex · 5h 12% · wk 34% · stale');
   });
 
   it('does not erase endpoint throttling when an auth check transiently fails', async () => {
@@ -1009,14 +1026,14 @@ describe('context-bar extension', () => {
     });
 
     await emit(harness, 'session_start', { reason: 'startup' });
-    await waitFor(() => harness.statuses.at(-1)?.text === 'Codex · 5h 12% · week 34%');
+    await waitFor(() => harness.statuses.at(-1)?.text === 'Codex · 5h 12% · wk 34%');
 
     usingOAuth = false;
     await waitFor(() => harness.statuses.at(-1)?.text === undefined);
 
     currentAuth = { auth: { apiKey: codexToken('account-b') }, source: 'OAuth' };
     usingOAuth = true;
-    await waitFor(() => harness.statuses.at(-1)?.text === 'Codex · 5h 56% · week 78%');
+    await waitFor(() => harness.statuses.at(-1)?.text === 'Codex · 5h 56% · wk 78%');
     await emit(harness, 'session_shutdown');
   });
 
@@ -1043,7 +1060,7 @@ describe('context-bar extension', () => {
     resolveResponse(codexUsageResponse());
     await Promise.all([startup, settled]);
     await flushBackground();
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · week 74%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · wk 74%');
   });
 
   it('retains successful Codex usage as stale when a forced refresh fails', async () => {
@@ -1061,7 +1078,7 @@ describe('context-bar extension', () => {
     shouldFail = true;
     await harness.commands.get('context-bar')!.handler('refresh', harness.context);
 
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · week 74% · stale');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · wk 74% · stale');
     assert.equal(harness.notifications.at(-1)?.type, 'warning');
     assert.match(harness.notifications.at(-1)?.message ?? '', /HTTP 503/);
     assert.doesNotMatch(harness.notifications.at(-1)?.message ?? '', /upstream secret/);
@@ -1095,10 +1112,7 @@ describe('context-bar extension', () => {
     const status = harness.notifications.at(-1)?.message ?? '';
     assert.match(status, /Approximate composition:/);
     assert.match(status, /Codex usage · Pro plan/);
-    assert.equal(
-      harness.statuses.at(-1)?.text,
-      'Codex · 5h 12% (resets in 1h) · week 34% (resets in 2d)',
-    );
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 12% (↻ 1h) · wk 34% (↻ 2d)');
     assert.match(status, /5h: 12% used · resets in 1h/);
     assert.match(status, /week: 34% used · resets in 2d/);
     assert.match(status, /Updated 0m ago/);
@@ -1127,7 +1141,7 @@ describe('context-bar extension', () => {
     await new Promise((resolve) => setImmediate(resolve));
 
     assert.equal(fetches, 2);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 21% · week 43%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 21% · wk 43%');
     resolveFirst(codexUsageResponse());
   });
 
@@ -1171,7 +1185,7 @@ describe('context-bar extension', () => {
     await harness.commands.get('context-bar')!.handler('on', harness.context);
 
     assert.ok(authCalls >= 2);
-    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · week 74%');
+    assert.equal(harness.statuses.at(-1)?.text, 'Codex · 5h 68% · wk 74%');
   });
 
   it('ignores late OAuth resolution after shutdown', async () => {
@@ -1504,6 +1518,212 @@ describe('context-bar extension', () => {
     assert.doesNotMatch(harness.notifications.at(-1)?.message ?? '', new RegExp(secret));
   });
 
+  it('shows Gemini Ultra monthly usage in the footer and status for OAuth google-ai-ultra models', async () => {
+    const now = Date.UTC(2026, 11, 15, 12, 0, 0);
+    const providersQueried: string[] = [];
+    const fetchUrls: string[] = [];
+    const harness = createHarness([], {
+      model: { provider: 'google-ai-ultra', id: 'gemini-4-neon', contextWindow: 1_048_576 },
+      isUsingOAuth: () => true,
+      getProviderAuth: async (provider) => {
+        providersQueried.push(provider);
+        return {
+          source: 'OAuth',
+          auth: { headers: { Authorization: 'Bearer ya29.ultra-token' } },
+        };
+      },
+      fetch: async (input) => {
+        fetchUrls.push(String(input));
+        return geminiUsageResponse(84.3, '2027-01-01T08:00:00Z');
+      },
+      now: () => now,
+    });
+
+    await emit(harness, 'session_start', { reason: 'startup' });
+    await flushBackground();
+
+    assert.deepEqual(providersQueried, ['google-ai-ultra', 'google-ai-ultra']);
+    assert.deepEqual(fetchUrls, [
+      'https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota',
+    ]);
+    assert.deepEqual(harness.statuses.at(-1), {
+      key: 'context-bar-gemini-usage',
+      text: 'Gemini Ultra · mo 16% ▼ (↻ 16d)',
+    });
+
+    await harness.commands.get('context-bar')!.handler('status', harness.context);
+    const status = harness.notifications.at(-1)?.message ?? '';
+    assert.match(status, /Gemini Ultra usage · Google AI Ultra plan/);
+    assert.match(status, /month: 16% used · resets in 16d 20h/);
+    assert.match(status, /Models: gemini-4-neon 94%, gemini-4-hydrogen 6%/);
+  });
+
+  it('throttles Gemini Ultra checks, supports forced refresh, and retains stale usage on refresh error', async () => {
+    let clock = Date.UTC(2026, 11, 15, 12, 0, 0);
+    let calls = 0;
+    let shouldFail = false;
+    const harness = createHarness([], {
+      model: { provider: 'google-ai-ultra', id: 'gemini-4-neon', contextWindow: 1_048_576 },
+      providerAuth: {
+        source: 'OAuth',
+        auth: { headers: { Authorization: 'Bearer ya29.ultra-token' } },
+      },
+      fetch: async () => {
+        calls++;
+        if (shouldFail) return new Response('upstream secret', { status: 503 });
+        return geminiUsageResponse(calls === 1 ? 80 : 70, '2027-01-01T08:00:00Z');
+      },
+      now: () => clock,
+    });
+
+    await emit(harness, 'session_start', { reason: 'startup' });
+    await flushBackground();
+    assert.equal(calls, 1);
+    assert.equal(harness.statuses.at(-1)?.text, 'Gemini Ultra · mo 20% ▼ (↻ 16d)');
+
+    clock += 30_000;
+    await emit(harness, 'agent_settled');
+    await flushBackground();
+    assert.equal(calls, 1);
+
+    await harness.commands.get('context-bar')!.handler('refresh', harness.context);
+    assert.equal(calls, 2);
+    assert.equal(harness.statuses.at(-1)?.text, 'Gemini Ultra · mo 30% ▼ (↻ 16d)');
+    assert.equal(harness.notifications.at(-1)?.message, 'Gemini Ultra usage refreshed');
+
+    shouldFail = true;
+    await harness.commands.get('context-bar')!.handler('refresh', harness.context);
+    assert.equal(harness.statuses.at(-1)?.text, 'Gemini Ultra · mo 30% ▼ (↻ 16d) · stale');
+    assert.equal(harness.notifications.at(-1)?.type, 'warning');
+    assert.match(harness.notifications.at(-1)?.message ?? '', /HTTP 503/);
+    assert.doesNotMatch(harness.notifications.at(-1)?.message ?? '', /upstream secret/);
+  });
+
+  it('switches cleanly between Codex and Gemini Ultra and clears Gemini Ultra usage on logout, disable, and shutdown', async () => {
+    const now = Date.UTC(2026, 11, 15, 12, 0, 0);
+    let usingOAuth = true;
+    const harness = createHarness([], {
+      model: { provider: 'openai-codex', id: 'gpt-5.4', contextWindow: 100 },
+      isUsingOAuth: () => usingOAuth,
+      getProviderAuth: async (provider) => {
+        if (!usingOAuth) return undefined;
+        if (provider === 'openai-codex') {
+          return { source: 'OAuth', auth: { apiKey: codexToken() } };
+        }
+        if (provider === 'google-ai-ultra') {
+          return {
+            source: 'OAuth',
+            auth: { headers: { Authorization: 'Bearer ya29.ultra-token' } },
+          };
+        }
+        return undefined;
+      },
+      fetch: async (input) => {
+        if (String(input).includes('generativelanguage.googleapis.com')) {
+          return geminiUsageResponse(75, '2027-01-01T08:00:00Z');
+        }
+        return codexUsageResponse(12, 34);
+      },
+      now: () => now,
+    });
+
+    await emit(harness, 'session_start', { reason: 'startup' });
+    await flushBackground();
+    assert.deepEqual(harness.statuses.at(-1), {
+      key: 'context-bar-codex-usage',
+      text: 'Codex · 5h 12% · wk 34%',
+    });
+
+    harness.runtime.model = {
+      provider: 'google-ai-ultra',
+      id: 'gemini-4-neon',
+      contextWindow: 1_048_576,
+    };
+    await emit(harness, 'model_select');
+    await flushBackground();
+    assert.ok(
+      harness.statuses.some(
+        (entry) => entry.key === 'context-bar-codex-usage' && entry.text === undefined,
+      ),
+    );
+    assert.deepEqual(harness.statuses.at(-1), {
+      key: 'context-bar-gemini-usage',
+      text: 'Gemini Ultra · mo 25% ▼ (↻ 16d)',
+    });
+
+    usingOAuth = false;
+    await harness.commands.get('context-bar')!.handler('status', harness.context);
+    assert.deepEqual(harness.statuses.at(-1), {
+      key: 'context-bar-gemini-usage',
+      text: undefined,
+    });
+
+    usingOAuth = true;
+    await harness.commands.get('context-bar')!.handler('refresh', harness.context);
+    assert.deepEqual(harness.statuses.at(-1), {
+      key: 'context-bar-gemini-usage',
+      text: 'Gemini Ultra · mo 25% ▼ (↻ 16d)',
+    });
+
+    await harness.commands.get('context-bar')!.handler('off', harness.context);
+    assert.deepEqual(harness.statuses.at(-1), {
+      key: 'context-bar-gemini-usage',
+      text: undefined,
+    });
+
+    await harness.commands.get('context-bar')!.handler('on', harness.context);
+    assert.deepEqual(harness.statuses.at(-1), {
+      key: 'context-bar-gemini-usage',
+      text: 'Gemini Ultra · mo 25% ▼ (↻ 16d)',
+    });
+
+    await emit(harness, 'session_shutdown', { reason: 'exit' });
+    assert.deepEqual(harness.statuses.at(-1), {
+      key: 'context-bar-gemini-usage',
+      text: undefined,
+    });
+  });
+
+  it('colors the Gemini Ultra pace indicator using the active UI theme', async () => {
+    const now = Date.UTC(2026, 11, 15, 12, 0, 0);
+    const harness = createHarness([], {
+      model: { provider: 'google-ai-ultra', id: 'gemini-4-neon', contextWindow: 1_048_576 },
+      providerAuth: {
+        source: 'OAuth',
+        auth: { headers: { Authorization: 'Bearer ya29.ultra-token' } },
+      },
+      fetch: async () => geminiUsageResponse(35, '2027-01-01T08:00:00Z'), // 65% used vs ~45.7% elapsed -> error ▲
+      now: () => now,
+    });
+    harness.context.ui.theme = { fg: (color: string, text: string) => `<${color}:${text}>` };
+
+    await emit(harness, 'session_start', { reason: 'startup' });
+    await flushBackground();
+
+    assert.equal(harness.statuses.at(-1)?.text, 'Gemini Ultra · mo 65% <error:▲> (↻ 16d)');
+  });
+
+  it('does not query Gemini Ultra usage when OAuth is not active', async () => {
+    let calls = 0;
+    const harness = createHarness([], {
+      model: { provider: 'google-ai-ultra', id: 'gemini-4-neon', contextWindow: 1_048_576 },
+      isUsingOAuth: () => false,
+      getProviderAuth: async () => {
+        calls++;
+        return undefined;
+      },
+      fetch: async () => {
+        calls++;
+        return geminiUsageResponse();
+      },
+    });
+
+    await emit(harness, 'session_start', { reason: 'startup' });
+    await flushBackground();
+
+    assert.equal(calls, 0);
+  });
+
   it('explains when a forced refresh cannot run', async () => {
     const harness = createHarness();
 
@@ -1512,7 +1732,7 @@ describe('context-bar extension', () => {
     assert.equal(harness.notifications.at(-1)?.type, 'warning');
     assert.match(
       harness.notifications.at(-1)?.message ?? '',
-      /active OAuth-authenticated Codex model/i,
+      /active OAuth-authenticated Codex or Google AI Ultra model/i,
     );
   });
 

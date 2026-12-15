@@ -1,6 +1,6 @@
 # context-bar
 
-A thin, stacked context-window composition bar for [pi](https://github.com/earendil-works/pi-mono), rendered directly above the editor, with live ChatGPT Codex subscription usage in Pi's footer.
+A thin, stacked context-window composition bar for [pi](https://github.com/earendil-works/pi-mono), rendered directly above the editor, with live ChatGPT Codex and Google AI Ultra subscription usage in Pi's footer.
 
 ```text
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀────────────────────────42%
@@ -32,16 +32,16 @@ pi:
 
 ## Commands
 
-| Command                  | Action                                                                                            |
-| ------------------------ | ------------------------------------------------------------------------------------------------- |
-| `/context-bar`           | Toggle the bar and Codex usage status                                                             |
-| `/context-bar on`        | Enable it                                                                                         |
-| `/context-bar off`       | Disable it                                                                                        |
-| `/context-bar status`    | Show the legend, estimated counts, model/window, estimation basis, and latest Codex usage details |
-| `/context-bar refresh`   | Bypass the one-minute cache and refresh Codex usage immediately                                   |
-| `/context-bar codex-on`  | Enable the separate Codex account meter on `openai` subscription models and save the choice       |
-| `/context-bar codex-off` | Save the opt-out without changing the meter on `openai-codex` models                              |
-| `/context-bar --help`    | Show command usage without changing state                                                         |
+| Command                  | Action                                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `/context-bar`           | Toggle the bar and subscription usage status                                                             |
+| `/context-bar on`        | Enable it                                                                                                |
+| `/context-bar off`       | Disable it                                                                                               |
+| `/context-bar status`    | Show the legend, estimated counts, model/window, estimation basis, and latest subscription usage details |
+| `/context-bar refresh`   | Bypass the one-minute cache and refresh subscription usage immediately                                   |
+| `/context-bar codex-on`  | Enable the separate Codex account meter on `openai` subscription models and save the choice              |
+| `/context-bar codex-off` | Save the opt-out without changing the meter on `openai-codex` models                                     |
+| `/context-bar --help`    | Show command usage without changing state                                                                |
 
 `-h` is also accepted. Typing `/context-bar ` shows the canonical arguments with descriptions; suggestions filter as you continue typing.
 
@@ -52,20 +52,32 @@ The bar itself starts enabled in new sessions. Turning the bar on or off still s
 When the active model uses the OAuth-authenticated `openai-codex` provider, Context Bar adds a native Pi footer status line:
 
 ```text
-Codex · 5h 68% (resets in 2h) · week 74% (resets in 3d)
+Codex · 5h 68% (↻ 2h) · wk 74% (↻ 3d)
 ```
 
 If you use **Sign in with ChatGPT** on `openai`, keep that model selected. Sign in to `openai-codex` with the same account and workspace, then run `/context-bar codex-on`. Only the Codex credential is used for the usage request; the extension never sends your `openai` credential to the Codex endpoint. The meter shows the **signed-in Codex account's allowance**, not Pi's separate per-app cap. The extension cannot verify that the two logins belong to the same account.
 
 The opt-in defaults to off. `codex-on` and `codex-off` save your choice in `context-bar.json` in Pi's agent directory (`~/.pi/agent` by default, or `PI_CODING_AGENT_DIR` if set). That choice applies across sessions and projects using the same agent directory. If you enabled the meter with an older version, run `codex-on` once more to save it across sessions. Until you save a choice, existing sessions can still use their old branch setting.
 
-When a window has a reset time, the footer shows whole days, or whole hours if less than a day remains (`<1h` in the final hour). A past timestamp is shown as `reset due`; it does not mean the allowance has been replenished. If no reset time is reported, only the percentage is shown.
+When a window has a reset time, the footer shows `(↻ ...)` with whole days, or whole hours if less than a day remains (`<1h` in the final hour). A past timestamp is shown as `(↻ due)`; it does not mean the allowance has been replenished. If no reset time is reported, only the percentage is shown.
 
-Both percentages are the **used** amount, not the remaining amount. The primary and secondary ChatGPT rolling windows are labeled `5h` and `week`. If the active plan exposes only a weekly window, Context Bar omits `5h` and converts the reported weekly value to used percentage without substituting an unrelated model-specific limit. Context Bar refreshes usage in an enabled TUI session at startup, on model selection, and after an agent run settles, as long as the selected model is eligible. A lightweight 15-second in-memory auth check also detects logout and account changes that Pi does not expose as lifecycle events. Usage-endpoint attempts remain limited to once per minute; `/context-bar refresh` forces an immediate attempt without sending a model request.
+Both percentages are the **used** amount, not the remaining amount. The primary and secondary ChatGPT rolling windows are labeled `5h` and `wk` in the footer (`5h` and `week` in `/context-bar status`). If the active plan exposes only a weekly window, Context Bar omits `5h` and converts the reported weekly value to used percentage without substituting an unrelated model-specific limit. Context Bar refreshes usage in an enabled TUI session at startup, on model selection, and after an agent run settles, as long as the selected model is eligible. A lightweight 15-second in-memory auth check also detects logout and account changes that Pi does not expose as lifecycle events. Usage-endpoint attempts remain limited to once per minute; `/context-bar refresh` forces an immediate attempt without sending a model request.
 
 `/context-bar status` includes the plan, relative reset times, data age, and any sanitized refresh error. If a refresh fails after a successful result for the same OAuth account, the footer keeps the prior percentages with `· stale`; a timeout clears percentages because account identity cannot be revalidated within the deadline. Cached usage is scoped to the current ChatGPT account and cleared when authentication disappears or the account identity cannot be revalidated; an account change discards obsolete in-flight results. Switching to an ineligible model, turning Context Bar off, entering offline mode, or shutting down also clears the footer status and cancels or ignores obsolete work.
 
-Usage lookup requires ChatGPT Plus/Pro OAuth login through Pi. API-key OpenAI models and other providers are not queried.
+Usage lookup requires ChatGPT Plus/Pro OAuth login through Pi. API-key OpenAI models and unsupported providers are not queried.
+
+## Google AI Ultra usage
+
+When the active model uses the OAuth-authenticated `google-ai-ultra` provider, Context Bar adds a native Pi footer status line showing the shared monthly allowance:
+
+```text
+Gemini Ultra · mo 16% ▼ (↻ 16d)
+```
+
+The percentage is the **used** amount (`100 - remainingPercentage`), matching the Codex meter. When a future `resetTime` is reported, a theme-colored indicator compares used percentage against linear progress through the one-month cycle ending at `resetTime`: green `▼` (more than 5% below linear), green `●` (within ±5%), yellow `▲` (5–15% above), or red `▲` (more than 15% above). Reset countdown formatting, one-minute throttling, 15-second auth polling, stale fallback, offline mode (`PI_OFFLINE=1`), and `/context-bar refresh` work the same way as Codex. `/context-bar status` also shows the per-model share breakdown when reported.
+
+Context Bar resolves only Pi's `google-ai-ultra` OAuth Bearer header in memory and sends it only to the fixed HTTPS endpoint `https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota` with redirects disabled, a five-second end-to-end timeout, and a bounded response. Tokens and usage responses are never logged or persisted. Because `v1alpha:getUsagePerUserQuota` is a provider-specific pilot endpoint, Context Bar reports unavailable or stale data if Google changes or omits the schema rather than guessing.
 
 ## Segments
 

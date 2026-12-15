@@ -31,6 +31,13 @@
 - [x] Deduplicate and throttle automatic refreshes for one minute while allowing an explicit forced refresh.
 - [x] Bound OAuth resolution and requests with cancellation, scope cached values to the authenticated account, poll for otherwise-unobservable logout/login changes, and discard obsolete results after account changes.
 
+## Gemini Ultra usage
+
+- [x] Parse defensively bounded `v1alpha:getUsagePerUserQuota` responses into monthly used percentage, optional reset timestamp, and sorted per-model usage shares, rejecting empty or invalid payloads.
+- [x] Show monthly used percentage (`mo`), a theme-colored `▼ / ● / ▲` monthly pace indicator against linear cycle progress, and compact `(↻ ...)` reset countdown in the footer; include per-model shares in `/context-bar status`; add a stale suffix only after a failed refresh with retained data.
+- [x] Resolve only `google-ai-ultra` OAuth Bearer auth, scope cache to an opaque in-memory token hash, and query the fixed HTTPS endpoint without redirects, DPoP headers, secret logging, or live-network tests.
+- [x] Switch cleanly between Codex and Gemini Ultra meters and clear status on logout, provider switch, disable, offline mode, and shutdown.
+
 ## Extension
 
 - [x] Register the above-editor widget only in TUI mode and start enabled.
