@@ -32,8 +32,8 @@ describe("Guild member run visibility", () => {
 
     assert.deepEqual(lines, [
       "Guild · 1 occupied · 1 queued",
-      "• architect/dotnet • queued #1 • 5s • 2 turns",
-      "• coder/angular • running #2 • 4s • 0 turns",
+      "• architect/dotnet • queued #1 • 5s\t↻ 2",
+      "• coder/angular • running #2 • 4s\t↻ 0",
     ]);
     assert.doesNotMatch(lines.join("\n"), /do-not-show|\bread\b/);
   });
@@ -46,8 +46,8 @@ describe("Guild member run visibility", () => {
     for (const [tokens, label] of [[48_000, "48k"], [0, "0"], [512, "512"], [1_500_000, "1.5M"]] as const) {
       tracker.update("one", { contextUsage: { tokens } });
       assert.deepEqual(tracker.formatLines(0).slice(1), [
-        `• first • running #1 • 0s • 1 turn • Ctx: ${label}`,
-        "• second • running #2 • 0s • 0 turns",
+        `• first • running #1 • 0s • Ctx: ${label}\t↻ 1`,
+        "• second • running #2 • 0s\t↻ 0",
       ]);
     }
   });
@@ -55,15 +55,16 @@ describe("Guild member run visibility", () => {
   it("replaces the prior reading with a rounded percentage only for a positive window", () => {
     const tracker = new GuildRunTracker();
     tracker.start({ id: "one", member: "first", startedAt: 0 });
-    const row = tracker.formatLines(0)[1];
+    const row = (ctx: string) => tracker.formatLines(0)[1].replace("\t", ` • Ctx: ${ctx}\t`);
+    const before = row("");
     tracker.update("one", { contextUsage: { tokens: 64_000 } });
     tracker.update("one", { contextUsage: { tokens: 47_900, contextWindow: 200_000 } });
-    assert.equal(tracker.formatLines(0)[1], `${row} • Ctx: 24%`);
+    assert.equal(tracker.formatLines(0)[1], before.replace(" • Ctx: ", " • Ctx: 24%"));
 
     tracker.update("one", { contextUsage: { tokens: 0, contextWindow: 200_000 } });
-    assert.equal(tracker.formatLines(0)[1], `${row} • Ctx: 0%`);
+    assert.equal(tracker.formatLines(0)[1], before.replace(" • Ctx: ", " • Ctx: 0%"));
     tracker.update("one", { contextUsage: { tokens: 48_000, contextWindow: 0 } });
-    assert.equal(tracker.formatLines(0)[1], `${row} • Ctx: 48k`);
+    assert.equal(tracker.formatLines(0)[1], before.replace(" • Ctx: ", " • Ctx: 48k"));
   });
 
   it("preserves a sample on turn and phase updates but hides it on explicit clear", () => {
@@ -72,11 +73,39 @@ describe("Guild member run visibility", () => {
     tracker.update("one", { contextUsage: { tokens: 48_000 } });
     tracker.update("one", { turns: 2 });
     tracker.update("one", { phase: "waiting" });
-    const row = "• first • waiting #1 • 0s • 2 turns";
-    assert.equal(tracker.formatLines(0)[1], `${row} • Ctx: 48k`);
+    assert.equal(tracker.formatLines(0)[1], "• first • waiting #1 • 0s • Ctx: 48k\t↻ 2");
 
     tracker.update("one", { contextUsage: undefined });
-    assert.equal(tracker.formatLines(0)[1], row);
+    assert.equal(tracker.formatLines(0)[1], "• first • waiting #1 • 0s\t↻ 2");
+  });
+
+  it("puts turns, output tokens and cost after the tab, hiding what is not reported", () => {
+    const tracker = new GuildRunTracker();
+    tracker.start({ id: "one", member: "first", startedAt: 0 });
+    const usage = () => tracker.formatLines(0)[1].split("\t")[1];
+    tracker.update("one", { turns: 10, output: 0, cost: 0 });
+    assert.equal(usage(), "↻ 10");
+    tracker.update("one", { output: 184_300 });
+    assert.equal(usage(), "↻ 10 • ↓ 184k tokens");
+    tracker.update("one", { cost: 0.4249 });
+    assert.equal(usage(), "↻ 10 • ↓ 184k tokens · $0.42");
+    // Totals only grow: unknown, invalid or lower readings never erase what was reported.
+    tracker.update("one", { turns: NaN, output: 0.5, cost: -1 });
+    assert.equal(usage(), "↻ 10 • ↓ 184k tokens · $0.42");
+    tracker.update("one", { turns: 3, output: 0, cost: 0.004 });
+    assert.equal(usage(), "↻ 10 • ↓ 184k tokens · $0.42");
+  });
+
+  it("formats edge amounts, subscription costs and runs that have not started", () => {
+    const tracker = new GuildRunTracker();
+    tracker.start({ id: "q", role: "explorer", profile: "typescript", phase: "queued", startedAt: 0 });
+    tracker.start({ id: "s", role: "explorer", profile: "typescript", phase: "running", startedAt: 0, subscription: true });
+    const row = (index: number) => tracker.formatLines(0)[index];
+    assert.doesNotMatch(row(1), /\t|↻/, "a queued run has no usage yet");
+    tracker.update("s", { turns: 2, cost: 0.004 });
+    assert.equal(row(2).split("\t")[1], "↻ 2 • <$0.01 (sub)");
+    tracker.update("s", { output: 1 });
+    assert.equal(row(2).split("\t")[1], "↻ 2 • ↓ 1 token · <$0.01 (sub)");
   });
 
   it("does not present an invalid token count as known usage", () => {

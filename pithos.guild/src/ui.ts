@@ -15,7 +15,7 @@ import {
 	type GuildProfile,
 	type GuildRole,
 } from "./agents";
-import type { GuildRunPhase } from "./visibility";
+import { USAGE_SEPARATOR, type GuildRunPhase } from "./visibility";
 
 interface ToolResultLike {
 	content?: Array<{ type: string; text?: string }>;
@@ -64,7 +64,7 @@ function markedIdentity(theme: Theme, phase: string | undefined, identity: strin
 function styledPanelLine(line: string, theme: Theme, selected = false, frame?: string): string {
 	if (line.startsWith("  Task: ")) return theme.fg("accent", "  Task: ") + theme.fg("text", line.slice(8));
 	if (line.startsWith("• ")) {
-		// Tracker rows: "• role/profile • running #1 • 4s • 2 turns".
+		// Tracker rows: "• role/profile • running #1 • 4s • Ctx: 2%" (usage column split off by the panel).
 		const [identity = "Guild", ...metadata] = line.slice(2).split(" • ");
 		const phase = metadata[0]?.split(" ")[0];
 		return markedIdentity(theme, phase, identity, selected, frame) +
@@ -129,7 +129,19 @@ export function createGuildPanel(lines: string[], theme: Theme, inspection?: { r
 			if (width <= 0) return [];
 			const summary = lines[0]?.replace(/^Guild\s*/, "") ?? "";
 			const title = theme.fg("accent", "Guild") + (summary ? theme.fg("muted", ` ${summary}`) : "") + theme.fg("dim", ` · ${hint}`);
-			const runs = lines.slice(1).map((line, index) => styledPanelLine(line, theme, index === selectedIndex, frame));
+			const runs = lines.slice(1).map((line, index) => {
+				// Only tracker rows carry a usage column; other rows render their text as is.
+				const split = line.startsWith("• ") ? line.lastIndexOf(USAGE_SEPARATOR) : -1;
+				const left = split < 0 ? line : line.slice(0, split);
+				const styled = styledPanelLine(left, theme, index === selectedIndex, frame);
+				if (split < 0) return styled;
+				const right = line.slice(split + 1);
+				// Usage hugs the right edge. Short of room it sheds the word "tokens", then
+				// everything but the turn count, and only then gives way to the run itself.
+				const fitted = [right, right.replace(/ tokens?\b/, ""), right.split(" • ")[0]!]
+					.find(option => width - 2 - visibleWidth(styled) - visibleWidth(option) >= 3);
+				return fitted ? styled + " ".repeat(width - 2 - visibleWidth(styled) - visibleWidth(fitted)) + theme.fg("dim", fitted) : styled;
+			});
 			const { background, foreground } = guildPanelAnsi(theme);
 			const edge = (block: "▄" | "▀") => `${foreground}${block.repeat(width)}\u001b[39m`;
 			const content = [title, ...runs].map((line) => panelRow(line, background, width));

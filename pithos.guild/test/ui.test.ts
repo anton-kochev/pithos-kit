@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import {
   createGuildPanel,
   phaseMarker,
@@ -410,5 +410,28 @@ describe("Guild panel phase markers", () => {
     assert.equal(spinnerFrame(79), "⠋");
     assert.equal(spinnerFrame(80), "⠙");
     assert.equal(spinnerFrame(800), "⠋");
+  });
+});
+
+describe("Guild panel usage column", () => {
+  const plain = { fg: (_: string, text: string) => text, inverse: (text: string) => text } as any;
+  const rows = ["Guild · 1 occupied", "• explorer/typescript • running #1 • 44s • Ctx: 2%\t↻ 10 • ↓ 184k tokens · $0.42"];
+  it("aligns usage to the right edge and sheds it in steps when the run needs the room", () => {
+    const row = (width: number) => stripTerminalSequences(createGuildPanel(rows, plain).render(width)[2] ?? "");
+    assert.match(row(100), /^ ● explorer\/typescript • running #1 • 44s • Ctx: 2% +↻ 10 • ↓ 184k tokens · \$0\.42 $/);
+    assert.equal(visibleWidth(row(100)), 100);
+    assert.match(row(80), /Ctx: 2% +↻ 10 • ↓ 184k · \$0\.42 $/);
+    assert.match(row(70), /Ctx: 2% +↻ 10 $/);
+    assert.match(row(52), /Ctx: 2% *$/);
+    for (const width of [52, 60, 70, 80, 100]) assert.equal(visibleWidth(row(width)), width);
+  });
+
+  it("splits only tracker rows and keeps the usage column clear of a selected identity", () => {
+    const ansi = { fg: (_: string, text: string) => `\x1b[2m${text}\x1b[22m`, inverse: (text: string) => `\x1b[7m${text}\x1b[27m` } as any;
+    const lines = createGuildPanel([...rows, "  Task: a\tb"], ansi, undefined, undefined, 0, "⠙").render(120);
+    // Inverse ends with the identity; the gap and usage column stay on the panel background.
+    assert.match(lines[2] ?? "", /explorer\/typescript\x1b\[22m\x1b\[27m.* • Ctx: 2%\x1b\[22m {20,}\x1b\[2m↻ 10 • ↓ 184k tokens · \$0\.42\x1b\[22m /);
+    assert.equal(visibleWidth(lines[2] ?? ""), 120);
+    assert.match(stripTerminalSequences(lines[3] ?? ""), /Task: a\tb/);
   });
 });

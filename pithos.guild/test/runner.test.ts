@@ -625,6 +625,21 @@ describe("canonical role/profile run results and JSON events", () => {
     assert.deepEqual(result.contextUsage, {tokens: 12000});
   });
 
+  it("counts a compaction summary's usage without treating it as a context reading", () => {
+    const result = createEmptyGuildRoleRunResult("explorer", "general", "Inspect");
+    const consume = createChildEventReducer(result);
+    const usage = (output: number, total: number) => ({input: 100, output, cacheRead: 0, cacheWrite: 0, totalTokens: 100 + output,
+      cost: {input: 0.01, output: total - 0.01, cacheRead: 0, cacheWrite: 0, total}});
+    consume({type: "message_end", message: {role: "assistant", usage: usage(50, 0.02)}});
+    consume({type: "compaction_end", aborted: false, result: {tokensBefore: 150, usage: usage(400, 0.05)}});
+    assert.equal(result.usage.output, 450);
+    assert.equal(result.usage.cost, 0.07);
+    assert.equal(result.usage.turns, 1, "a summary is not a turn");
+    assert.equal(result.usage.contextTokens, 150, "the summary call does not measure the child's context");
+    assert.equal(result.contextUsage, undefined);
+    assert.equal(result.providerUsage?.output, 450, "pi's session totals include the summary too");
+  });
+
   it("reports truthful live activity from child tool events", () => {
     const result = createEmptyGuildRoleRunResult("explorer", "general", "Inspect repository");
     assert.equal(result.activity, "Starting handover");

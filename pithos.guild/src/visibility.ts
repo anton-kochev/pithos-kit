@@ -10,6 +10,8 @@ interface ActiveGuildRunState {
 	turns?: number;
 	task?: string;
 	taskSummary?: string;
+	/** The child's model is billed by subscription: costs are catalog list prices, not charges. */
+	subscription?: boolean;
 }
 
 export interface CanonicalActiveGuildRun extends ActiveGuildRunState {
@@ -33,16 +35,54 @@ interface TrackedGuildRun extends ActiveGuildRunState {
 	label: number;
 	phase: GuildRunPhase;
 	contextUsage?: GuildContextUsage;
+	/** Summed child output tokens and provider cost; zero or absent means not reported yet. */
+	output?: number;
+	cost?: number;
 }
 
 const compactTokens = new Intl.NumberFormat("en-US", { notation: "compact" });
+
+/** Splits a run row into its left text and right-aligned usage. */
+export const USAGE_SEPARATOR = "\t";
+
+function count(value: unknown): number | undefined {
+	return Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : undefined;
+}
+
+function amount(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function grow(current: number | undefined, next: number | undefined): number | undefined {
+	return next === undefined ? current : Math.max(current ?? 0, next);
+}
+
+function formatTokens(tokens: number): string {
+	return compactTokens.format(tokens).replace("K", "k");
+}
+
+/**
+ * Usage sits after a tab: the panel aligns it right, plain widgets join it with " • ".
+ * A run that has not started has no usage to show.
+ */
+function usageColumn(run: TrackedGuildRun): string {
+	if (run.phase === "queued" && !run.turns) return "";
+	const cost = run.cost ? `${formatCost(run.cost)}${run.subscription ? " (sub)" : ""}` : "";
+	const tokens = run.output ? `↓ ${formatTokens(run.output)} ${run.output === 1 ? "token" : "tokens"}${cost ? ` · ${cost}` : ""}` : cost;
+	return USAGE_SEPARATOR + [`↻ ${run.turns ?? 0}`, tokens].filter(Boolean).join(" • ");
+}
+
+/** Cents are enough for a glance; sub-cent runs still say they cost something. */
+function formatCost(cost: number): string {
+	return cost < 0.01 ? "<$0.01" : `$${cost.toFixed(2)}`;
+}
 
 function contextSuffix(usage?: GuildContextUsage): string {
 	if (!usage || !isTokenCount(usage.tokens)) return "";
 	const { tokens, contextWindow } = usage;
 	const value = isPositiveTokenCount(contextWindow)
 		? `${Math.round((tokens / contextWindow) * 100)}%`
-		: compactTokens.format(tokens).replace("K", "k");
+		: formatTokens(tokens);
 	return ` • Ctx: ${value}`;
 }
 
@@ -85,17 +125,21 @@ export class GuildRunTracker {
 			label: ++this.sequence,
 			phase: run.phase ?? "running",
 			startedAt: run.startedAt,
-			turns: run.turns,
+			turns: count(run.turns),
+			subscription: run.subscription === true,
 		});
 	}
 
-	update(id: string, patch: { phase?: GuildRunPhase; turns?: number; contextUsage?: GuildContextUsage }): void {
+	update(id: string, patch: { phase?: GuildRunPhase; turns?: number; contextUsage?: GuildContextUsage; output?: number; cost?: number }): void {
 		const current = this.runs.get(id);
 		if (!current) return;
 		this.runs.set(id, {
 			...current,
 			phase: patch.phase ?? current.phase,
-			turns: patch.turns ?? current.turns,
+			// Totals only grow within a run: a missing, invalid or lower reading never erases one.
+			turns: grow(current.turns, count(patch.turns)),
+			output: grow(current.output, count(patch.output)),
+			cost: grow(current.cost, amount(patch.cost)),
 			// Explicit undefined means the child’s usage is no longer known.
 			contextUsage: Object.hasOwn(patch, "contextUsage") ? patch.contextUsage : current.contextUsage,
 		});
@@ -119,8 +163,7 @@ export class GuildRunTracker {
 			.filter(([value]) => value > 0).map(([value, label]) => ` · ${value} ${label}`).join("");
 		const lines = [`Guild · ${runs.length - queued} occupied${counts}`];
 		for (const run of this.runs.values()) {
-			const turns = ` • ${run.turns ?? 0} turn${run.turns === 1 ? "" : "s"}`;
-			lines.push(`• ${taskPreview(run.identity) ?? "Guild"} • ${run.phase} #${run.label} • ${elapsedTime(run.startedAt, now)}${turns}${contextSuffix(run.contextUsage)}`);
+			lines.push(`• ${taskPreview(run.identity) ?? "Guild"} • ${run.phase} #${run.label} • ${elapsedTime(run.startedAt, now)}${contextSuffix(run.contextUsage)}${usageColumn(run)}`);
 		}
 		return lines;
 	}

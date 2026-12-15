@@ -344,11 +344,13 @@ On the blocking agent-tool path, accepted handovers are serialized across all ro
 
 ```text
 Guild · 1 occupied · 1 queued
- • reviewer/general • queued #2 • 0s • 0 turns
+ • reviewer/general • queued #2 • 0s
    Task: Review the validation changes.
- • coder/typescript • running #3 • 7m 55s • 25 turns • Ctx: 24%
+ • coder/typescript • running #3 • 7m 55s • Ctx: 24%     ↻ 25 • ↓ 18k tokens · $0.42
    Task: Implement input validation.
 ```
+
+The right edge shows each run's usage so far: `↻` turns, `↓` output tokens (as in pi's footer) and provider cost, including any compaction summaries the child ran. Queued runs show none. Tokens and cost appear once a reply reports them, and cost only when above zero. As in pi's footer, a subscription model's cost is its catalog list price, not a charge, and carries `(sub)`. All three update after each reply, not while it streams. On narrow panels the column sheds the word `tokens`, then everything but `↻`, before the run's own text is cut.
 
 `Ctx` updates after each assistant reply. It shows the share of the child’s configured context window (`Ctx: 24%`), or just the latest token count (`Ctx: 48k`) if the child doesn’t report a window. It stays hidden when there’s no count, including after successful compaction until the next reading. It’s a per-reply snapshot, not a sum across turns.
 
