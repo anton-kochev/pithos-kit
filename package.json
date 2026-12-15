@@ -16,6 +16,7 @@
     "url": "git+https://github.com/anton-kochev/pithos-kit.git"
   },
   "devDependencies": {
+    "lefthook": "^2.3.3",
     "prettier": "^3.10.3"
   }
 }
