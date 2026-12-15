@@ -1,0 +1,13 @@
+# Lockfiles
+package-lock.json
+
+# Generated artifacts and upstream snapshot fixtures
+pithos.atlas/src/generated/
+pithos.atlas/test/fixtures/
+
+# Local and build artifacts
+dist/
+.pi/
+.pithos.d/
+.claude/
+pi-session-*.html

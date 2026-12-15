@@ -15,7 +15,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.0.0"

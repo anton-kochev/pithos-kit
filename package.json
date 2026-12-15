@@ -7,10 +7,15 @@
   "type": "module",
   "scripts": {
     "catalog:generate": "cd pithos.atlas && node --import tsx ../scripts/generate-atlas-catalog.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "node --test test/*.test.mjs"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/anton-kochev/pithos-kit.git"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
   }
 }

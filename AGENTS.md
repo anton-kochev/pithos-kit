@@ -14,7 +14,7 @@
 - Release workflows use Node.js 24, but package manifests remain authoritative for published compatibility.
 - Packages use ESM. Preserve explicit `.ts` import extensions where already used.
 - Follow the nearest `tsconfig.json`; there is no shared root TypeScript configuration.
-- There is no repository-wide lint, formatter, build, or type-check command. Preserve local formatting and avoid broad style-only changes.
+- Prettier is configured at the repository root (`.prettierrc.json` and `.prettierignore`) and inherited by all `pithos.*` packages. Run `npm run format` or `npm run format:check` from the root (or inside a package after `npm ci` at root). There is no repository-wide lint, build, or type-check command.
 - Do not discard or overwrite unrelated working-tree changes.
 
 ## Working approach

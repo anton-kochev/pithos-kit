@@ -12,7 +12,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   },
   "repository": {
     "type": "git",

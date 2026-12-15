@@ -21,7 +21,9 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.0.0"

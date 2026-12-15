@@ -13,7 +13,9 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.ts",
-    "test:naming": "node --test test/plan-session-name.test.ts"
+    "test:naming": "node --test test/plan-session-name.test.ts",
+    "format": "prettier --write --ignore-path ../.gitignore --ignore-path ../.prettierignore .",
+    "format:check": "prettier --check --ignore-path ../.gitignore --ignore-path ../.prettierignore ."
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": ">=1.0.0",
