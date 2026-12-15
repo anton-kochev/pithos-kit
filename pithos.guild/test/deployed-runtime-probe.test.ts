@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { test } from 'node:test';
 import { qualifyManifest } from '../tools/deployed-runtime-probe.ts';
 
@@ -26,7 +26,8 @@ for (const version of reviewed) {
 
 test('packed Guild version follows the release checkout rather than a fixed old version', async () => {
   const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
+  const { tmpdir: osTmpdir } = await import('node:os');
+  const tmpdir = () => realpathSync(osTmpdir()); // macOS tmpdir() is a /var symlink; the code under test requires canonical paths.
   const path = await import('node:path');
   const { qualifyGuildPackage } = await import('../tools/deployed-runtime-probe.ts');
   const root = mkdtempSync(path.join(tmpdir(), 'guild-release-version-'));
@@ -42,7 +43,8 @@ test('packed Guild version follows the release checkout rather than a fixed old 
 // Opt-in deployed artifact pin; normal unit runs require no /opt installation.
 test('installed qualification rejects isolated package and helper mutations', { skip: !process.env.GUILD_DEPLOYED_TEST_ROOT }, async () => {
   const { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
+  const { tmpdir: osTmpdir } = await import('node:os');
+  const tmpdir = () => realpathSync(osTmpdir()); // macOS tmpdir() is a /var symlink; the code under test requires canonical paths.
   const path = await import('node:path');
   const { qualifyInstalled } = await import('../tools/deployed-runtime-probe.ts');
   const root = mkdtempSync(path.join(tmpdir(), 'guild-deployment-pin-'));
