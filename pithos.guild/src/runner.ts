@@ -189,6 +189,23 @@ function addProviderUsage(total: Usage | undefined, usage: any): Usage | null {
 	return next;
 }
 
+/** Sums one model call's usage; only a reply's call (not a compaction summary) sets the context size. */
+function addUsage(result: GuildRoleRunResult, usage: any, reply: boolean): void {
+	result.providerUsage = result.providerUsage === null ? null : addProviderUsage(result.providerUsage, usage);
+	if (!usage) return;
+	const observed: Partial<RunUsage> = {...usage, cost: usage.cost?.total, contextTokens: reply ? usage.totalTokens : undefined};
+	const fields = new Set(result.usageFields);
+	for (const key of ["input", "output", "cacheRead", "cacheWrite", "cost", "contextTokens"] as const) {
+		const value = observed[key];
+		if (typeof value !== "number" || !Number.isFinite(value) || value < 0) continue;
+		fields.add(key);
+		if (key === "contextTokens") result.usage[key] = value;
+		else result.usage[key] += value;
+	}
+	result.usageFields = [...fields];
+	result.usageKnown = fields.size > 0;
+}
+
 function finalizedText(message: any): string {
 	if (!Array.isArray(message?.content)) return "";
 	return message.content
@@ -221,6 +238,8 @@ export function createChildEventReducer(result: GuildRoleRunResult) {
 		if (event?.type === "compaction_end" && event.result && !event.aborted) {
 			result.contextUsage = undefined;
 			windowForReply = undefined;
+			// The summary is a model call too; pi's own footer counts it, so the child's totals do.
+			if (event.result.usage) addUsage(result, event.result.usage, false);
 			return;
 		}
 		applyJsonEvent(result, event, windowForReply);
@@ -262,22 +281,8 @@ export function applyJsonEvent(result: GuildRoleRunResult, event: any, windowFor
 		const text = finalizedText(event.message);
 		if (text) result.output = truncateUtf8(text, LIMITS.result);
 
-		const usage = event.message.usage;
 		result.contextUsage = makeContextUsage(reportedContextTokens(event.message), windowForReply);
-		result.providerUsage = result.providerUsage === null ? null : addProviderUsage(result.providerUsage, usage);
-		if (usage) {
-			const observed: Partial<RunUsage> = {...usage, cost: usage.cost?.total, contextTokens: usage.totalTokens};
-			const fields = new Set(result.usageFields);
-			for (const key of ["input", "output", "cacheRead", "cacheWrite", "cost", "contextTokens"] as const) {
-				const value = observed[key];
-				if (typeof value !== "number" || !Number.isFinite(value) || value < 0) continue;
-				fields.add(key);
-				if (key === "contextTokens") result.usage[key] = value;
-				else result.usage[key] += value;
-			}
-			result.usageFields = [...fields];
-			result.usageKnown = fields.size > 0;
-		}
+		addUsage(result, event.message.usage, true);
 		return;
 	}
 
@@ -470,8 +475,10 @@ async function runGuildChild(
 		const reduceEvent = createChildEventReducer(result);
 		const event = (value: unknown) => {
 			const previousContext = result.contextUsage;
+			const previous = [result.usage.turns, result.usage.output, result.usage.cost].join();
 			reduceEvent(value);
-			emitUpdate(result.contextUsage !== previousContext);
+			// A finished reply or compaction must reach the panel even inside the throttle window.
+			emitUpdate(result.contextUsage !== previousContext || [result.usage.turns, result.usage.output, result.usage.cost].join() !== previous);
 			if (options.onEvent) {
 				try {
 					// The protocol and usage reducers retain references; never expose those objects.

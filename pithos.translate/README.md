@@ -77,6 +77,13 @@ A model is one exact `provider/model-id`; model IDs may contain additional slash
 
 There is **no fallback model**. Each request uses only that direction's configured and authenticated model, never the active coding model. Provider credentials are separate. For `openai/...`, chat can work with a ChatGPT login, but the Decisions classifier requires API-key authentication. You can keep `openai-codex/...` on subscription authentication and use a Platform API key for `openai/...`.
 
+### Using Gemini
+
+Gemini works like any other provider. Log in with a Gemini subscription (`google-ai-ultra/...` models), set `GEMINI_API_KEY` (`google/...`), or set up Vertex AI (`google-vertex/...`). Then pick the model in `/translate output-config` or `/translate input-config`, for example `google-ai-ultra/gemini-3.5-flash-lite`.
+
+- Gemini models cannot turn thinking off, so Pi uses their lowest level. The larger ones take a few seconds per request; raise `timeoutMs` if you see timeouts.
+- The English check needs a classifier model. Pi offers none for Google, so leave `englishCheck` out or point it at another provider.
+
 ## Input translation
 
 Input translation is opt-in and off by default. When enabled, Translate supports ordinary idle prompts and busy steering/follow-up messages submitted from the interactive TUI:
