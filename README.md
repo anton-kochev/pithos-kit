@@ -130,7 +130,9 @@ Each dotted subdirectory has its own `package.json` and is published as a standa
 
 ### Formatting
 
-Run `npm ci` at the repository root to install the shared Prettier dependency. Run `npm run format:check` to check formatting without writing changes, or `npm run format` to rewrite files. Run either command from the root for the whole checkout or from a `pithos.*` directory to limit it to that package.
+Run `npm ci` at the repository root to install the shared Prettier and Lefthook dependencies. Run `npm run format:check` to check formatting without writing changes, or `npm run format` to rewrite files. Run either command from the root for the whole checkout or from a `pithos.*` directory to limit it to that package.
+
+The Lefthook pre-commit hook formats and re-stages files rather than just checking them. Format files before partially staging them or approving a commit in Pi's `/commit` workflow: hook-time edits can pull unstaged changes into the commit or make the committed tree differ from the approved one.
 
 Keep Prettier configuration at the root rather than adding package-local configs. Package scripts use the root ignore files, so lockfiles, generated Atlas files, and upstream snapshot fixtures stay out of formatting runs. The root `.editorconfig` gives compatible editors matching indentation defaults and preserves trailing spaces in Markdown, where they can mark hard line breaks.
 
