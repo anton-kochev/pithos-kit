@@ -784,7 +784,8 @@ it("posts a human comment through real Translate input-on and off without adding
 			const user = context.messages.filter((message) => message.role === "user");
 			assert.equal(user.length, 1);
 			const source = user[0].content;
-			const text = typeof source === "string" ? source : source.filter((part) => part.type === "text").map((part) => part.text).join("");
+			const request = typeof source === "string" ? source : source.filter((part) => part.type === "text").map((part) => part.text).join("");
+			const text = (JSON.parse(request) as {source: string}).source;
 			assert.match(text, /Перевірено/);
 			assert.doesNotMatch(text, /export\(\)|Check the export/);
 			return fauxAssistantMessage(valid
