@@ -75,6 +75,18 @@ Packages require Pi `>=1.0.0` unless their manifests specify a newer minimum. Cl
 
 Clio runs in the background when the agent settles and the branch has new commits. It never needs a main-model turn. Prefer project-local installation (`pi install -l ./pithos.clio` from this checkout). A classifier picks the decisions, reasons and gotchas from the session. A worker model drafts doc updates. The classifier grades each one, and the good ones land as a separate `docs(clio):` commit. Anything it is unsure about waits for `/clio review`. Clio never pushes, amends or touches files other than its own doc changes. See [`pithos.clio/README.md`](./pithos.clio/README.md) for commands, configuration and what is sent where.
 
+## Classifiers
+
+[`pithos.clio/`](./pithos.clio) and [`pithos.translate/`](./pithos.translate) (optional input `englishCheck`) use Pi's classification API (`Pi >=1.0.3`). Both accept any Pi-registered classifier as `provider/model-id`, including nested IDs such as `openrouter/typesafe/jev-1.14`.
+
+- **OpenAI:** `openai/gpt-6-luna` via OpenAI's Decisions API. Requires an OpenAI Platform API key (`Decisions → Write` if restricted), not a ChatGPT OAuth login; your `openai-codex` subscription login can stay separate. See [OpenAI Decisions setup](./pithos.translate/README.md#openai-decisions-setup).
+- **Non-OpenAI hosted providers:** Pi includes decision models through `openrouter`, `vercel-ai-gateway`, `cloudflare-workers-ai`, `baseten`, `typesafe`, `opencode`, `opencode-go`, `github-copilot`, and `radius` (covering models such as TypeSafe Jev, Cloudflare Clef, Google `gemini-decision-1` via aggregators, Perplexity Decider, and Microsoft Decision).
+- **Local (`llama.cpp`):** A local `llama.cpp` router exposes both native decision GGUF models (via `/v1/systemone`) and loaded chat models (via next-token probabilities) as Pi classifiers.
+- **Custom providers:** Extensions can register additional classifiers with `pi.registerProvider()`.
+- **Not exposed directly:** Pi's built-in `google` and `anthropic` providers do not expose a classifier API (`gemini-decision-1` is currently available through aggregators such as `openrouter`, and Anthropic has no dedicated decision API).
+
+See [`pithos.clio/README.md`](./pithos.clio/README.md) and [`pithos.translate/README.md`](./pithos.translate/README.md) for package-specific configuration and fallback behavior.
+
 ## Diagnostics logging
 
 Pithos Kit runtime extensions support opt-in JSON Lines diagnostics. Logging is disabled by default. Enable per-package logs while debugging with:

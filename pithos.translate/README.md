@@ -82,7 +82,7 @@ There is **no fallback model**. Each request uses only that direction's configur
 Gemini works like any other provider. Log in with a Gemini subscription (`google-ai-ultra/...` models), set `GEMINI_API_KEY` (`google/...`), or set up Vertex AI (`google-vertex/...`). Then pick the model in `/translate output-config` or `/translate input-config`, for example `google-ai-ultra/gemini-3.5-flash-lite`.
 
 - Gemini models cannot turn thinking off, so Pi uses their lowest level. The larger ones take a few seconds per request; raise `timeoutMs` if you see timeouts.
-- The English check needs a classifier model. Pi offers none for Google, so leave `englishCheck` out or point it at another provider.
+- The English check needs a classifier model. Pi's direct `google` provider does not expose a classifier API yet, so leave `englishCheck` out or point it at another provider (for example `openai/gpt-6-luna`, `openrouter/google/gemini-decision-1`, or a local `llama.cpp` model).
 
 ## Input translation
 
@@ -118,7 +118,7 @@ The decision model does not translate. It answers one question: can this prompt 
 
 Keep any existing `output` section. Use `~/.pi/agent/translate.json` (or the configured agent directory) for a user installation, or `<cwd>/.pi/translate.json` for a project installation. Run `/reload` after editing; there is no file watcher. Temporary installations have no file-backed setup for this option. The input wizard does not prompt for the check and preserves it when reconfiguring; mode toggles also preserve it. `/translate input-status` reports the check's exact model, effective threshold, and timeout. Remove `englishCheck` to disable it.
 
-- `model` is required and names an exact registered **classifier**, initially `openai/gpt-6-luna`, independently of the translation model. No codemode or MCP setup is needed.
+- `model` is required and names an exact registered **classifier** (`provider/model-id`, including nested IDs such as `openrouter/typesafe/jev-1.14`), independently of the translation model. No codemode or MCP setup is needed. Beyond `openai/gpt-6-luna`, Pi includes non-OpenAI classifiers through hosted providers (`openrouter`, `vercel-ai-gateway`, `cloudflare-workers-ai`, `baseten`, `typesafe`, `opencode`, `opencode-go`, `github-copilot`, `radius` — for models such as TypeSafe Jev, Cloudflare Clef, Google `gemini-decision-1` via aggregators, Perplexity Decider, and Microsoft Decision), local `llama.cpp` routers (native decision GGUF models or loaded chat models via next-token probabilities), and custom provider extensions. Pi's direct `google` and `anthropic` providers do not expose a classifier API.
 - `threshold` defaults to `0.98`; it must be a finite number greater than zero and at most one.
 - `timeoutMs` defaults to `10000`; it must be an integer from `1000` through `300000`. This budget is separate from the translator's timeout, so a fallback can take the sum of both budgets.
 - The setting is input-only; `output.englishCheck` and unknown nested fields are rejected.
