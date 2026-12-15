@@ -55,7 +55,7 @@ import {
 	renderGuildLifecycleMessage,
 	renderGuildResult,
 } from "./ui";
-import { GuildRunTracker, type GuildRunPhase } from "./visibility";
+import { GuildRunTracker, USAGE_SEPARATOR, type GuildRunPhase } from "./visibility";
 import { createPithosLogger, errorMetadata, usageMetadata } from "./logging";
 
 const MAX_MODEL_OUTPUT_BYTES = 50 * 1024;
@@ -167,6 +167,20 @@ const EMPTY_USAGE: GuildRoleRunResult["usage"] = Object.freeze({
 	contextTokens: 0,
 	turns: 0,
 });
+
+/**
+ * Children run on the parent's model. Mirrors pi's footer: a subscription provider's catalog
+ * prices are not charges, so their costs are labelled "(sub)".
+ */
+function usingSubscription(ctx: ExtensionContext | undefined): boolean {
+	try {
+		const model = ctx?.model;
+		if (!model) return false;
+		if (model.provider === "kimi-coding") return true;
+		const registry = ctx.modelRegistry as unknown as { isUsingOAuth(model: unknown): boolean; getProvider(id: string): { auth?: { oauth?: { isSubscription?: boolean } } } | undefined };
+		return registry.isUsingOAuth(model) === true && registry.getProvider(model.provider)?.auth?.oauth?.isSubscription === true;
+	} catch { return false; }
+}
 
 function modelName(ctx: ExtensionContext): string | undefined {
 	return ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
@@ -621,7 +635,8 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 								},
 								() => visibilityCallback(() => refreshVisibility(ctx), undefined),
 								() => visibilityCallback(() => ctx.ui.getEditorText(), ""),
-								() => visibilityCallback(() => ctx.mode === "tui" && ctx.hasUI && guildEditorOwnsInput(tui), false));
+								() => visibilityCallback(() => ctx.mode === "tui" && ctx.hasUI && guildEditorOwnsInput(tui), false),
+								visibilityCallback(() => ctx.cwd, undefined));
 							// Listener registration can close the owner before the panel is assigned.
 							if (!current() || generation !== panelGeneration) { created.dispose(); return empty; }
 							panel = created;
@@ -630,7 +645,7 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 						}, empty);
 					});
 				} else panel?.update(panelLines, panelIds);
-			} else ctx.ui.setWidget("guild-dashboard", panelLines);
+			} else ctx.ui.setWidget("guild-dashboard", panelLines.map(line => line.replaceAll(USAGE_SEPARATOR, " • ")));
 			if (!current()) return;
 			ctx.ui.setStatus("guild-dashboard", activeRuns.size ? `guild: ${activeRuns.size} active` : undefined);
 		};
@@ -774,7 +789,7 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 			const run = {id: metadata.runId, role: metadata.role, profile: metadata.profile,
 				task: metadata.taskPreview, taskSummary: metadata.taskSummary, phase, startedAt: Date.now()};
 			dashboardRunIds.add(run.id);
-			activeRuns.start(run);
+			activeRuns.start({...run, subscription: usingSubscription(backgroundUi())});
 			observeTranscript(() => transcriptStore.start(run));
 		};
 		const onBackgroundStart = (metadata: BackgroundRunMetadata) => {
@@ -810,6 +825,7 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 			activeRuns.update(metadata.runId, {
 				turns: typeof turns === "number" && Number.isFinite(turns) && turns >= 0 ? turns : undefined,
 				contextUsage: summary.contextUsage,
+				output: summary.usage.output, cost: summary.usage.cost,
 			});
 			refreshVisibility(ctx);
 		};
@@ -965,6 +981,7 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 						profile: prepared.profile,
 						phase,
 						startedAt,
+						subscription: usingSubscription(ctx),
 					});
 					ensureTicker(ctx);
 				}
@@ -1016,7 +1033,7 @@ export function registerGuild(pi: ExtensionAPI, dependencies: GuildDependencies 
 								if (!publishing()) return;
 								latest = partial;
 								if (publishing()) {
-									activeRuns.update(runId, { phase, turns: partial.usage.turns, contextUsage: partial.contextUsage });
+									activeRuns.update(runId, { phase, turns: partial.usage.turns, contextUsage: partial.contextUsage, output: partial.usage.output, cost: partial.usage.cost });
 									refreshVisibility(ctx);
 								}
 								if (!publishing()) return;

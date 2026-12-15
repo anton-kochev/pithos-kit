@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { withFileMutationQueue } from "@earendil-works/pi-coding-agent";
 import { execFile, spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { describe, it } from "node:test";
@@ -129,7 +129,8 @@ async function assertOperationWaitsForQueue(operation: Promise<unknown>): Promis
 }
 
 async function withTempDirectory(run: (directory: string) => Promise<void>): Promise<void> {
-	const directory = await mkdtemp(join(tmpdir(), "pi-plan-files-"));
+	// Canonical: macOS tmpdir() is a /var symlink, and plan queues mutations on resolved paths.
+	const directory = await realpath(await mkdtemp(join(tmpdir(), "pi-plan-files-")));
 	try {
 		await run(directory);
 	} finally {
@@ -140,7 +141,7 @@ async function withTempDirectory(run: (directory: string) => Promise<void>): Pro
 async function withTempProject(
 	run: (cwd: string, outsideDirectory: string) => Promise<void>,
 ): Promise<void> {
-	const root = await mkdtemp(join(tmpdir(), "pi-plan-parent-safety-"));
+	const root = await realpath(await mkdtemp(join(tmpdir(), "pi-plan-parent-safety-")));
 	const cwd = join(root, "project");
 	const outsideDirectory = join(root, "outside");
 	try {

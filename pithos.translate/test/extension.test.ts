@@ -9,6 +9,10 @@ import {
 import type { TranslateConfig } from "../src/config.ts";
 import { AUTOMATIC_ENTRY_TYPE, fingerprintMarkdown } from "../src/display-cache.ts";
 
+function sourceOf(text: string): string {
+  return (JSON.parse(text) as { source: string }).source;
+}
+
 const usage = {
   input: 1,
   output: 1,
@@ -164,7 +168,7 @@ it("offers standalone input translation only when input is on, without expanding
     getApiKeyAndHeaders: async () => ({ok: true}),
     complete: async (_model: unknown, ctx: {systemPrompt: string; messages: Array<{content: Array<{text: string}>}>}) => {
       assert.match(ctx.systemPrompt, /Target language \(JSON string\): "English"/);
-      const source = ctx.messages[0]!.content[0]!.text;
+      const source = sourceOf(ctx.messages[0]!.content[0]!.text);
       requests.push(source);
       assert.match(harness.statuses.at(-1)?.text ?? "", /Translating.*English.*provider\/input-model/);
       return translationResponse(source.replace("Перевірено", "Verified"));
@@ -353,7 +357,7 @@ it("translates separate display fields in one exact-model request without creati
     getApiKeyAndHeaders: async () => ({ ok: true }),
     complete: async (_model: unknown, ctx: { systemPrompt: string; messages: Array<{ content: Array<{ text: string }> }> }) => {
       assert.match(ctx.systemPrompt, /Target language \(JSON string\): "French"/);
-      const source = ctx.messages[0]!.content[0]!.text;
+      const source = sourceOf(ctx.messages[0]!.content[0]!.text);
       requests.push(source);
       return translationResponse(source.replace("Removed prose", "Texte retiré").replace("Added prose", "Texte ajouté"));
     },
@@ -409,7 +413,7 @@ for (const [lineEnding, separator] of [["LF", "\n"], ["CRLF", "\r\n"]] as const)
       getApiKeyAndHeaders: async () => ({ ok: true }),
       complete: async (_model: unknown, ctx: { systemPrompt: string; messages: Array<{ content: Array<{ text: string }> }> }) => {
         assert.match(ctx.systemPrompt, /Target language \(JSON string\): "French"/);
-        const source = ctx.messages[0]!.content[0]!.text;
+        const source = sourceOf(ctx.messages[0]!.content[0]!.text);
         requests.push(source);
         return translationResponse(source.replace("Review the rollout", "Examiner le déploiement").replace("Verify café", "Vérifier café"));
       },
@@ -443,7 +447,7 @@ it("returns no display text when section markers are altered or the exact model 
     getApiKeyAndHeaders: async () => ({ ok: true }),
     complete: async (_model: unknown, ctx: { messages: Array<{ content: Array<{ text: string }> }> }) => {
       calls++;
-      const source = ctx.messages[0]!.content[0]!.text;
+      const source = sourceOf(ctx.messages[0]!.content[0]!.text);
       return translationResponse(source.replace("⟦PITHOS_TRANSLATE_0001⟧", ""));
     },
   };

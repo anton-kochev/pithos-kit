@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir as osTmpdir } from "node:os";
+// macOS tmpdir() is a /var symlink; the code under test requires canonical paths.
+const tmpdir = () => realpathSync(osTmpdir());
 import { join } from "node:path";
 import { it } from "node:test";
 import { captureRepoState } from "../src/repo-state.ts";

@@ -1467,9 +1467,9 @@ it("focuses and expands the stable inline widget while busy, preserving draft an
  assert.match(panel.render(80).join("\n"), /↑ select/);
  assert.equal(capture("\x1b[A"), undefined); draft = "";
  assert.deepEqual(capture("\x1b[A"), {consume: true}); assert.equal(listeners, 1);
- assert.deepEqual(capture("\r"), {consume: true}); assert.match(panel.render(80).join("\n"), /Task: Busy task[^\n]*\n[^\n]*\n[^\n]*Session/);
+ assert.deepEqual(capture("\r"), {consume: true}); assert.match(panel.render(80).join("\n"), /Task: Busy task[^\n]*\n[^\n]*\n[^\n]*Activity ─/);
  await new Promise(resolve => setTimeout(resolve, 1100)); assert.equal(factories, 1);
- assert.deepEqual(capture("\x1b"), {consume: true}); assert.doesNotMatch(panel.render(80).join("\n"), /Task: Busy task[^\n]*\n[^\n]*\n[^\n]*Session/);
+ assert.deepEqual(capture("\x1b"), {consume: true}); assert.doesNotMatch(panel.render(80).join("\n"), /Task: Busy task[^\n]*\n[^\n]*\n[^\n]*Activity ─/);
  const oldCapture = capture; assert.equal(capture("x"), undefined); assert.equal(listeners, 1); assert.equal(oldCapture("\r"), undefined);
  assert.equal((ctx.ui as any).getEditorText(), ""); assert.deepEqual([...pi.commands.keys()], commands);
  capture("\x1b[A"); capture("\r"); gate.resolve(); await child;
@@ -1542,11 +1542,11 @@ it("fullscreen rows expand exact IDs beneath the panel with detail-aware click c
  const second = pi.tool.execute("row-second", {role: "coder", profile: "typescript", task: "Second"}, undefined, undefined, ctx);
  let lines = panel.render(100); let row = lines.findIndex((line: string) => /running #1/.test(line));
  assert.deepEqual(panel.handleMouse({type: "click", button: "left", y: row}), {handled: true, render: false});
- lines = panel.render(100); assert.match(lines.join("\n"), /Task: First[^\n]*\n[^\n]*\n[^\n]*Session/);
+ lines = panel.render(100); assert.match(lines.join("\n"), /Task: First[^\n]*\n[^\n]*\n[^\n]*Activity ─/);
  row = lines.findIndex((line: string) => /queued #2/.test(line));
  assert.ok(row > 3); panel.handleMouse({type: "click", button: "left", y: row});
- assert.match(panel.render(100).join("\n"), /Task: Second[^\n]*\n[^\n]*\n[^\n]*Session/);
- gate.resolve(); await first; assert.equal(factories, 1); assert.match(panel.render(100).join("\n"), /Task: Second[^\n]*\n[^\n]*\n[^\n]*Session/);
+ assert.match(panel.render(100).join("\n"), /Task: Second[^\n]*\n[^\n]*\n[^\n]*Activity ─/);
+ gate.resolve(); await first; assert.equal(factories, 1); assert.match(panel.render(100).join("\n"), /Task: Second[^\n]*\n[^\n]*\n[^\n]*Activity ─/);
  secondGate.resolve(); await second; assert.equal(panel, undefined);
  await pi.handlers.get("session_shutdown")({}, ctx);
 });
@@ -1627,7 +1627,7 @@ for (const terminal of ["completed", "failed", "cancelled", "queued-cancelled"] 
  assert.equal(subscriptions, 0); assert.equal(listeners, 1);
  const removed = terminal === "queued-cancelled" ? "Second" : "First";
  const survivor = terminal === "queued-cancelled" ? "First" : "Second";
- const output = panel.render(100).join("\n"); assert.doesNotMatch(output, new RegExp(removed + "|Session")); assert.match(output, new RegExp(survivor));
+ const output = panel.render(100).join("\n"); assert.doesNotMatch(output, new RegExp(removed + "|Activity ─")); assert.match(output, new RegExp(survivor));
  // Closing selected compact navigation during a queue phase transition is harmless.
  assert.deepEqual(capture("\x1b"), {consume: true}); assert.equal(capture("\x1b"), undefined);
  assert.equal(controller.signal.aborted, terminal === "cancelled" || terminal === "queued-cancelled");
@@ -2666,7 +2666,7 @@ for (const reason of ["ui-reset", "ui-stop", "runner-rebind", "runner-invalidate
   assert.match(panel.render(100).join("\n"), /explorer\/general/);
   assert.deepEqual(capture("\x1b[A"), {consume: true});
   assert.deepEqual(capture("\r"), {consume: true});
-  assert.match(panel.render(100).join("\n"), /Session/); assert.equal(subscriptions, 1);
+  assert.match(panel.render(100).join("\n"), /Activity ─/); assert.equal(subscriptions, 1);
   saved.onUpdate?.(resultFor(saved));
   saved.onEvent?.({type: "message_update", assistantMessageEvent: {type: "text_delta", delta: "Held update"}});
   const beforeUpdates = updates; assert.ok(beforeUpdates > 0); assert.equal(ingest.mock.calls.length, 1);
@@ -3440,7 +3440,7 @@ it("background waiting and stopping stay occupied until held cleanup completes",
   const cancelled = pi.tools.get("guild_cancel").execute("cancel", {runId}, undefined, undefined, ctx);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(store.get(runId)?.phase, "stopping");
-  assert.match(panel.render(200).join("\n"), /1 occupied · 0 queued/);
+  assert.match(panel.render(200).join("\n"), /1 occupied · 1 stopping/);
   gate.resolve(); await cancelled; await pi.tools.get("guild_wait").execute("wait", {runId}, undefined, undefined, ctx);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(store.get(runId)?.phase, "cancelled"); assert.equal(panel, undefined);
