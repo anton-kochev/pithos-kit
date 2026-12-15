@@ -59,7 +59,7 @@ describe('Codex usage parsing and formatting', () => {
 
     assert.equal(
       formatCodexUsageFooter(usage, true, NOW + 1),
-      'Codex · 5h 20% (resets in 2h) · week 6% (resets in 5d) · stale',
+      'Codex · 5h 20% (↻ 2h) · wk 6% (↻ 5d) · stale',
     );
   });
 
@@ -76,10 +76,7 @@ describe('Codex usage parsing and formatting', () => {
         primary: {},
         secondary: { usedPercent: 6, resetAt: NOW + milliseconds },
       };
-      assert.equal(
-        formatCodexUsageFooter(usage, false, NOW),
-        `Codex · week 6% (resets in ${expected})`,
-      );
+      assert.equal(formatCodexUsageFooter(usage, false, NOW), `Codex · wk 6% (↻ ${expected})`);
     }
   });
 
@@ -92,7 +89,7 @@ describe('Codex usage parsing and formatting', () => {
 
     assert.equal(
       formatCodexUsageFooter(usage, false, NOW + 2),
-      'Codex · 5h 20% (reset due) · week 6% (reset due)',
+      'Codex · 5h 20% (↻ due) · wk 6% (↻ due)',
     );
   });
 
@@ -163,7 +160,7 @@ describe('Codex usage parsing and formatting', () => {
 
     assert.equal(usage.primary.usedPercent, undefined);
     assert.equal(usage.secondary.usedPercent, 42);
-    assert.equal(formatCodexUsageFooter(usage, false, NOW), 'Codex · week 42% (resets in 1d)');
+    assert.equal(formatCodexUsageFooter(usage, false, NOW), 'Codex · wk 42% (↻ 1d)');
     assert.doesNotMatch(formatCodexUsageDetails(usage, NOW), /^5h:/m);
   });
 
@@ -209,7 +206,7 @@ describe('Codex usage parsing and formatting', () => {
   it('rounds finite percentages and rejects malformed or oversized responses', () => {
     assert.equal(
       formatCodexUsageFooter(parseCodexUsage(usagePayload(67.6, 73.5), NOW), false, NOW),
-      'Codex · 5h 68% (resets in 1h) · week 74% (resets in 2d)',
+      'Codex · 5h 68% (↻ 1h) · wk 74% (↻ 2d)',
     );
     assert.throws(() => parseCodexUsage({ rate_limit: {} }, NOW), /usage windows/i);
     assert.throws(() => parseCodexUsage(usagePayload(Number.NaN, 74), NOW), /used percentage/i);
@@ -229,7 +226,7 @@ describe('Codex usage parsing and formatting', () => {
 
     assert.equal(usage.primary.resetAt, undefined);
     assert.equal(usage.secondary.resetAt, undefined);
-    assert.equal(formatCodexUsageFooter(usage, false, NOW), 'Codex · 5h 10% · week 20%');
+    assert.equal(formatCodexUsageFooter(usage, false, NOW), 'Codex · 5h 10% · wk 20%');
     assert.doesNotMatch(formatCodexUsageDetails(usage, NOW), /Infinity/);
   });
 

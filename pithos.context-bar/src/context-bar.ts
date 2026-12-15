@@ -23,7 +23,18 @@ import {
   formatCodexUsageFooter,
   resolveCodexUsageAuth,
   type CodexUsage,
+  type ResolvedCodexUsageAuth,
 } from './codex-usage.ts';
+import {
+  GeminiUsageAuthError,
+  GeminiUsageError,
+  fetchGeminiUsage,
+  formatGeminiUsageDetails,
+  formatGeminiUsageFooter,
+  resolveGeminiUsageAuth,
+  type GeminiUsage,
+  type ResolvedGeminiUsageAuth,
+} from './gemini-usage.ts';
 import { createPithosLogger, errorMetadata } from './logging.ts';
 import { ContextBarPreferences } from './preferences.ts';
 
@@ -32,11 +43,114 @@ type EditorFactory = NonNullable<ReturnType<ExtensionContext['ui']['getEditorCom
 const CONTEXT_BAR_PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const WIDGET_KEY = 'context-bar';
 const CODEX_USAGE_STATUS_KEY = 'context-bar-codex-usage';
+const GEMINI_USAGE_STATUS_KEY = 'context-bar-gemini-usage';
 const STATE_ENTRY_TYPE = 'context-bar-enabled';
 const LEGACY_CODEX_METER_ENTRY = 'context-bar-openai-codex-meter';
-const CODEX_USAGE_REFRESH_INTERVAL_MS = 60_000;
-const CODEX_USAGE_TIMEOUT_MS = 5_000;
-const CODEX_USAGE_AUTH_POLL_MS = 15_000;
+const USAGE_REFRESH_INTERVAL_MS = 60_000;
+const USAGE_TIMEOUT_MS = 5_000;
+const USAGE_AUTH_POLL_MS = 15_000;
+
+type UsageMeterKind = 'codex' | 'google-ai-ultra';
+
+interface ResolvedUsageAuthLike {
+  readonly accountId: string;
+}
+
+interface UsageProviderAdapter<
+  TUsage = unknown,
+  TAuth extends ResolvedUsageAuthLike = ResolvedUsageAuthLike,
+> {
+  readonly kind: UsageMeterKind;
+  readonly authProvider: 'openai-codex' | 'google-ai-ultra';
+  readonly statusKey: string;
+  readonly unavailableFooter: string;
+  readonly refreshedNotification: string;
+  readonly unavailableNotification: string;
+  readonly unavailableStatusPrefix: string;
+  readonly logEventPrefix: string;
+  timeoutError(timeoutMs: number): Error;
+  isUsageError(error: unknown): boolean;
+  isAuthError(error: unknown): boolean;
+  safeError(error: unknown): string;
+  resolveAuth(options: {
+    getProviderAuth: () => ReturnType<ExtensionContext['modelRegistry']['getProviderAuth']>;
+    signal: AbortSignal;
+    timeoutMs: number;
+  }): Promise<TAuth>;
+  fetchUsage(options: {
+    getProviderAuth: () => ReturnType<ExtensionContext['modelRegistry']['getProviderAuth']>;
+    resolvedAuth: TAuth;
+    fetch?: typeof globalThis.fetch;
+    signal: AbortSignal;
+    timeoutMs: number;
+    now: () => number;
+  }): Promise<TUsage>;
+  formatFooter(
+    usage: TUsage,
+    stale: boolean,
+    now: number,
+    theme?: ExtensionContext['ui']['theme'],
+  ): string;
+  formatDetails(usage: TUsage, now: number, stale: boolean): string;
+  logFields(usage: TUsage): Record<string, unknown>;
+}
+
+const CODEX_USAGE_ADAPTER: UsageProviderAdapter<CodexUsage, ResolvedCodexUsageAuth> = {
+  kind: 'codex',
+  authProvider: 'openai-codex',
+  statusKey: CODEX_USAGE_STATUS_KEY,
+  unavailableFooter: 'Codex · usage unavailable',
+  refreshedNotification: 'Codex usage refreshed',
+  unavailableNotification: 'Codex usage is unavailable',
+  unavailableStatusPrefix: 'Codex usage unavailable',
+  logEventPrefix: 'codex_usage',
+  timeoutError: (timeoutMs) =>
+    new CodexUsageError(`Codex usage request timed out after ${timeoutMs}ms`),
+  isUsageError: (error) => error instanceof CodexUsageError,
+  isAuthError: (error) => error instanceof CodexUsageAuthError,
+  safeError: (error) =>
+    error instanceof CodexUsageError ? error.message : 'Codex usage refresh failed',
+  resolveAuth: (options) => resolveCodexUsageAuth(options),
+  fetchUsage: (options) => fetchCodexUsage(options),
+  formatFooter: (usage, stale, now) => formatCodexUsageFooter(usage, stale, now),
+  formatDetails: (usage, now, stale) => formatCodexUsageDetails(usage, now, stale),
+  logFields: (usage) => ({
+    plan: usage.plan,
+    primary: usage.primary,
+    secondary: usage.secondary,
+  }),
+};
+
+const GEMINI_USAGE_ADAPTER: UsageProviderAdapter<GeminiUsage, ResolvedGeminiUsageAuth> = {
+  kind: 'google-ai-ultra',
+  authProvider: 'google-ai-ultra',
+  statusKey: GEMINI_USAGE_STATUS_KEY,
+  unavailableFooter: 'Gemini Ultra · usage unavailable',
+  refreshedNotification: 'Gemini Ultra usage refreshed',
+  unavailableNotification: 'Gemini Ultra usage is unavailable',
+  unavailableStatusPrefix: 'Gemini Ultra usage unavailable',
+  logEventPrefix: 'gemini_usage',
+  timeoutError: (timeoutMs) =>
+    new GeminiUsageError(`Gemini Ultra usage request timed out after ${timeoutMs}ms`),
+  isUsageError: (error) => error instanceof GeminiUsageError,
+  isAuthError: (error) => error instanceof GeminiUsageAuthError,
+  safeError: (error) =>
+    error instanceof GeminiUsageError ? error.message : 'Gemini Ultra usage refresh failed',
+  resolveAuth: (options) => resolveGeminiUsageAuth(options),
+  fetchUsage: (options) => fetchGeminiUsage(options),
+  formatFooter: (usage, stale, now, theme) => formatGeminiUsageFooter(usage, stale, now, theme),
+  formatDetails: (usage, now, stale) => formatGeminiUsageDetails(usage, now, stale),
+  logFields: (usage) => ({
+    usedPercent: usage.usedPercent,
+    resetAt: usage.resetAt,
+    modelCount: usage.modelUsages.length,
+  }),
+};
+
+const USAGE_ADAPTERS: Record<UsageMeterKind, UsageProviderAdapter<any, any>> = {
+  codex: CODEX_USAGE_ADAPTER,
+  'google-ai-ultra': GEMINI_USAGE_ADAPTER,
+};
 
 export interface ContextBarDependencies {
   agentDir?: string;
@@ -49,13 +163,13 @@ export interface ContextBarDependencies {
 const COMMAND_USAGE = 'Usage: /context-bar [on|off|status|refresh|codex-on|codex-off]';
 const CONTEXT_BAR_HELP = `${COMMAND_USAGE}
 
-Toggle the context-window composition bar, set it explicitly on or off, show its current token breakdown and Codex usage, or refresh Codex usage immediately.
+Toggle the context-window composition bar, set it explicitly on or off, show its current token breakdown and subscription usage, or refresh subscription usage immediately.
 
 Options:
   on           Enable Context Bar
   off          Disable Context Bar
-  status       Show context and Codex usage details
-  refresh      Refresh Codex usage immediately
+  status       Show context and subscription usage details
+  refresh      Refresh subscription usage immediately
   codex-on     Show the separate Codex meter on OpenAI subscription models and remember the choice
   codex-off    Hide that meter on OpenAI subscription models and remember the choice
   --help, -h   Show this help`;
@@ -63,8 +177,8 @@ Options:
 const CONTEXT_BAR_ARGUMENTS = [
   { value: 'on', label: 'on', description: 'Enable Context Bar' },
   { value: 'off', label: 'off', description: 'Disable Context Bar' },
-  { value: 'status', label: 'status', description: 'Show context and Codex usage details' },
-  { value: 'refresh', label: 'refresh', description: 'Refresh Codex usage immediately' },
+  { value: 'status', label: 'status', description: 'Show context and subscription usage details' },
+  { value: 'refresh', label: 'refresh', description: 'Refresh subscription usage immediately' },
   {
     value: 'codex-on',
     label: 'codex-on',
@@ -161,8 +275,8 @@ export default function contextBar(
   const isOffline =
     dependencies.isOffline ??
     (() => ['1', 'true', 'yes'].includes(process.env.PI_OFFLINE?.toLowerCase() ?? ''));
-  const codexUsageTimeoutMs = dependencies.codexUsageTimeoutMs ?? CODEX_USAGE_TIMEOUT_MS;
-  const codexUsageAuthPollMs = dependencies.codexUsageAuthPollMs ?? CODEX_USAGE_AUTH_POLL_MS;
+  const usageTimeoutMs = dependencies.codexUsageTimeoutMs ?? USAGE_TIMEOUT_MS;
+  const usageAuthPollMs = dependencies.codexUsageAuthPollMs ?? USAGE_AUTH_POLL_MS;
   const log = createPithosLogger();
   log.info('extension.register');
   let enabled = true;
@@ -177,17 +291,19 @@ export default function contextBar(
   let previousEditorFactory: EditorFactory | undefined;
   let editorFactory: EditorFactory | undefined;
   let activeEditor: ReturnType<EditorFactory> | undefined;
-  let codexUsage: CodexUsage | undefined;
-  let codexUsageAccountId: string | undefined;
-  let codexUsageStale = false;
-  let codexUsageError: string | undefined;
-  let codexUsageRefresh: Promise<void> | undefined;
-  let codexUsageAbort: AbortController | undefined;
-  let codexUsageForceRequested = false;
-  let codexUsageNetworkStarted = false;
-  let codexUsageAuthPoll: ReturnType<typeof setInterval> | undefined;
+  let activeUsageKind: UsageMeterKind | undefined;
+  let lastUsageStatusKey = CODEX_USAGE_STATUS_KEY;
+  let usageData: unknown;
+  let usageAccountId: string | undefined;
+  let usageStale = false;
+  let usageError: string | undefined;
+  let usageRefresh: Promise<void> | undefined;
+  let usageAbort: AbortController | undefined;
+  let usageForceRequested = false;
+  let usageNetworkStarted = false;
+  let usageAuthPoll: ReturnType<typeof setInterval> | undefined;
   let argumentAutocompleteInstalled = false;
-  let lastCodexUsageAttemptAt = Number.NEGATIVE_INFINITY;
+  let lastUsageAttemptAt = Number.NEGATIVE_INFINITY;
 
   function restoreCodexMeter(ctx: ExtensionContext): boolean {
     try {
@@ -201,203 +317,225 @@ export default function contextBar(
     }
   }
 
-  function safeCodexUsageError(error: unknown): string {
-    return error instanceof CodexUsageError ? error.message : 'Codex usage refresh failed';
+  function setUsageStatus(ctx: ExtensionContext, key: string, text: string | undefined): void {
+    if (!ctx.hasUI) return;
+    if (lastUsageStatusKey !== key) {
+      ctx.ui.setStatus(lastUsageStatusKey, undefined);
+      lastUsageStatusKey = key;
+    }
+    ctx.ui.setStatus(key, text);
   }
 
-  function clearCodexUsageStatus(ctx: ExtensionContext): void {
-    if (ctx.hasUI) ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, undefined);
+  function clearUsageStatus(ctx: ExtensionContext): void {
+    if (ctx.hasUI) ctx.ui.setStatus(lastUsageStatusKey, undefined);
   }
 
-  function resetCodexUsage(ctx: ExtensionContext, accountId?: string, resetAttempt = true): void {
-    codexUsage = undefined;
-    codexUsageAccountId = accountId;
-    codexUsageStale = false;
-    codexUsageError = undefined;
-    if (resetAttempt) lastCodexUsageAttemptAt = Number.NEGATIVE_INFINITY;
-    clearCodexUsageStatus(ctx);
+  function resetUsage(
+    ctx: ExtensionContext,
+    accountId?: string,
+    resetAttempt = true,
+    clearKind = false,
+  ): void {
+    usageData = undefined;
+    usageAccountId = accountId;
+    usageStale = false;
+    usageError = undefined;
+    if (clearKind) activeUsageKind = undefined;
+    if (resetAttempt) lastUsageAttemptAt = Number.NEGATIVE_INFINITY;
+    clearUsageStatus(ctx);
   }
 
-  function supportsCodexMeter(ctx: ExtensionContext): boolean {
+  function resolveSupportedUsageAdapter(
+    ctx: ExtensionContext,
+  ): UsageProviderAdapter<any, any> | undefined {
     const model = ctx.model;
-    return (
-      (model?.provider === 'openai-codex' || (openAICodexMeter && model?.provider === 'openai')) &&
-      ctx.modelRegistry.isUsingOAuth(model)
-    );
+    if (!model || !ctx.modelRegistry.isUsingOAuth(model)) return undefined;
+    if (model.provider === 'openai-codex' || (openAICodexMeter && model.provider === 'openai')) {
+      return USAGE_ADAPTERS.codex;
+    }
+    if (model.provider === 'google-ai-ultra') {
+      return USAGE_ADAPTERS['google-ai-ultra'];
+    }
+    return undefined;
   }
 
-  function isCodexUsageEligible(ctx: ExtensionContext): boolean {
-    return ctx.mode === 'tui' && enabled && !isOffline() && supportsCodexMeter(ctx);
+  function resolveEligibleUsageAdapter(
+    ctx: ExtensionContext,
+  ): UsageProviderAdapter<any, any> | undefined {
+    if (ctx.mode !== 'tui' || !enabled || isOffline()) return undefined;
+    return resolveSupportedUsageAdapter(ctx);
   }
 
-  function stopCodexUsageAuthPoll(): void {
-    if (codexUsageAuthPoll) clearInterval(codexUsageAuthPoll);
-    codexUsageAuthPoll = undefined;
+  function stopUsageAuthPoll(): void {
+    if (usageAuthPoll) clearInterval(usageAuthPoll);
+    usageAuthPoll = undefined;
   }
 
-  function startCodexUsageAuthPoll(ctx: ExtensionContext): void {
-    stopCodexUsageAuthPoll();
+  function startUsageAuthPoll(ctx: ExtensionContext): void {
+    stopUsageAuthPoll();
     if (ctx.mode !== 'tui') return;
-    codexUsageAuthPoll = setInterval(() => {
-      void refreshCodexUsage(ctx).catch(() => {});
-    }, codexUsageAuthPollMs);
-    codexUsageAuthPoll.unref?.();
+    usageAuthPoll = setInterval(() => {
+      void refreshUsage(ctx).catch(() => {});
+    }, usageAuthPollMs);
+    usageAuthPoll.unref?.();
   }
 
-  function invalidateCodexUsage(ctx: ExtensionContext): void {
-    codexUsageAbort?.abort();
-    codexUsageAbort = undefined;
-    codexUsageRefresh = undefined;
-    codexUsageForceRequested = false;
-    codexUsageNetworkStarted = false;
-    resetCodexUsage(ctx);
+  function invalidateUsage(ctx: ExtensionContext): void {
+    usageAbort?.abort();
+    usageAbort = undefined;
+    usageRefresh = undefined;
+    usageForceRequested = false;
+    usageNetworkStarted = false;
+    resetUsage(ctx, undefined, true, true);
   }
 
-  async function refreshCodexUsage(ctx: ExtensionContext, force = false): Promise<void> {
+  async function refreshUsage(ctx: ExtensionContext, force = false): Promise<void> {
     const started = now();
-    if (!isCodexUsageEligible(ctx)) {
-      invalidateCodexUsage(ctx);
+    const adapter = resolveEligibleUsageAdapter(ctx);
+    if (!adapter) {
+      invalidateUsage(ctx);
       return;
     }
-    if (codexUsageRefresh) {
-      if (!force || codexUsageNetworkStarted) return codexUsageRefresh;
-      codexUsageForceRequested = true;
-      const joinedRefresh = codexUsageRefresh;
+    if (activeUsageKind !== undefined && activeUsageKind !== adapter.kind) {
+      invalidateUsage(ctx);
+    }
+    if (usageRefresh) {
+      if (!force || usageNetworkStarted) return usageRefresh;
+      usageForceRequested = true;
+      const joinedRefresh = usageRefresh;
       await joinedRefresh;
-      if (codexUsageForceRequested) {
-        codexUsageForceRequested = false;
-        return refreshCodexUsage(ctx, true);
+      if (usageForceRequested) {
+        usageForceRequested = false;
+        return refreshUsage(ctx, true);
       }
-      if (codexUsageRefresh && codexUsageRefresh !== joinedRefresh) return codexUsageRefresh;
+      if (usageRefresh && usageRefresh !== joinedRefresh) return usageRefresh;
       return;
     }
 
+    activeUsageKind = adapter.kind;
     const controller = new AbortController();
-    codexUsageAbort?.abort();
-    codexUsageAbort = controller;
-    codexUsageNetworkStarted = false;
+    usageAbort?.abort();
+    usageAbort = controller;
+    usageNetworkStarted = false;
     let failureAccountRevalidated = false;
     const timeout = setTimeout(
-      () =>
-        controller.abort(
-          new CodexUsageError(`Codex usage request timed out after ${codexUsageTimeoutMs}ms`),
-        ),
-      codexUsageTimeoutMs,
+      () => controller.abort(adapter.timeoutError(usageTimeoutMs)),
+      usageTimeoutMs,
     );
     timeout.unref?.();
     const refresh = (async () => {
       try {
-        const getProviderAuth = () => ctx.modelRegistry.getProviderAuth('openai-codex');
-        let resolvedAuth = await resolveCodexUsageAuth({
+        const getProviderAuth = () => ctx.modelRegistry.getProviderAuth(adapter.authProvider);
+        let resolvedAuth = await adapter.resolveAuth({
           getProviderAuth,
           signal: controller.signal,
-          timeoutMs: codexUsageTimeoutMs,
+          timeoutMs: usageTimeoutMs,
         });
         if (controller.signal.aborted) {
-          if (controller.signal.reason instanceof CodexUsageError) throw controller.signal.reason;
+          if (adapter.isUsageError(controller.signal.reason)) throw controller.signal.reason;
           return;
         }
-        if (!isCodexUsageEligible(ctx)) {
-          invalidateCodexUsage(ctx);
+        if (resolveEligibleUsageAdapter(ctx)?.kind !== adapter.kind) {
+          if (usageAbort === controller) invalidateUsage(ctx);
           return;
         }
-        if (codexUsageAccountId !== resolvedAuth.accountId) {
-          resetCodexUsage(ctx, resolvedAuth.accountId);
+        if (usageAccountId !== resolvedAuth.accountId) {
+          resetUsage(ctx, resolvedAuth.accountId);
         }
-        const effectiveForce = force || codexUsageForceRequested;
-        codexUsageForceRequested = false;
-        if (!effectiveForce && now() - lastCodexUsageAttemptAt < CODEX_USAGE_REFRESH_INTERVAL_MS) {
-          if (codexUsage)
-            ctx.ui.setStatus(
-              CODEX_USAGE_STATUS_KEY,
-              formatCodexUsageFooter(codexUsage, codexUsageStale, now()),
+        const effectiveForce = force || usageForceRequested;
+        usageForceRequested = false;
+        if (!effectiveForce && now() - lastUsageAttemptAt < USAGE_REFRESH_INTERVAL_MS) {
+          if (usageData !== undefined) {
+            setUsageStatus(
+              ctx,
+              adapter.statusKey,
+              adapter.formatFooter(usageData, usageStale, now(), ctx.ui.theme),
             );
+          }
           return;
         }
         while (true) {
-          lastCodexUsageAttemptAt = now();
-          codexUsageNetworkStarted = true;
-          let nextUsage: CodexUsage;
+          lastUsageAttemptAt = now();
+          usageNetworkStarted = true;
+          let nextUsage: unknown;
           try {
-            nextUsage = await fetchCodexUsage({
+            nextUsage = await adapter.fetchUsage({
               getProviderAuth,
               resolvedAuth,
               ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
               signal: controller.signal,
-              timeoutMs: codexUsageTimeoutMs,
+              timeoutMs: usageTimeoutMs,
               now,
             });
           } catch (error) {
             if (controller.signal.aborted) throw error;
-            const currentAuth = await resolveCodexUsageAuth({
+            const currentAuth = await adapter.resolveAuth({
               getProviderAuth,
               signal: controller.signal,
-              timeoutMs: codexUsageTimeoutMs,
+              timeoutMs: usageTimeoutMs,
             });
-            if (!isCodexUsageEligible(ctx)) {
-              invalidateCodexUsage(ctx);
+            if (resolveEligibleUsageAdapter(ctx)?.kind !== adapter.kind) {
+              if (usageAbort === controller) invalidateUsage(ctx);
               return;
             }
             if (currentAuth.accountId !== resolvedAuth.accountId) {
               resolvedAuth = currentAuth;
-              resetCodexUsage(ctx, currentAuth.accountId);
+              resetUsage(ctx, currentAuth.accountId);
               continue;
             }
             failureAccountRevalidated = true;
             throw error;
           }
           if (controller.signal.aborted) {
-            if (controller.signal.reason instanceof CodexUsageError) throw controller.signal.reason;
+            if (adapter.isUsageError(controller.signal.reason)) throw controller.signal.reason;
             return;
           }
-          if (!isCodexUsageEligible(ctx)) {
-            invalidateCodexUsage(ctx);
+          if (resolveEligibleUsageAdapter(ctx)?.kind !== adapter.kind) {
+            if (usageAbort === controller) invalidateUsage(ctx);
             return;
           }
-          const currentAuth = await resolveCodexUsageAuth({
+          const currentAuth = await adapter.resolveAuth({
             getProviderAuth,
             signal: controller.signal,
-            timeoutMs: codexUsageTimeoutMs,
+            timeoutMs: usageTimeoutMs,
           });
           if (controller.signal.aborted) {
-            if (controller.signal.reason instanceof CodexUsageError) throw controller.signal.reason;
+            if (adapter.isUsageError(controller.signal.reason)) throw controller.signal.reason;
             return;
           }
-          if (!isCodexUsageEligible(ctx)) {
-            invalidateCodexUsage(ctx);
+          if (resolveEligibleUsageAdapter(ctx)?.kind !== adapter.kind) {
+            if (usageAbort === controller) invalidateUsage(ctx);
             return;
           }
           if (currentAuth.accountId !== resolvedAuth.accountId) {
             resolvedAuth = currentAuth;
-            resetCodexUsage(ctx, currentAuth.accountId);
+            resetUsage(ctx, currentAuth.accountId);
             continue;
           }
-          codexUsage = nextUsage;
-          log.info('codex_usage.refresh.complete', {
+          usageData = nextUsage;
+          log.info(`${adapter.logEventPrefix}.refresh.complete`, {
             sessionId: (
               ctx.sessionManager as { getSessionId?: () => string } | undefined
             )?.getSessionId?.(),
             durationMs: now() - started,
             force: effectiveForce,
-            plan: nextUsage.plan,
-            primary: nextUsage.primary,
-            secondary: nextUsage.secondary,
+            ...adapter.logFields(nextUsage),
           });
-          codexUsageStale = false;
-          codexUsageError = undefined;
-          ctx.ui.setStatus(
-            CODEX_USAGE_STATUS_KEY,
-            formatCodexUsageFooter(codexUsage, false, now()),
+          usageStale = false;
+          usageError = undefined;
+          setUsageStatus(
+            ctx,
+            adapter.statusKey,
+            adapter.formatFooter(usageData, false, now(), ctx.ui.theme),
           );
           return;
         }
       } catch (error) {
-        if (controller.signal.aborted && !(controller.signal.reason instanceof CodexUsageError))
-          return;
-        const timedOut = controller.signal.reason instanceof CodexUsageError;
+        if (controller.signal.aborted && !adapter.isUsageError(controller.signal.reason)) return;
+        const timedOut = adapter.isUsageError(controller.signal.reason);
         const reportableError = timedOut ? controller.signal.reason : error;
-        const message = safeCodexUsageError(reportableError);
-        log.warn('codex_usage.refresh.error', {
+        const message = adapter.safeError(reportableError);
+        log.warn(`${adapter.logEventPrefix}.refresh.error`, {
           sessionId: (
             ctx.sessionManager as { getSessionId?: () => string } | undefined
           )?.getSessionId?.(),
@@ -405,35 +543,39 @@ export default function contextBar(
           force,
           error: errorMetadata(reportableError),
         });
-        codexUsageForceRequested = false;
-        if (reportableError instanceof CodexUsageAuthError) {
-          resetCodexUsage(ctx);
-          codexUsageError = message;
+        usageForceRequested = false;
+        if (adapter.isAuthError(reportableError)) {
+          resetUsage(ctx);
+          usageError = message;
           return;
         }
         if (timedOut || !failureAccountRevalidated) {
-          resetCodexUsage(ctx, codexUsageAccountId, false);
-          codexUsageError = message;
-          ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, 'Codex · usage unavailable');
+          resetUsage(ctx, usageAccountId, false);
+          usageError = message;
+          setUsageStatus(ctx, adapter.statusKey, adapter.unavailableFooter);
           return;
         }
-        codexUsageError = message;
-        codexUsageStale = codexUsage !== undefined;
-        if (codexUsage) {
-          ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, formatCodexUsageFooter(codexUsage, true, now()));
+        usageError = message;
+        usageStale = usageData !== undefined;
+        if (usageData !== undefined) {
+          setUsageStatus(
+            ctx,
+            adapter.statusKey,
+            adapter.formatFooter(usageData, true, now(), ctx.ui.theme),
+          );
         } else {
-          ctx.ui.setStatus(CODEX_USAGE_STATUS_KEY, 'Codex · usage unavailable');
+          setUsageStatus(ctx, adapter.statusKey, adapter.unavailableFooter);
         }
       }
     })().finally(() => {
       clearTimeout(timeout);
-      if (codexUsageRefresh === refresh) {
-        codexUsageRefresh = undefined;
-        codexUsageNetworkStarted = false;
+      if (usageRefresh === refresh) {
+        usageRefresh = undefined;
+        usageNetworkStarted = false;
       }
-      if (codexUsageAbort === controller) codexUsageAbort = undefined;
+      if (usageAbort === controller) usageAbort = undefined;
     });
-    codexUsageRefresh = refresh;
+    usageRefresh = refresh;
     return refresh;
   }
 
@@ -617,8 +759,8 @@ export default function contextBar(
     }
     installArgumentAutocomplete(ctx);
     refresh(ctx);
-    startCodexUsageAuthPoll(ctx);
-    void refreshCodexUsage(ctx);
+    startUsageAuthPoll(ctx);
+    void refreshUsage(ctx);
   });
 
   pi.on('before_agent_start', (event, ctx) => {
@@ -652,11 +794,11 @@ export default function contextBar(
 
   pi.on('agent_settled', (_event, ctx) => {
     refresh(ctx);
-    void refreshCodexUsage(ctx);
+    void refreshUsage(ctx);
   });
   pi.on('model_select', (_event, ctx) => {
     refresh(ctx);
-    void refreshCodexUsage(ctx);
+    void refreshUsage(ctx);
   });
 
   pi.on('session_compact', (_event, ctx) => {
@@ -670,7 +812,7 @@ export default function contextBar(
     const nextMeter = restoreCodexMeter(ctx);
     if (openAICodexMeter !== nextMeter) {
       openAICodexMeter = nextMeter;
-      if (ctx.model?.provider === 'openai') void refreshCodexUsage(ctx);
+      if (ctx.model?.provider === 'openai') void refreshUsage(ctx);
     }
     if (!enabled) return;
     messages = loadSessionMessages(ctx);
@@ -684,18 +826,13 @@ export default function contextBar(
         ctx.sessionManager as { getSessionId?: () => string } | undefined
       )?.getSessionId?.(),
     });
-    stopCodexUsageAuthPoll();
+    stopUsageAuthPoll();
     messages = [];
     systemPrompt = '';
     systemPromptOptions = undefined;
     providerRequestFingerprint = undefined;
     snapshot = emptySnapshot();
-    codexUsageAbort?.abort();
-    codexUsageAbort = undefined;
-    codexUsageRefresh = undefined;
-    codexUsageForceRequested = false;
-    codexUsageNetworkStarted = false;
-    resetCodexUsage(ctx);
+    invalidateUsage(ctx);
     clearWidget(ctx);
   });
 
@@ -720,19 +857,14 @@ export default function contextBar(
     pi.appendEntry(STATE_ENTRY_TYPE, { enabled });
     refresh(ctx);
     if (!enabled) {
-      codexUsageAbort?.abort();
-      codexUsageAbort = undefined;
-      codexUsageRefresh = undefined;
-      codexUsageForceRequested = false;
-      codexUsageNetworkStarted = false;
-      resetCodexUsage(ctx);
+      invalidateUsage(ctx);
       clearAccountingInputs();
     }
     if (ctx.hasUI) ctx.ui.notify(`context-bar ${enabled ? 'enabled' : 'disabled'}`, 'info');
   }
 
   pi.registerCommand('context-bar', {
-    description: 'Toggle or inspect context-window composition and Codex usage',
+    description: 'Toggle or inspect context-window composition and subscription usage',
     getArgumentCompletions: (prefix) => {
       if (/\s/u.test(prefix)) return null;
       return contextBarArgumentCompletions(prefix);
@@ -751,12 +883,12 @@ export default function contextBar(
         const nextEnabled = !enabled;
         if (nextEnabled) loadCommandInputs(ctx);
         setEnabled(nextEnabled, ctx);
-        if (nextEnabled) await refreshCodexUsage(ctx, true);
+        if (nextEnabled) await refreshUsage(ctx, true);
       } else if (action === 'on') {
         const wasEnabled = enabled;
         if (!enabled) loadCommandInputs(ctx);
         setEnabled(true, ctx);
-        if (!wasEnabled) await refreshCodexUsage(ctx, true);
+        if (!wasEnabled) await refreshUsage(ctx, true);
       } else if (action === 'off') setEnabled(false, ctx);
       else if (action === 'codex-on' || action === 'codex-off') {
         const next = action === 'codex-on';
@@ -771,52 +903,58 @@ export default function contextBar(
         }
         if (openAICodexMeter !== next) {
           openAICodexMeter = next;
-          if (ctx.model?.provider === 'openai') await refreshCodexUsage(ctx);
+          if (ctx.model?.provider === 'openai') await refreshUsage(ctx);
         }
         if (ctx.hasUI) {
           const state = `Codex account meter for OpenAI subscription models: ${next ? 'on' : 'off'}. Saved for future sessions.`;
-          const error = next && ctx.model?.provider === 'openai' ? codexUsageError : undefined;
+          const error = next && ctx.model?.provider === 'openai' ? usageError : undefined;
           ctx.ui.notify(error ? `${state} ${error}` : state, error ? 'warning' : 'info');
         }
       } else if (action === 'refresh') {
         if (!enabled) {
-          invalidateCodexUsage(ctx);
+          invalidateUsage(ctx);
           if (ctx.hasUI)
-            ctx.ui.notify('Enable Context Bar before refreshing Codex usage', 'warning');
+            ctx.ui.notify('Enable Context Bar before refreshing subscription usage', 'warning');
           return;
         }
         if (isOffline()) {
-          invalidateCodexUsage(ctx);
+          invalidateUsage(ctx);
           if (ctx.hasUI)
             ctx.ui.notify(
-              'Codex usage refresh is unavailable while PI_OFFLINE is enabled',
+              'Subscription usage refresh is unavailable while PI_OFFLINE is enabled',
               'warning',
             );
           return;
         }
-        if (!supportsCodexMeter(ctx)) {
-          invalidateCodexUsage(ctx);
+        const adapter = resolveSupportedUsageAdapter(ctx);
+        if (!adapter) {
+          invalidateUsage(ctx);
           if (ctx.hasUI) {
             const message =
               ctx.model?.provider === 'openai' && ctx.modelRegistry.isUsingOAuth(ctx.model)
                 ? 'Use /context-bar codex-on to show usage from your separate openai-codex login.'
-                : 'Codex usage refresh requires an active OAuth-authenticated Codex model';
+                : 'Subscription usage refresh requires an active OAuth-authenticated Codex or Google AI Ultra model';
             ctx.ui.notify(message, 'warning');
           }
           return;
         }
-        await refreshCodexUsage(ctx, true);
+        await refreshUsage(ctx, true);
         if (ctx.hasUI) {
           ctx.ui.notify(
-            codexUsageError ??
-              (codexUsage ? 'Codex usage refreshed' : 'Codex usage is unavailable'),
-            codexUsageError ? 'warning' : 'info',
+            usageError ??
+              (usageData !== undefined
+                ? adapter.refreshedNotification
+                : adapter.unavailableNotification),
+            usageError ? 'warning' : 'info',
           );
         }
       } else if (action === 'status') {
         loadCommandInputs(ctx);
         computeSnapshot(ctx);
-        if (!isCodexUsageEligible(ctx)) invalidateCodexUsage(ctx);
+        const adapter = resolveEligibleUsageAdapter(ctx);
+        if (!adapter || (activeUsageKind !== undefined && activeUsageKind !== adapter.kind)) {
+          invalidateUsage(ctx);
+        }
         if (ctx.hasUI) {
           const contextStatus = formatContextStatus(
             snapshot,
@@ -824,12 +962,14 @@ export default function contextBar(
             ctx.ui.theme,
             activeEditor?.borderColor,
           );
-          const codexStatus = codexUsage
-            ? `${formatCodexUsageDetails(codexUsage, now(), codexUsageStale)}${codexUsageError ? `\nLast refresh failed: ${codexUsageError}` : ''}`
-            : codexUsageError
-              ? `Codex usage unavailable · ${codexUsageError}`
-              : undefined;
-          ctx.ui.notify(codexStatus ? `${contextStatus}\n\n${codexStatus}` : contextStatus, 'info');
+          const usageStatus = adapter
+            ? usageData !== undefined
+              ? `${adapter.formatDetails(usageData, now(), usageStale)}${usageError ? `\nLast refresh failed: ${usageError}` : ''}`
+              : usageError
+                ? `${adapter.unavailableStatusPrefix} · ${usageError}`
+                : undefined
+            : undefined;
+          ctx.ui.notify(usageStatus ? `${contextStatus}\n\n${usageStatus}` : contextStatus, 'info');
         }
         if (!enabled) clearAccountingInputs();
       } else if (ctx.hasUI) {

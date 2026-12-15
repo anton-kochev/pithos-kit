@@ -200,11 +200,11 @@ function roundedPercent(value: number | undefined): string {
 function formatWindowFooter(label: string, window: CodexUsageWindow, now: number): string {
   const summary = `${label} ${roundedPercent(window.usedPercent)}`;
   if (window.resetAt === undefined) return summary;
-  if (window.resetAt <= now) return `${summary} (reset due)`;
+  if (window.resetAt <= now) return `${summary} (↻ due)`;
 
   const hours = Math.floor((window.resetAt - now) / 3_600_000);
   const remaining = hours >= 24 ? `${Math.floor(hours / 24)}d` : hours >= 1 ? `${hours}h` : '<1h';
-  return `${summary} (resets in ${remaining})`;
+  return `${summary} (↻ ${remaining})`;
 }
 
 export function formatCodexUsageFooter(usage: CodexUsage, stale = false, now = Date.now()): string {
@@ -214,7 +214,7 @@ export function formatCodexUsageFooter(usage: CodexUsage, stale = false, now = D
       ? [formatWindowFooter('5h', usage.primary, now)]
       : []),
     ...(usage.secondary.usedPercent !== undefined
-      ? [formatWindowFooter('week', usage.secondary, now)]
+      ? [formatWindowFooter('wk', usage.secondary, now)]
       : []),
     ...(stale ? ['stale'] : []),
   ].join(' · ');
