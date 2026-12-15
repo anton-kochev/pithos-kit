@@ -128,6 +128,12 @@ pi install -l ./pithos.atlas
 
 Each dotted subdirectory has its own `package.json` and is published as a standalone npm package with a short name under `@pithos-kit`.
 
+### Formatting
+
+Run `npm ci` at the repository root to install the shared Prettier dependency. Run `npm run format:check` to check formatting without writing changes, or `npm run format` to rewrite files. Run either command from the root for the whole checkout or from a `pithos.*` directory to limit it to that package.
+
+Keep Prettier configuration at the root rather than adding package-local configs. Package scripts use the root ignore files, so lockfiles, generated Atlas files, and upstream snapshot fixtures stay out of formatting runs. The root `.editorconfig` gives compatible editors matching indentation defaults and preserves trailing spaces in Markdown, where they can mark hard line breaks.
+
 ## Local Pi patches
 
 Repo-local helper scripts for local Pi install patches live in [`scripts/pi-patches/`](./scripts/pi-patches). These changes survive restarts but may be overwritten by a Pi package update.
