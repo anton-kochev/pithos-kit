@@ -324,283 +324,289 @@ async function collectAnswers(
   ctx: ExtensionCommandContext,
   questions: ExtractedQuestion[],
 ): Promise<AnswerResult | null> {
-  return ctx.ui.custom<AnswerResult | null>((tui, theme, _kb, done) => {
-    let current = 0;
-    let cursor = 0;
-    let optionCursor = 0;
-    let optionFocus = false;
-    let focused = false;
-    let cachedLines: string[] | undefined;
-    let cachedWidth: number | undefined;
-    const answers = Array.from({ length: questions.length }, () => '');
-    const selectedOptions = questions.map((): number[] => []);
+  return ctx.ui.custom<AnswerResult | null>(
+    (tui, theme, _kb, done) => {
+      let current = 0;
+      let cursor = 0;
+      let optionCursor = 0;
+      let optionFocus = false;
+      let focused = false;
+      let cachedLines: string[] | undefined;
+      let cachedWidth: number | undefined;
+      const answers = Array.from({ length: questions.length }, () => '');
+      const selectedOptions = questions.map((): number[] => []);
 
-    function questionAnswered(index: number) {
-      return answers[index].trim().length > 0 || selectedOptions[index].length > 0;
-    }
-
-    function allAnswered() {
-      return questions.every((_q, index) => questionAnswered(index));
-    }
-
-    function refresh() {
-      cachedLines = undefined;
-      cachedWidth = undefined;
-      tui.requestRender();
-    }
-
-    function goTo(next: number) {
-      current = Math.max(0, Math.min(questions.length - 1, next));
-      cursor = answers[current].length;
-      optionCursor = Math.min(optionCursor, Math.max(0, questions[current].options.length - 1));
-      optionFocus = false;
-      refresh();
-    }
-
-    function submitIfReady() {
-      if (allAnswered()) {
-        done({
-          questions,
-          answers,
-          selectedOptions: selectedOptions.map((selected, questionIndex) =>
-            selected
-              .map((optionIndex) => questions[questionIndex].options[optionIndex]?.label)
-              .filter((label): label is string => !!label),
-          ),
-        });
-      } else {
-        const firstMissing = questions.findIndex((_q, index) => !questionAnswered(index));
-        goTo(firstMissing >= 0 ? firstMissing : current);
+      function questionAnswered(index: number) {
+        return answers[index].trim().length > 0 || selectedOptions[index].length > 0;
       }
-    }
 
-    function insertText(text: string) {
-      const answer = answers[current];
-      answers[current] = answer.slice(0, cursor) + text + answer.slice(cursor);
-      cursor += text.length;
-      refresh();
-    }
+      function allAnswered() {
+        return questions.every((_q, index) => questionAnswered(index));
+      }
 
-    function toggleCurrentOption() {
-      const q = questions[current];
-      if (q.options.length === 0 || q.selection === 'none') return;
-      if (q.selection === 'single') {
-        selectedOptions[current] = [optionCursor];
-      } else {
-        const selected = selectedOptions[current];
-        selectedOptions[current] = selected.includes(optionCursor)
-          ? selected.filter((index) => index !== optionCursor)
-          : [...selected, optionCursor].sort((a, b) => a - b);
+      function refresh() {
+        cachedLines = undefined;
+        cachedWidth = undefined;
+        tui.requestRender();
       }
-      refresh();
-    }
 
-    function handleInput(data: string) {
-      const q = questions[current];
-      if (matchesKey(data, Key.escape)) {
-        done(null);
-        return;
-      }
-      if (matchesKey(data, Key.tab)) {
-        goTo(current + 1);
-        return;
-      }
-      if (matchesKey(data, Key.shift('tab'))) {
-        goTo(current - 1);
-        return;
-      }
-      if (matchesKey(data, Key.ctrl('s'))) {
-        submitIfReady();
-        return;
-      }
-      if (matchesKey(data, Key.shift('enter')) || matchesKey(data, Key.alt('enter'))) {
+      function goTo(next: number) {
+        current = Math.max(0, Math.min(questions.length - 1, next));
+        cursor = answers[current].length;
+        optionCursor = Math.min(optionCursor, Math.max(0, questions[current].options.length - 1));
         optionFocus = false;
-        insertText('\n');
-        return;
+        refresh();
       }
-      if (matchesKey(data, Key.enter)) {
-        if (optionFocus) {
+
+      function submitIfReady() {
+        if (allAnswered()) {
+          done({
+            questions,
+            answers,
+            selectedOptions: selectedOptions.map((selected, questionIndex) =>
+              selected
+                .map((optionIndex) => questions[questionIndex].options[optionIndex]?.label)
+                .filter((label): label is string => !!label),
+            ),
+          });
+        } else {
+          const firstMissing = questions.findIndex((_q, index) => !questionAnswered(index));
+          goTo(firstMissing >= 0 ? firstMissing : current);
+        }
+      }
+
+      function insertText(text: string) {
+        const answer = answers[current];
+        answers[current] = answer.slice(0, cursor) + text + answer.slice(cursor);
+        cursor += text.length;
+        refresh();
+      }
+
+      function toggleCurrentOption() {
+        const q = questions[current];
+        if (q.options.length === 0 || q.selection === 'none') return;
+        if (q.selection === 'single') {
+          selectedOptions[current] = [optionCursor];
+        } else {
+          const selected = selectedOptions[current];
+          selectedOptions[current] = selected.includes(optionCursor)
+            ? selected.filter((index) => index !== optionCursor)
+            : [...selected, optionCursor].sort((a, b) => a - b);
+        }
+        refresh();
+      }
+
+      function handleInput(data: string) {
+        const q = questions[current];
+        if (matchesKey(data, Key.escape)) {
+          done(null);
+          return;
+        }
+        if (matchesKey(data, Key.tab)) {
+          goTo(current + 1);
+          return;
+        }
+        if (matchesKey(data, Key.shift('tab'))) {
+          goTo(current - 1);
+          return;
+        }
+        if (matchesKey(data, Key.ctrl('s'))) {
+          submitIfReady();
+          return;
+        }
+        if (matchesKey(data, Key.shift('enter')) || matchesKey(data, Key.alt('enter'))) {
+          optionFocus = false;
+          insertText('\n');
+          return;
+        }
+        if (matchesKey(data, Key.enter)) {
+          if (optionFocus) {
+            toggleCurrentOption();
+            return;
+          }
+          if (current === questions.length - 1 && allAnswered()) submitIfReady();
+          else goTo(current + 1);
+          return;
+        }
+        if (matchesKey(data, Key.up) && q.options.length > 0) {
+          optionFocus = true;
+          optionCursor = Math.max(0, optionCursor - 1);
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.down) && q.options.length > 0) {
+          optionFocus = true;
+          optionCursor = Math.min(q.options.length - 1, optionCursor + 1);
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.space) && optionFocus) {
           toggleCurrentOption();
           return;
         }
-        if (current === questions.length - 1 && allAnswered()) submitIfReady();
-        else goTo(current + 1);
-        return;
-      }
-      if (matchesKey(data, Key.up) && q.options.length > 0) {
-        optionFocus = true;
-        optionCursor = Math.max(0, optionCursor - 1);
-        refresh();
-        return;
-      }
-      if (matchesKey(data, Key.down) && q.options.length > 0) {
-        optionFocus = true;
-        optionCursor = Math.min(q.options.length - 1, optionCursor + 1);
-        refresh();
-        return;
-      }
-      if (matchesKey(data, Key.space) && optionFocus) {
-        toggleCurrentOption();
-        return;
-      }
-      if (matchesKey(data, Key.left)) {
-        optionFocus = false;
-        cursor = Math.max(0, cursor - 1);
-        refresh();
-        return;
-      }
-      if (matchesKey(data, Key.right)) {
-        optionFocus = false;
-        cursor = Math.min(answers[current].length, cursor + 1);
-        refresh();
-        return;
-      }
-      if (matchesKey(data, Key.home)) {
-        optionFocus = false;
-        cursor = 0;
-        refresh();
-        return;
-      }
-      if (matchesKey(data, Key.end)) {
-        optionFocus = false;
-        cursor = answers[current].length;
-        refresh();
-        return;
-      }
-      if (matchesKey(data, Key.backspace)) {
-        optionFocus = false;
-        if (cursor > 0) {
+        if (matchesKey(data, Key.left)) {
+          optionFocus = false;
+          cursor = Math.max(0, cursor - 1);
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.right)) {
+          optionFocus = false;
+          cursor = Math.min(answers[current].length, cursor + 1);
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.home)) {
+          optionFocus = false;
+          cursor = 0;
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.end)) {
+          optionFocus = false;
+          cursor = answers[current].length;
+          refresh();
+          return;
+        }
+        if (matchesKey(data, Key.backspace)) {
+          optionFocus = false;
+          if (cursor > 0) {
+            const answer = answers[current];
+            answers[current] = answer.slice(0, cursor - 1) + answer.slice(cursor);
+            cursor--;
+            refresh();
+          }
+          return;
+        }
+        if (matchesKey(data, Key.delete)) {
+          optionFocus = false;
           const answer = answers[current];
-          answers[current] = answer.slice(0, cursor - 1) + answer.slice(cursor);
-          cursor--;
-          refresh();
+          if (cursor < answer.length) {
+            answers[current] = answer.slice(0, cursor) + answer.slice(cursor + 1);
+            refresh();
+          }
+          return;
         }
-        return;
-      }
-      if (matchesKey(data, Key.delete)) {
-        optionFocus = false;
-        const answer = answers[current];
-        if (cursor < answer.length) {
-          answers[current] = answer.slice(0, cursor) + answer.slice(cursor + 1);
-          refresh();
+
+        if (!data.startsWith('\x1b') && data.length > 0) {
+          optionFocus = false;
+          const printable = Array.from(data.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
+            .filter((char) => {
+              const code = char.codePointAt(0) ?? 0;
+              return char === '\n' || (code >= 32 && code !== 127);
+            })
+            .join('');
+          if (printable) insertText(printable);
         }
-        return;
       }
 
-      if (!data.startsWith('\x1b') && data.length > 0) {
-        optionFocus = false;
-        const printable = Array.from(data.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
-          .filter((char) => {
-            const code = char.codePointAt(0) ?? 0;
-            return char === '\n' || (code >= 32 && code !== 127);
-          })
-          .join('');
-        if (printable) insertText(printable);
-      }
-    }
+      function render(width: number): string[] {
+        if (cachedLines && cachedWidth === width) return cachedLines;
 
-    function render(width: number): string[] {
-      if (cachedLines && cachedWidth === width) return cachedLines;
+        const innerWidth = Math.max(28, Math.min(width - 6, 92));
+        const lines: string[] = [];
+        const q = questions[current]!;
+        const answeredCount = questions.filter((_q, index) => questionAnswered(index)).length;
+        const answered = questions.map((_q, index) => questionAnswered(index));
+        const states = renderQuestionStates(questions.length, current, answered, theme);
+        const ready = allAnswered();
 
-      const innerWidth = Math.max(28, Math.min(width - 6, 92));
-      const lines: string[] = [];
-      const q = questions[current]!;
-      const answeredCount = questions.filter((_q, index) => questionAnswered(index)).length;
-      const answered = questions.map((_q, index) => questionAnswered(index));
-      const states = renderQuestionStates(questions.length, current, answered, theme);
-      const ready = allAnswered();
-
-      lines.push(centerCardLine(width, cardBorder('top', innerWidth, theme)));
-      lines.push(
-        centerCardLine(
-          width,
-          cardLineColumns(
-            theme.fg('accent', theme.bold('Answer questions')),
-            `${states}  ${theme.fg(ready ? 'success' : 'dim', `${answeredCount}/${questions.length}`)}`,
-            innerWidth,
-            theme,
+        lines.push(centerCardLine(width, cardBorder('top', innerWidth, theme)));
+        lines.push(
+          centerCardLine(
+            width,
+            cardLineColumns(
+              theme.fg('accent', theme.bold('Answer questions')),
+              `${states}  ${theme.fg(ready ? 'success' : 'dim', `${answeredCount}/${questions.length}`)}`,
+              innerWidth,
+              theme,
+            ),
           ),
-        ),
-      );
-      lines.push(centerCardLine(width, cardBorder('separator', innerWidth, theme)));
+        );
+        lines.push(centerCardLine(width, cardBorder('separator', innerWidth, theme)));
 
-      for (const line of wrapTextWithAnsi(
-        `${theme.fg('accent', theme.bold('Q:'))} ${theme.fg('text', q.question)}`,
-        innerWidth,
-      )) {
-        lines.push(centerCardLine(width, cardLine(line, innerWidth, theme)));
-      }
-      if (q.context) {
-        lines.push(centerCardLine(width, cardLine('', innerWidth, theme)));
         for (const line of wrapTextWithAnsi(
-          `${theme.fg('muted', '›')} ${theme.fg('muted', q.context)}`,
+          `${theme.fg('accent', theme.bold('Q:'))} ${theme.fg('text', q.question)}`,
           innerWidth,
         )) {
           lines.push(centerCardLine(width, cardLine(line, innerWidth, theme)));
         }
-      }
-
-      if (q.options.length > 0) {
-        lines.push(centerCardLine(width, cardLine('', innerWidth, theme)));
-        const mode = q.selection === 'multiple' ? 'choose one or more' : 'choose one';
-        lines.push(
-          centerCardLine(width, cardLine(theme.fg('dim', `Options · ${mode}`), innerWidth, theme)),
-        );
-        for (let i = 0; i < q.options.length; i++) {
-          for (const line of renderOptionLines(
-            q.options[i],
-            q.selection,
-            selectedOptions[current].includes(i),
-            optionFocus && i === optionCursor,
+        if (q.context) {
+          lines.push(centerCardLine(width, cardLine('', innerWidth, theme)));
+          for (const line of wrapTextWithAnsi(
+            `${theme.fg('muted', '›')} ${theme.fg('muted', q.context)}`,
             innerWidth,
-            theme,
           )) {
             lines.push(centerCardLine(width, cardLine(line, innerWidth, theme)));
           }
         }
+
+        if (q.options.length > 0) {
+          lines.push(centerCardLine(width, cardLine('', innerWidth, theme)));
+          const mode = q.selection === 'multiple' ? 'choose one or more' : 'choose one';
+          lines.push(
+            centerCardLine(
+              width,
+              cardLine(theme.fg('dim', `Options · ${mode}`), innerWidth, theme),
+            ),
+          );
+          for (let i = 0; i < q.options.length; i++) {
+            for (const line of renderOptionLines(
+              q.options[i],
+              q.selection,
+              selectedOptions[current].includes(i),
+              optionFocus && i === optionCursor,
+              innerWidth,
+              theme,
+            )) {
+              lines.push(centerCardLine(width, cardLine(line, innerWidth, theme)));
+            }
+          }
+        }
+
+        lines.push(centerCardLine(width, cardLine('', innerWidth, theme)));
+        for (const line of renderAnswerLines(
+          answers[current],
+          cursor,
+          focused && !optionFocus,
+          innerWidth,
+          theme,
+        )) {
+          lines.push(centerCardLine(width, cardLine(line, innerWidth, theme)));
+        }
+        lines.push(centerCardLine(width, cardBorder('separator', innerWidth, theme)));
+
+        const help =
+          q.options.length > 0
+            ? 'Type anytime • ↑↓ options • Space/Enter select • Shift+Enter/Alt+Enter newline • Tab next • Ctrl+S submit • Esc cancel'
+            : 'Type answer • Shift+Enter/Alt+Enter newline • Tab next • Shift+Tab previous • Enter next/submit • Esc cancel';
+        for (const line of wrapTextWithAnsi(theme.fg('dim', help), innerWidth)) {
+          lines.push(centerCardLine(width, cardLine(line, innerWidth, theme)));
+        }
+        lines.push(centerCardLine(width, cardBorder('bottom', innerWidth, theme)));
+
+        cachedLines = lines;
+        cachedWidth = width;
+        return lines;
       }
 
-      lines.push(centerCardLine(width, cardLine('', innerWidth, theme)));
-      for (const line of renderAnswerLines(
-        answers[current],
-        cursor,
-        focused && !optionFocus,
-        innerWidth,
-        theme,
-      )) {
-        lines.push(centerCardLine(width, cardLine(line, innerWidth, theme)));
-      }
-      lines.push(centerCardLine(width, cardBorder('separator', innerWidth, theme)));
-
-      const help =
-        q.options.length > 0
-          ? 'Type anytime • ↑↓ options • Space/Enter select • Shift+Enter/Alt+Enter newline • Tab next • Ctrl+S submit • Esc cancel'
-          : 'Type answer • Shift+Enter/Alt+Enter newline • Tab next • Shift+Tab previous • Enter next/submit • Esc cancel';
-      for (const line of wrapTextWithAnsi(theme.fg('dim', help), innerWidth)) {
-        lines.push(centerCardLine(width, cardLine(line, innerWidth, theme)));
-      }
-      lines.push(centerCardLine(width, cardBorder('bottom', innerWidth, theme)));
-
-      cachedLines = lines;
-      cachedWidth = width;
-      return lines;
-    }
-
-    return {
-      get focused() {
-        return focused;
-      },
-      set focused(value: boolean) {
-        focused = value;
-      },
-      render,
-      invalidate: () => {
-        cachedLines = undefined;
-        cachedWidth = undefined;
-      },
-      handleInput,
-    };
-  });
+      return {
+        get focused() {
+          return focused;
+        },
+        set focused(value: boolean) {
+          focused = value;
+        },
+        render,
+        invalidate: () => {
+          cachedLines = undefined;
+          cachedWidth = undefined;
+        },
+        handleInput,
+      };
+    },
+    { blocked: { kind: 'question', message: 'Answer assistant questions' } } as never,
+  );
 }
 
 function renderQuestionStates(

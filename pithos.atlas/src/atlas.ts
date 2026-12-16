@@ -798,7 +798,18 @@ export function registerAtlas(pi: ExtensionAPI, dependencies: AtlasDependencies 
             'warning',
           );
         }
-        const staged = await runConfigWizard(ctx.ui, {
+        const wizardUi = {
+          select: (
+            title: string,
+            options: string[],
+            opts?: { blockedKind?: 'permission' | 'question' | 'auth' },
+          ) =>
+            opts ? ctx.ui.select(title, options, opts as never) : ctx.ui.select(title, options),
+          input: (title: string, placeholder?: string) => ctx.ui.input(title, placeholder),
+          notify: (message: string, type?: 'info' | 'warning' | 'error') =>
+            ctx.ui.notify(message, type),
+        };
+        const staged = await runConfigWizard(wizardUi, {
           source: snapshot.content,
           activePiVersion,
           latestPiVersion: registryState.piLatestVersion,

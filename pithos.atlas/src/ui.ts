@@ -9,8 +9,12 @@ const PI_STEP_TITLE = 'Configure 1/3 · Pi version';
 const TOOLCHAIN_STEP_TITLE = 'Configure 2/3 · Toolchains';
 const PACKAGE_STEP_TITLE = 'Configure 3/3 · pithos-kit packages';
 
+export interface AtlasSelectOptions {
+  blockedKind?: 'permission' | 'question' | 'auth';
+}
+
 export interface AtlasWizardUI {
-  select(title: string, options: string[]): Promise<string | undefined>;
+  select(title: string, options: string[], opts?: AtlasSelectOptions): Promise<string | undefined>;
   input(title: string, placeholder?: string): Promise<string | undefined>;
   notify(message: string, type?: 'info' | 'warning' | 'error'): void;
 }
@@ -263,6 +267,10 @@ export async function runConfigWizard(
     diff.length <= MAX_DIFF_DISPLAY_CHARS
       ? diff
       : `${diff.slice(0, MAX_DIFF_DISPLAY_CHARS)}\n... diff truncated; no changes have been written`;
-  const confirmation = await ui.select(`Review .pithos changes\n\n${displayedDiff}`, ['No', 'Yes']);
+  const confirmation = await ui.select(
+    `Review .pithos changes\n\n${displayedDiff}`,
+    ['No', 'Yes'],
+    { blockedKind: 'permission' },
+  );
   return confirmation === 'Yes' ? staged : undefined;
 }
