@@ -140,6 +140,8 @@ pi install -l ./pithos.atlas
 
 Each dotted subdirectory has its own `package.json` and is published as a standalone npm package with a short name under `@pithos-kit`.
 
+Approval prompts (`aegis`, `compass`, `plan`, `atlas`) and post-async question forms (`answer`) pass Pi's OSC 7501 blocked-status options (`{ blockedKind: 'permission' }` on `ctx.ui.select()` and `{ blocked: { kind, message } }` on `ctx.ui.custom()`) so compatible terminals distinguish permission prompts from generic questions and do not report custom dialogs as idle. Pass these options through a cast or narrow adapter to keep typechecking compatible with Pi 0.83 types.
+
 ### Formatting
 
 Run `npm ci` at the repository root to install the shared Prettier and Lefthook dependencies. Run `npm run format:check` to check formatting without writing changes, or `npm run format` to rewrite files. Run either command from the root for the whole checkout or from a `pithos.*` directory to limit it to that package.

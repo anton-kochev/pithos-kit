@@ -137,6 +137,11 @@ async function showPlanConfirmation(
   request: PlanPublicationRequest,
   signal?: AbortSignal,
 ): Promise<PlanConfirmationDecision> {
+  const blockedMessage =
+    request.workflow === 'exit' ? 'Exit Plan mode — what next?' : 'Save plan checkpoint?';
+  const blockedOptions: {
+    blocked: { kind: 'permission' | 'question' | 'auth'; message: string };
+  } = { blocked: { kind: 'permission', message: blockedMessage } };
   let cleanup = (): void => {};
   try {
     return await custom<PlanConfirmationDecision>((tui, theme, keybindings, done) => {
@@ -153,7 +158,7 @@ async function showPlanConfirmation(
         publicationAction: publicationLabel(request.kind),
         warning: legacyReviewWarning(request),
       });
-    });
+    }, blockedOptions as never);
   } finally {
     cleanup();
   }

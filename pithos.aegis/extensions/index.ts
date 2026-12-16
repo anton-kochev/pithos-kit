@@ -218,9 +218,11 @@ async function guardValue(
     };
   }
 
+  const headerRuleNames = ruleNames.replace(/[\r\n]+/g, ' ');
   const choice = await ctx.ui.select(
-    `Aegis\n\n${capitalize(kind)} rule${matches.length === 1 ? '' : 's'} matched: ${ruleNames}\n\n${label}: ${value}\n\nAllow this operation?`,
+    `Aegis: allow ${kind} (${headerRuleNames})?\n\n${capitalize(kind)} rule${matches.length === 1 ? '' : 's'} matched: ${ruleNames}\n\n${label}: ${value}\n\nAllow this operation?`,
     ['No', 'Yes'],
+    { blockedKind: 'permission' } as never,
   );
 
   if (choice !== 'Yes') {

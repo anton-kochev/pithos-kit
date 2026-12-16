@@ -27,6 +27,7 @@ function harness(cwd: string, answer?: string, hasUI = true) {
   const commands = new Map<string, { handler: Handler }>();
   const entries: Array<{ type: string; customType: string; data: unknown }> = [];
   const prompts: string[] = [];
+  const promptOpts: unknown[] = [];
   const notes: string[] = [];
   let aborted = 0;
   compass({
@@ -46,8 +47,9 @@ function harness(cwd: string, answer?: string, hasUI = true) {
     },
     sessionManager: { getBranch: () => entries },
     ui: {
-      select: async (title: string) => {
+      select: async (title: string, _options?: string[], opts?: unknown) => {
         prompts.push(title);
+        promptOpts.push(opts);
         return answer;
       },
       notify: (message: string) => notes.push(message),
@@ -59,7 +61,7 @@ function harness(cwd: string, answer?: string, hasUI = true) {
       result = (await handler({ type: event, ...payload }, ctx)) ?? result;
     return result;
   };
-  return { emit, commands, entries, prompts, notes, ctx, aborted: () => aborted };
+  return { emit, commands, entries, prompts, promptOpts, notes, ctx, aborted: () => aborted };
 }
 
 const assistant = (cost: number) => ({
@@ -91,6 +93,7 @@ describe('Compass budget tripwire', () => {
     assert.match(h.prompts[0], /model calls/);
     assert.match(h.prompts[0], /You asked: make \/commit work in a worktree/);
     assert.match(h.prompts[0], /\$1\.00/);
+    assert.deepEqual(h.promptOpts[0], { blockedKind: 'permission' });
   });
 
   it('doubles only the passed limit when the user chooses to continue', async () => {

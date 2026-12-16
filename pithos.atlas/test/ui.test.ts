@@ -230,10 +230,10 @@ describe('Atlas configuration wizard', () => {
   });
 
   it('stages a Pi update and requires an explicit default-deny diff confirmation', async () => {
-    const calls: Array<{ title: string; options: string[] }> = [];
+    const calls: Array<{ title: string; options: string[]; opts?: unknown }> = [];
     const ui = {
-      async select(title: string, options: string[]) {
-        calls.push({ title, options });
+      async select(title: string, options: string[], opts?: unknown) {
+        calls.push({ title, options, opts });
         if (title === 'Configure 1/3 · Pi version')
           return options.find((option) => option.startsWith('0.84.1'));
         if (title === 'Configure 2/3 · Toolchains') return 'Continue';
@@ -261,5 +261,9 @@ describe('Atlas configuration wizard', () => {
     assert.match(confirmation?.title ?? '', /^Review \.pithos changes/);
     assert.match(confirmation?.title ?? '', /-  version: "0.83.0"/);
     assert.match(confirmation?.title ?? '', /\+  version: "0.84.1"/);
+    assert.deepEqual(confirmation?.opts, { blockedKind: 'permission' });
+    for (const step of calls.slice(0, -1)) {
+      assert.equal(step.opts, undefined);
+    }
   });
 });

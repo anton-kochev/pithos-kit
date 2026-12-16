@@ -654,4 +654,33 @@ describe('confirmPlanPublication', () => {
     assert.match(dialogs[0]?.[1] ?? '', /Target: `\.pi\/plans\/stable\.md`/);
     assert.match(dialogs[0]?.[1] ?? '', /# Plan: Exact update\n\nChanged bytes\./);
   });
+
+  it('reports OSC 7501 permission status on TUI save and exit confirmations', async () => {
+    const observed: Array<unknown> = [];
+    for (const workflow of ['save', 'exit'] as const) {
+      await confirmPlanPublication(
+        {
+          mode: 'tui',
+          hasUI: true,
+          ui: {
+            confirm: async () => false,
+            custom: async (factory: any, options?: unknown) => {
+              observed.push(options);
+              const { component, selected } = instantiate(factory);
+              component.handleInput('enter');
+              return selected();
+            },
+          },
+        },
+        '.pi/plans/example.md',
+        '# Plan: Blocked status',
+        { workflow, kind: 'create' },
+      );
+    }
+
+    assert.deepEqual(observed, [
+      { blocked: { kind: 'permission', message: 'Save plan checkpoint?' } },
+      { blocked: { kind: 'permission', message: 'Exit Plan mode — what next?' } },
+    ]);
+  });
 });

@@ -22,15 +22,20 @@ function createHarness() {
 
 function createContext(cwd: string, branch: any[] = [], hasUI = true) {
   const notifications: Array<{ message: string; level: string }> = [];
+  const selectCalls: Array<{ title: string; options: string[]; opts: unknown }> = [];
   return {
     cwd,
     hasUI,
     sessionManager: { getEntries: () => branch },
     ui: {
       notify: (message: string, level: string) => notifications.push({ message, level }),
-      select: async () => 'No',
+      select: async (title: string, options: string[], opts?: unknown) => {
+        selectCalls.push({ title, options, opts });
+        return 'No';
+      },
     },
     notifications,
+    selectCalls,
   };
 }
 
@@ -181,6 +186,45 @@ describe('Aegis extension', () => {
         .get('aegis')!
         .handler('status', restoredContext);
       assert.match(String(restoredStatus), /Aegis is disabled/);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it('reports OSC 7501 permission status with a descriptive first line on confirm prompts', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'pithos-aegis-'));
+    try {
+      mkdirSync(join(cwd, '.pi'));
+      writeFileSync(
+        join(cwd, '.pi', 'aegis.json'),
+        JSON.stringify({
+          commands: [{ name: 'deploy', pattern: '^deploy\\b', action: 'confirm' }],
+          paths: [{ name: 'env file', pattern: '^\\.env$', action: 'confirm' }],
+        }),
+      );
+      const harness = createHarness();
+      const context = createContext(cwd);
+      await emit(harness, 'session_start', {}, context);
+
+      await emit(
+        harness,
+        'tool_call',
+        { toolName: 'bash', input: { command: 'deploy prod' } },
+        context,
+      );
+      await emit(harness, 'tool_call', { toolName: 'write', input: { path: '.env' } }, context);
+
+      assert.equal(context.selectCalls.length, 2);
+      assert.equal(
+        context.selectCalls[0]?.title.split('\n', 1)[0],
+        'Aegis: allow command (deploy)?',
+      );
+      assert.deepEqual(context.selectCalls[0]?.opts, { blockedKind: 'permission' });
+      assert.equal(
+        context.selectCalls[1]?.title.split('\n', 1)[0],
+        'Aegis: allow path (env file)?',
+      );
+      assert.deepEqual(context.selectCalls[1]?.opts, { blockedKind: 'permission' });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

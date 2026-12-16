@@ -80,7 +80,9 @@ export default function compass(pi: ExtensionAPI) {
     if (over.length === 0) return undefined;
 
     const report = formatReport(state.goal, state.turn, state.limits, over);
-    const choice = ctx.hasUI ? await ctx.ui.select(report, [STOP, CONTINUE]) : undefined;
+    const choice = ctx.hasUI
+      ? await ctx.ui.select(report, [STOP, CONTINUE], { blockedKind: 'permission' } as never)
+      : undefined;
     if (choice === CONTINUE) {
       state.limits = doubled(state.limits, over);
       save(pi);
