@@ -1,6 +1,9 @@
 import type { LookupFunction } from 'node:net';
-import { Agent, fetch as undiciFetch } from 'undici';
+import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici';
+import ipaddr from 'ipaddr.js';
 import {
+  isPublicAddress,
+  parsePublicUrl,
   resolvePublicUrl,
   type DnsLookup,
   type ResolvedAddress,
@@ -22,9 +25,22 @@ export type PublicRequestTransport = (
   signal: AbortSignal,
 ) => Promise<TransportResponse>;
 
+/** Sends one request through the HTTP(S) proxy at `proxyUrl`. */
+export type ProxiedRequestTransport = (
+  url: URL,
+  proxyUrl: string,
+  signal: AbortSignal,
+) => Promise<TransportResponse>;
+
 export type FetchPublicOptions = {
   lookup?: DnsLookup;
   transport?: PublicRequestTransport;
+  /**
+   * Route requests through this HTTP proxy (see {@link proxyUrlFromEnv}). The
+   * proxy resolves the host, so the client needs no working DNS. HTTPS only.
+   */
+  proxyUrl?: string;
+  proxyTransport?: ProxiedRequestTransport;
   signal?: AbortSignal;
   timeoutMs?: number;
   maxResponseBytes?: number;
@@ -53,10 +69,11 @@ export function createPinnedLookup(address: ResolvedAddress): LookupFunction {
   }) as LookupFunction;
 }
 
-const defaultTransport: PublicRequestTransport = async (url, address, signal) => {
-  const dispatcher = new Agent({
-    connect: { lookup: createPinnedLookup(address) },
-  });
+async function sendGet(
+  url: URL,
+  dispatcher: Agent | ProxyAgent,
+  signal: AbortSignal,
+): Promise<TransportResponse> {
   try {
     const response = await undiciFetch(url, {
       method: 'GET',
@@ -77,7 +94,74 @@ const defaultTransport: PublicRequestTransport = async (url, address, signal) =>
     await dispatcher.close().catch(() => undefined);
     throw error;
   }
+}
+
+const defaultTransport: PublicRequestTransport = (url, address, signal) =>
+  sendGet(url, new Agent({ connect: { lookup: createPinnedLookup(address) } }), signal);
+
+/**
+ * The HTTPS proxy from the environment (`HTTPS_PROXY`, then `https_proxy`), or
+ * `undefined` when none is set or the value is not an `http(s)://` URL. Under
+ * Pithos this is the host proxy that enforces the egress allowlist.
+ */
+export function proxyUrlFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  const value = (env.HTTPS_PROXY || env.https_proxy)?.trim();
+  if (!value) return undefined;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'http:' || protocol === 'https:' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function proxyRefusalStatus(error: unknown): number | undefined {
+  for (let current = error, depth = 0; current instanceof Error && depth < 5; depth += 1) {
+    const match = /Proxy response \((\d{3})\)/u.exec(current.message);
+    if (match) return Number(match[1]);
+    current = current.cause;
+  }
+  return undefined;
+}
+
+const defaultProxyTransport: ProxiedRequestTransport = async (url, proxyUrl, signal) => {
+  try {
+    return await sendGet(url, new ProxyAgent({ uri: proxyUrl }), signal);
+  } catch (error) {
+    const status = proxyRefusalStatus(error);
+    if (status === undefined) throw error;
+    // Never include the proxy URL: it carries the per-run credential.
+    throw new WebNetworkError(
+      `The proxy refused ${url.hostname} (HTTP ${status}). Under Pithos egress mode, add the host to egress.allow in .pithos to permit it.`,
+      { cause: error },
+    );
+  }
 };
+
+/**
+ * Vet one hop for proxy mode. The proxy resolves the name, so a failed local
+ * lookup is expected (no DNS under Pithos egress mode) and not an error. When
+ * local DNS does answer, a non-public answer is still refused here.
+ */
+async function vetProxiedUrl(input: string, lookup: DnsLookup | undefined): Promise<URL> {
+  const { url, hostname } = parsePublicUrl(input);
+  if (url.protocol !== 'https:') {
+    throw new WebNetworkError('web_fetch can reach only HTTPS URLs through the configured proxy');
+  }
+  if (ipaddr.isValid(hostname)) {
+    if (!isPublicAddress(hostname))
+      throw new WebNetworkError(`Host ${url.hostname} resolved to a non-public address`);
+    return url;
+  }
+  try {
+    await resolvePublicUrl(input, lookup);
+  } catch (error) {
+    if (error instanceof WebNetworkError && /non-public address/u.test(error.message)) throw error;
+  }
+  return url;
+}
 
 async function cancelBody(response: Response): Promise<void> {
   await response.body?.cancel().catch(() => undefined);
@@ -180,6 +264,7 @@ export async function fetchPublicResource(
   const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
   const transport = options.transport ?? defaultTransport;
+  const proxyTransport = options.proxyTransport ?? defaultProxyTransport;
   const maxBytes = options.maxResponseBytes ?? DEFAULT_RESPONSE_BYTES;
   const maxRedirects = options.maxRedirects ?? DEFAULT_REDIRECTS;
   let current = input;
@@ -188,13 +273,19 @@ export async function fetchPublicResource(
   try {
     while (true) {
       signal.throwIfAborted();
-      const resolved = await waitWithSignal(resolvePublicUrl(current, options.lookup), signal);
-      const requestUrl = new URL(resolved.url);
-      requestUrl.hash = '';
-      const { response, dispose } = await waitWithSignal(
-        transport(requestUrl, resolved.addresses[0]!, signal),
-        signal,
-      );
+      let requestUrl: URL;
+      let pending: Promise<TransportResponse>;
+      if (options.proxyUrl) {
+        requestUrl = new URL(await waitWithSignal(vetProxiedUrl(current, options.lookup), signal));
+        requestUrl.hash = '';
+        pending = proxyTransport(requestUrl, options.proxyUrl, signal);
+      } else {
+        const resolved = await waitWithSignal(resolvePublicUrl(current, options.lookup), signal);
+        requestUrl = new URL(resolved.url);
+        requestUrl.hash = '';
+        pending = transport(requestUrl, resolved.addresses[0]!, signal);
+      }
+      const { response, dispose } = await waitWithSignal(pending, signal);
       try {
         if (REDIRECT_STATUSES.has(response.status)) {
           const location = response.headers.get('location');
