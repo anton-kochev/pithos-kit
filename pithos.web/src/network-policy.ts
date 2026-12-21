@@ -46,10 +46,11 @@ function normalizeAddress(address: ResolvedAddress): ResolvedAddress {
   };
 }
 
-export async function resolvePublicUrl(
-  input: string,
-  lookup: DnsLookup = defaultLookup,
-): Promise<ResolvedPublicUrl> {
+/**
+ * Validate a `web_fetch` URL without any DNS lookup. Returns the parsed URL and
+ * its lowercased, unbracketed hostname.
+ */
+export function parsePublicUrl(input: string): { url: URL; hostname: string } {
   if (input.length > 4_096)
     throw new WebNetworkError('web_fetch URL must not exceed 4096 characters');
   let url: URL;
@@ -76,6 +77,14 @@ export async function resolvePublicUrl(
   if (!policyHostname || policyHostname === 'localhost' || policyHostname.endsWith('.localhost')) {
     throw new WebNetworkError('web_fetch requires a public Internet host');
   }
+  return { url, hostname };
+}
+
+export async function resolvePublicUrl(
+  input: string,
+  lookup: DnsLookup = defaultLookup,
+): Promise<ResolvedPublicUrl> {
+  const { url, hostname } = parsePublicUrl(input);
 
   let addresses: ResolvedAddress[];
   if (ipaddr.isValid(hostname)) {

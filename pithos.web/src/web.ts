@@ -12,6 +12,7 @@ import {
 import { extractWebContent, type ExtractedWebContent } from './content.ts';
 import {
   fetchPublicResource,
+  proxyUrlFromEnv,
   type FetchPublicOptions,
   type PublicResource,
 } from './http-client.ts';
@@ -504,7 +505,10 @@ export default function web(pi: ExtensionAPI, dependencies: WebDependencies = {}
       log.info('tool.web_fetch.start', { toolCallId });
       try {
         requireOnline(env, hostOffline);
-        const resource = await fetchResource(params.url, { signal });
+        const resource = await fetchResource(params.url, {
+          signal,
+          proxyUrl: proxyUrlFromEnv(env),
+        });
         const extracted = extractContent(resource);
         const formatted = formatFetchedContent(resource, extracted);
         log.info('tool.web_fetch.complete', {

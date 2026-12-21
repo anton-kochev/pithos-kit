@@ -1064,6 +1064,35 @@ describe('Web extension', () => {
     assert.match(output, /END UNTRUSTED WEB SEARCH RESULTS/);
   });
 
+  it('routes web_fetch through HTTPS_PROXY when the environment sets one', async () => {
+    const page = {
+      finalUrl: 'https://example.com/',
+      status: 200,
+      contentType: 'text/plain',
+      body: 'ok',
+      bytes: 2,
+      redirects: 0,
+    };
+    for (const [env, expected] of [
+      [
+        { HTTPS_PROXY: 'http://pithos:token@host.docker.internal:4567' },
+        'http://pithos:token@host.docker.internal:4567',
+      ],
+      [{}, undefined],
+    ] as const) {
+      let seen: string | undefined = 'unset';
+      const { tools } = createHarness({
+        env,
+        fetchResource: async (_url: string, options: { proxyUrl?: string }) => {
+          seen = options.proxyUrl;
+          return page;
+        },
+      });
+      await tools.get('web_fetch').execute('call', { url: 'https://example.com' });
+      assert.equal(seen, expected);
+    }
+  });
+
   it("keeps the complete fetched-page result within Pi's output limit", async () => {
     const { tools } = createHarness({
       fetchResource: async () => ({
