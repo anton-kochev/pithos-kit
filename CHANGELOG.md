@@ -20,7 +20,7 @@
 
 ### Changed
 
-- Web's `web_fetch` now goes through `HTTPS_PROXY` when it is set, so it works under the Pithos egress allowlist and is limited to the allowed hosts. In this mode only `https://` URLs are fetched and the proxy resolves hostnames; a refused host is reported by name. Without `HTTPS_PROXY`, behaviour is unchanged.
+- Web's `web_fetch` now goes through the Pithos host proxy in egress mode (`PITHOS_EGRESS_STATUS=ready`), so it works under the Pithos egress allowlist and is limited to the allowed hosts. In this mode only `https://` URLs are fetched, the proxy resolves hostnames, and a refused request reports the proxy's reason by status. Outside egress mode `HTTPS_PROXY` is ignored and behaviour is unchanged.
 - Plan briefs split Constraints into the user's quoted words and agent proposals, and add Simplest version and Size budget sections with a stop-and-ask point at twice the budget.
 - Guild reviewers block only on findings the changed code can actually reach; hypothetical races and crashes become residual risks. Reviews state whether the change's size fits the original requirement. Parents run at most two review rounds per increment before handing remaining findings to the user, and children see the user's last five messages verbatim.
 - Telos guides agents to maintain matching existing tasks during requested work, record meaningful progress, and complete them only after verification without starting unrelated work or requiring a separate tracking request.

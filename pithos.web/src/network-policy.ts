@@ -20,6 +20,14 @@ export class WebNetworkError extends Error {
   }
 }
 
+/** The host is, or resolves to, an address that is not public unicast. */
+export class NonPublicAddressError extends WebNetworkError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'NonPublicAddressError';
+  }
+}
+
 const defaultLookup: DnsLookup = async (hostname) => {
   const addresses = await nodeLookup(hostname, { all: true, verbatim: true });
   return addresses.map(({ address, family }) => ({ address, family: family as 4 | 6 }));
@@ -101,7 +109,7 @@ export async function resolvePublicUrl(
   if (addresses.length === 0)
     throw new WebNetworkError(`Unable to resolve public host ${url.hostname}`);
   if (addresses.some(({ address }) => !isPublicAddress(address))) {
-    throw new WebNetworkError(`Host ${url.hostname} resolved to a non-public address`);
+    throw new NonPublicAddressError(`Host ${url.hostname} resolved to a non-public address`);
   }
 
   const unique = new Map(

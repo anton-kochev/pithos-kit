@@ -1,8 +1,7 @@
 import type { LookupFunction } from 'node:net';
 import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici';
-import ipaddr from 'ipaddr.js';
 import {
-  isPublicAddress,
+  NonPublicAddressError,
   parsePublicUrl,
   resolvePublicUrl,
   type DnsLookup,
@@ -13,6 +12,8 @@ import {
 export const DEFAULT_RESPONSE_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_REDIRECTS = 5;
 export const DEFAULT_TIMEOUT_MS = 15_000;
+/** How long proxy mode waits for the advisory local DNS lookup. */
+export const DEFAULT_PROXY_LOOKUP_TIMEOUT_MS = 1_500;
 
 export type TransportResponse = {
   response: Response;
@@ -41,6 +42,7 @@ export type FetchPublicOptions = {
    */
   proxyUrl?: string;
   proxyTransport?: ProxiedRequestTransport;
+  proxyLookupTimeoutMs?: number;
   signal?: AbortSignal;
   timeoutMs?: number;
   maxResponseBytes?: number;
@@ -100,23 +102,37 @@ const defaultTransport: PublicRequestTransport = (url, address, signal) =>
   sendGet(url, new Agent({ connect: { lookup: createPinnedLookup(address) } }), signal);
 
 /**
- * The HTTPS proxy from the environment (`HTTPS_PROXY`, then `https_proxy`), or
- * `undefined` when none is set or the value is not an `http(s)://` URL. Under
- * Pithos this is the host proxy that enforces the egress allowlist.
+ * The Pithos host proxy to fetch through, or `undefined` for the direct path.
+ *
+ * Proxy mode is on only in Pithos egress mode (`PITHOS_EGRESS_STATUS=ready`),
+ * where the container has no DNS and the host proxy enforces the allowlist and
+ * refuses non-public addresses. Any other `HTTPS_PROXY` is ignored on purpose:
+ * an arbitrary proxy would replace the resolve-vet-pin protection of the direct
+ * path with whatever that proxy happens to do.
  */
 export function proxyUrlFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
-  const value = (env.HTTPS_PROXY || env.https_proxy)?.trim();
-  if (!value) return undefined;
-  try {
-    const { protocol } = new URL(value);
-    return protocol === 'http:' || protocol === 'https:' ? value : undefined;
-  } catch {
-    return undefined;
+  if (env.PITHOS_EGRESS_STATUS !== 'ready') return undefined;
+  for (const raw of [env.HTTPS_PROXY, env.https_proxy]) {
+    const value = raw?.trim();
+    if (!value) continue;
+    try {
+      const { protocol } = new URL(value);
+      if (protocol === 'http:' || protocol === 'https:') return value;
+    } catch {
+      // Not a URL: try the next variable.
+    }
   }
+  return undefined;
 }
 
+/**
+ * The status of a refused `CONNECT`. undici reports it only in the error text
+ * ("Proxy response (403) !== 200 when HTTP Tunneling"), which is not API: if
+ * that wording changes, the refusal degrades to the generic fetch error and the
+ * real-proxy tests fail.
+ */
 function proxyRefusalStatus(error: unknown): number | undefined {
   for (let current = error, depth = 0; current instanceof Error && depth < 5; depth += 1) {
     const match = /Proxy response \((\d{3})\)/u.exec(current.message);
@@ -126,39 +142,72 @@ function proxyRefusalStatus(error: unknown): number | undefined {
   return undefined;
 }
 
-const defaultProxyTransport: ProxiedRequestTransport = async (url, proxyUrl, signal) => {
-  try {
-    return await sendGet(url, new ProxyAgent({ uri: proxyUrl }), signal);
-  } catch (error) {
-    const status = proxyRefusalStatus(error);
-    if (status === undefined) throw error;
-    // Never include the proxy URL: it carries the per-run credential.
-    throw new WebNetworkError(
-      `The proxy refused ${url.hostname} (HTTP ${status}). Under Pithos egress mode, add the host to egress.allow in .pithos to permit it.`,
-      { cause: error },
-    );
+// These messages never include the proxy URL: it carries the per-run credential.
+function proxyRefusalMessage(hostname: string, status: number): string {
+  switch (status) {
+    case 403:
+      return `The proxy refused ${hostname} (HTTP 403). Under Pithos egress mode the host is not in egress.allow in .pithos, is a raw IP address, resolves to a non-public address, or is reserved for the GitHub broker.`;
+    case 407:
+      return 'The proxy rejected its credentials (HTTP 407). Restart Pithos to get a fresh run token.';
+    case 502:
+    case 504:
+      return `The proxy could not reach ${hostname} (HTTP ${status}). The host may be down; try again later.`;
+    case 503:
+      return 'The proxy is busy (HTTP 503). Try again shortly.';
+    default:
+      return `The proxy answered HTTP ${status} for ${hostname}.`;
   }
-};
+}
+
+/** Build a proxy transport; `agentOptions` lets tests trust a throwaway CA. */
+export function createProxyTransport(
+  agentOptions: Omit<ProxyAgent.Options, 'uri'> = {},
+): ProxiedRequestTransport {
+  return async (url, proxyUrl, signal) => {
+    try {
+      return await sendGet(url, new ProxyAgent({ ...agentOptions, uri: proxyUrl }), signal);
+    } catch (error) {
+      const status = proxyRefusalStatus(error);
+      if (status === undefined) throw error;
+      throw new WebNetworkError(proxyRefusalMessage(url.hostname, status), { cause: error });
+    }
+  };
+}
+
+const defaultProxyTransport = createProxyTransport();
+
+const LOOKUP_TIMED_OUT = Symbol('lookup timed out');
 
 /**
- * Vet one hop for proxy mode. The proxy resolves the name, so a failed local
- * lookup is expected (no DNS under Pithos egress mode) and not an error. When
- * local DNS does answer, a non-public answer is still refused here.
+ * Vet one hop for proxy mode. The proxy resolves the name, so a failed or slow
+ * local lookup is expected (no DNS under Pithos egress mode) and not an error.
+ * When local DNS does answer in time, a non-public answer is still refused
+ * here. IP literals need no lookup and are vetted by `resolvePublicUrl` too.
  */
-async function vetProxiedUrl(input: string, lookup: DnsLookup | undefined): Promise<URL> {
-  const { url, hostname } = parsePublicUrl(input);
+async function vetProxiedUrl(
+  input: string,
+  lookup: DnsLookup | undefined,
+  lookupTimeoutMs: number,
+): Promise<URL> {
+  const { url } = parsePublicUrl(input);
   if (url.protocol !== 'https:') {
-    throw new WebNetworkError('web_fetch can reach only HTTPS URLs through the configured proxy');
+    throw new WebNetworkError(
+      'web_fetch can reach only HTTPS URLs through the Pithos proxy; retry with https:// if the site supports it',
+    );
   }
-  if (ipaddr.isValid(hostname)) {
-    if (!isPublicAddress(hostname))
-      throw new WebNetworkError(`Host ${url.hostname} resolved to a non-public address`);
-    return url;
-  }
+  let timer: NodeJS.Timeout | undefined;
   try {
-    await resolvePublicUrl(input, lookup);
+    await Promise.race([
+      resolvePublicUrl(input, lookup),
+      new Promise<typeof LOOKUP_TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(LOOKUP_TIMED_OUT), lookupTimeoutMs);
+        timer.unref();
+      }),
+    ]);
   } catch (error) {
-    if (error instanceof WebNetworkError && /non-public address/u.test(error.message)) throw error;
+    if (error instanceof NonPublicAddressError) throw error;
+  } finally {
+    clearTimeout(timer);
   }
   return url;
 }
@@ -265,6 +314,7 @@ export async function fetchPublicResource(
   const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
   const transport = options.transport ?? defaultTransport;
   const proxyTransport = options.proxyTransport ?? defaultProxyTransport;
+  const proxyLookupTimeoutMs = options.proxyLookupTimeoutMs ?? DEFAULT_PROXY_LOOKUP_TIMEOUT_MS;
   const maxBytes = options.maxResponseBytes ?? DEFAULT_RESPONSE_BYTES;
   const maxRedirects = options.maxRedirects ?? DEFAULT_REDIRECTS;
   let current = input;
@@ -276,7 +326,12 @@ export async function fetchPublicResource(
       let requestUrl: URL;
       let pending: Promise<TransportResponse>;
       if (options.proxyUrl) {
-        requestUrl = new URL(await waitWithSignal(vetProxiedUrl(current, options.lookup), signal));
+        requestUrl = new URL(
+          await waitWithSignal(
+            vetProxiedUrl(current, options.lookup, proxyLookupTimeoutMs),
+            signal,
+          ),
+        );
         requestUrl.hash = '';
         pending = proxyTransport(requestUrl, options.proxyUrl, signal);
       } else {
