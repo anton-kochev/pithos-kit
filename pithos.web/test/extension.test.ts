@@ -1064,7 +1064,7 @@ describe('Web extension', () => {
     assert.match(output, /END UNTRUSTED WEB SEARCH RESULTS/);
   });
 
-  it('routes web_fetch through HTTPS_PROXY when the environment sets one', async () => {
+  it('routes web_fetch through HTTPS_PROXY only in Pithos egress mode', async () => {
     const page = {
       finalUrl: 'https://example.com/',
       status: 200,
@@ -1075,9 +1075,13 @@ describe('Web extension', () => {
     };
     for (const [env, expected] of [
       [
-        { HTTPS_PROXY: 'http://pithos:token@host.docker.internal:4567' },
+        {
+          PITHOS_EGRESS_STATUS: 'ready',
+          HTTPS_PROXY: 'http://pithos:token@host.docker.internal:4567',
+        },
         'http://pithos:token@host.docker.internal:4567',
       ],
+      [{ HTTPS_PROXY: 'http://corporate.proxy:3128' }, undefined],
       [{}, undefined],
     ] as const) {
       let seen: string | undefined = 'unset';

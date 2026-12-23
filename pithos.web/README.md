@@ -131,12 +131,15 @@ web_fetch({ url: "https://example.com/docs" })
 
 The fetcher resolves the hostname itself, rejects any non-public or mixed public/private DNS answer, and pins a vetted address into the connection. It also revalidates redirects and rejects URL credentials. These controls reduce SSRF and DNS-rebinding risk; they do not turn Pi extensions into an operating-system sandbox.
 
-When `HTTPS_PROXY` (or `https_proxy`) is set, `web_fetch` sends every request through that proxy instead of connecting directly. Under Pithos this is the host proxy, so the [egress allowlist](https://github.com/anton-kochev/pithos#outbound-egress-allowlist-opt-in) applies to `web_fetch` too: a host that is not allowed fails with a message that names it. In this mode:
+In Pithos egress mode (`PITHOS_EGRESS_STATUS=ready`, set by the launcher when the project's `.pithos` has an `egress:` block), `web_fetch` sends every request through the host proxy in `HTTPS_PROXY` (or `https_proxy`) instead of connecting directly. The [egress allowlist](https://github.com/anton-kochev/pithos#outbound-egress-allowlist-opt-in) then applies to `web_fetch` too. In this mode:
 
 - Only `https://` URLs work, because the proxy tunnels port 443 only.
-- The proxy resolves the hostname. A failed local lookup is expected and ignored (a container in egress mode has no DNS); if local DNS does answer with a non-public address, the request is still refused.
-- The address is not pinned by the extension. The Pithos host proxy does its own public-address check on every connection; a third-party proxy may not, so outside Pithos the SSRF protection is only as strong as that proxy.
+- The host proxy resolves the hostname, refuses non-public addresses and connects to the address it vetted. The extension does not pin an address itself.
+- A local lookup is still tried for up to 1.5 seconds. A failed or slow lookup is expected and ignored (a container in egress mode has no DNS); if local DNS does answer with a non-public address, the request is refused.
+- A refused request says why as far as the proxy's status allows: HTTP 403 for a host that is not allowed (or a raw IP, a non-public destination, or a GitHub-broker host), 407 for rejected proxy credentials, 502/504 for an unreachable host, 503 for a busy proxy.
 - `NO_PROXY` is not consulted: public hosts always go through the proxy.
+
+Outside egress mode `HTTPS_PROXY` is ignored, including a corporate proxy in standalone Pi: `web_fetch` keeps the direct resolve, vet and pin path. Behind a proxy-only network it therefore still fails.
 
 ## Plan mode
 
