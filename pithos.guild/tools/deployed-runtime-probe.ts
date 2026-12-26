@@ -37,6 +37,10 @@ export const reviewedDeployments: Readonly<
     piVersion: '1.10.0',
     upstreamCommit: '23b38e60d3506a7fefc2b31db65e680f4d7a8350',
   },
+  '8e8067d7b14704af87fcce6ad9c8d8429e35cb68ae961ec98225f71f819d43f1': {
+    piVersion: '1.12.0',
+    upstreamCommit: '145f6b3a1f9239e82e587ad60a17290227ae1b55',
+  },
 });
 interface DeploymentManifest {
   piVersion: string;

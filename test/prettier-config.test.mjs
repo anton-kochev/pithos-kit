@@ -58,6 +58,7 @@ describe('root Prettier configuration', () => {
       resolve(root, 'pithos.atlas', 'package-lock.json'),
       resolve(root, 'pithos.atlas', 'src', 'generated', 'catalog.json'),
       resolve(root, 'pithos.atlas', 'test', 'fixtures', 'footer-0.83.0.js'),
+      resolve(root, 'pithos.guild', 'test', 'fixtures', 'deployed-runtime-manifest-1.12.0.json'),
     ];
 
     for (const filePath of ignoredPaths) {

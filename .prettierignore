@@ -4,6 +4,7 @@ package-lock.json
 # Generated artifacts and upstream snapshot fixtures
 pithos.atlas/src/generated/
 pithos.atlas/test/fixtures/
+pithos.guild/test/fixtures/deployed-runtime-manifest-*.json
 
 # Local and build artifacts
 dist/
