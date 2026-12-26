@@ -31,6 +31,7 @@ const deploymentProofs = {
   '1.5.2': '254d06c86a0b9b0eda6f1b95f78b3d953222ed74ce83170ee23be26b031ee1ec',
   '1.7.0': 'f07f54a1527d77283ce47db87d582203a721d4c227fb49476c45c4ffda3c254e',
   '1.10.0': 'ef872c203a99829b57eda13fc43651c49a0d719a0c3f34210025f5e8ec4aad18',
+  '1.12.0': '8e8067d7b14704af87fcce6ad9c8d8429e35cb68ae961ec98225f71f819d43f1',
 };
 let runtimeVersion = '1.4.0';
 if (process.argv[3] === '--runtime-version') {
